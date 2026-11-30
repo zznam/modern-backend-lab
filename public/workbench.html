@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Engineering workbench · Backend Lab</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <script type="module" src="/workbench.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to workbench</a>
+  <header class="top"><div class="wrap">
+    <a class="brand" href="/">Backend Lab</a>
+    <nav aria-label="Main navigation"><a href="/">Lab dashboard</a><a href="/studio.html">Study studio</a></nav>
+  </div></header>
+  <main id="main" class="wrap" tabindex="-1">
+    <p id="loading" role="status">Loading calculators…</p>
+    <section id="directory" hidden aria-labelledby="directory-title">
+      <div class="intro">
+        <h1 id="directory-title" tabindex="-1">Engineering workbench</h1>
+        <p>Size a system, estimate its limits, and compare design choices using your own numbers.</p>
+      </div>
+      <div class="filters">
+        <div><label for="search">Find a calculator</label><input id="search" type="search" placeholder="Search by name, topic, or unit" autocomplete="off"></div>
+        <div><label for="domain">Engineering area</label><select id="domain"><option value="">All areas</option></select></div>
+      </div>
+      <p id="count" class="muted" role="status"></p>
+      <div id="groups"></div>
+      <button id="clear" type="button" hidden>Clear filters</button>
+    </section>
+    <section id="worksheet" hidden aria-labelledby="tool-name">
+      <a class="back" href="#">← All calculators</a>
+      <div class="intro"><p id="topic" class="topic"></p><h1 id="tool-name" tabindex="-1"></h1><p id="description"></p></div>
+      <div class="sheet">
+        <form id="parameters" class="panel">
+          <h2>Inputs</h2><div id="fields"></div>
+          <div class="actions"><button class="primary" type="submit">Calculate</button><button id="reset-inputs" type="button">Reset inputs</button></div>
+        </form>
+        <section class="panel result-panel" aria-labelledby="output-label">
+          <h2 id="output-label"></h2>
+          <div id="result" aria-live="polite" aria-atomic="true"></div>
+          <div id="comparison" hidden><p id="baseline-info"></p><p id="delta"></p></div>
+          <div class="actions"><button id="pin" type="button" disabled>Set baseline</button><button id="unpin" type="button" hidden>Clear baseline</button></div>
+          <div class="assumption"><h3>Model assumptions</h3><p id="assumption"></p></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

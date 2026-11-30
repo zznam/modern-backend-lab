@@ -8,6 +8,7 @@
  * - Interactive Experiment Orchestrator
  */
 import express, { type ErrorRequestHandler } from 'express';
+import { workbenchRouter } from './workbench/router.js';
 import { experimentControls, experimentInput, InputError, queryInteger, stringInput } from './http-validation.js';
 import { LRUCache, RingBuffer, MinHeap, BloomFilter, TrieRouter } from './01-runtime-systems/data-structures/data-structures.js';
 import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
@@ -125,6 +126,7 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(projectRoot, 'public')));
+app.use('/api/workbench', workbenchRouter);
 
 // ========================================================
 // HEALTH & OBSERVABILITY ENDPOINTS
