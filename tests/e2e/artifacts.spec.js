@@ -1,6 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
 
+async function openFile(page, file) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Open file' }).click();
+  await (await chooser).setFiles(file);
+}
+
 test('find a tool, transform an input file locally, and download its result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Artifact toolkit' }).click();
@@ -11,7 +17,7 @@ test('find a tool, transform an input file locally, and download its result', as
   await page.getByRole('link', { name: /Read a JSON Pointer/i }).click();
   const payloadRequests = [];
   page.on('request', request => { if (request.postData() || request.url().includes('local-invoice')) payloadRequests.push(request.method()); });
-  await page.locator('#file').setInputFiles({ name: 'records.json', mimeType: 'application/json',
+  await openFile(page, { name: 'records.json', mimeType: 'application/json',
     buffer: Buffer.from('{"local-invoice":{"items":[false,17]}}') });
   await expect(page.locator('#status')).toContainText('Opened records.json');
   await page.locator('#parameter').fill('/local-invoice/items');
@@ -64,7 +70,7 @@ test('reject oversized pasted input in full and preserve line endings from a sel
   await expect(page.locator('#status')).toContainText('Input exceeds 32 KiB');
   expect((await source.inputValue()).length).toBe(longText.length);
   const original = '\u001b[32mOK\u001b[0m\r\nDONE\r\n';
-  await page.locator('#file').setInputFiles({ name: 'build.log', mimeType: 'text/plain', buffer: Buffer.from(original) });
+  await openFile(page, { name: 'build.log', mimeType: 'text/plain', buffer: Buffer.from(original) });
   await page.getByRole('button', { name: 'Run tool' }).click();
   await expect(page.locator('#status')).toHaveText('Output ready.');
   const download = page.waitForEvent('download');
