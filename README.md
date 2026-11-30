@@ -9,6 +9,24 @@
 
 A hands-on learning platform for exploring modern backend engineering, high-availability architecture, concurrency, data integrity, and distributed systems at scale.
 
+## Artifact toolkit
+
+Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 105 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Drafts stay in memory while you switch tools and clear on reload.
+
+| Collection | Tools | Example uses |
+| --- | ---: | --- |
+| Structured records | 35 | Apply a JSON merge patch, convert quoted CSV to records, reconcile keyed datasets, or materialize an NDJSON change feed. |
+| API contracts | 35 | Extract an OpenAPI operation, document effective parameters, compare route inventories, or generate TypeScript from supported JSON Schema constructs. |
+| Observability | 35 | Reassemble multiline logs, trace a request through spans, inspect metric label sets, or identify counter resets. |
+
+The same tools run in a local pipeline. Use `list` to find IDs, `describe <id>` for inputs and parameters, and `example <id>` for a worked result. The `run` command reads UTF-8 input from stdin and writes the result to stdout. For example, this extracts the first invoice ID:
+
+```sh
+printf '%s' '{"items":[{"id":"INV-7"}]}' | npm run --silent artifacts -- run json-pointer-read /items/0/id
+```
+
+The catalog API at `GET /api/artifact-tools` returns tool metadata and examples. Inputs are limited to 32 KiB, parameters to 4 KiB, and output to 256 KiB. Each tool description specifies its accepted format or subset.
+
 ## Systems playground
 
 Open **Systems playground** from the dashboard or visit `/playground.html`. Its 12 simulators offer **108 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.

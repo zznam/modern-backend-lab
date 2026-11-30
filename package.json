@@ -8,6 +8,7 @@
     "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
+    "artifacts": "node src/scripts/artifact-tools.mjs",
     "start": "tsx src/server.ts",
     "dev": "tsx watch src/server.ts",
     "lab": "tsx src/cli.ts",

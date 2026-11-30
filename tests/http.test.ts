@@ -33,6 +33,16 @@ function post(path: string, body: unknown, headers = {}) {
   return fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
 
+it('publishes artifact discovery metadata with directly usable tool IDs and examples', async () => {
+  const response = await fetch(base + '/api/artifact-tools');
+  expect(response.status).toBe(200);
+  const { tools } = await response.json() as { tools: { id: string; example: string }[] };
+  expect(tools).toHaveLength(105);
+  expect(tools.find(tool => tool.id === 'json-pointer-read')).toMatchObject({
+    group: 'Structured records', format: 'json', example: expect.any(String), parameter: { label: expect.any(String) },
+  });
+});
+
 describe('Systems playground HTTP contract', () => {
   it('publishes 108 distinct operations and replays every guided example', async () => {
     type Entry = { id: string; initialState: unknown; actions: { id: string }[]; example: { action: string }[] };
