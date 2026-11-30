@@ -9,6 +9,26 @@
 
 A hands-on learning platform for exploring modern backend engineering, high-availability architecture, concurrency, data integrity, and distributed systems at scale.
 
+## Systems playground
+
+Open **Systems playground** from the dashboard or visit `/playground.html`. Its 12 simulators offer **108 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
+
+| Area | Simulators | Example decisions |
+| --- | --- | --- |
+| Messaging and workflows | Leased work queue, partitioned event log, workflow scheduler, event-time windows | Retry a job after its lease expires, rewind a consumer, enforce task dependencies, or backfill a late reading. |
+| Data management | Ledger transactions, index builder and query planner, schema rollout, versioned object bucket | Roll back to a savepoint, finish an index build, verify a backfill before switching reads, or restore an object version. |
+| Service operations | Staged deployment, incident command, feature flag release, service discovery | Shift canary traffic, assign an incident task, evaluate a targeting rule, or route around an unavailable zone. |
+
+Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Each tab keeps its own command history when you reload. Simulations run in memory and use a deterministic starting state.
+
+Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number.
+
+```sh
+curl -s http://localhost:4000/api/playground/work-queue/replay \
+  -H 'Content-Type: application/json' \
+  -d '{"commands":[{"action":"enqueue","args":{"job":"invoice-12"}},{"action":"lease"}]}'
+```
+
 ## Engineering workbench
 
 Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 105 calculators. The directory has 35 tools each for runtime and networking, data systems, and service operations. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.

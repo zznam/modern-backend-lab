@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Systems playground · Backend Lab</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <link rel="stylesheet" href="/playground.css">
+  <script type="module" src="/playground.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to playground</a>
+  <header class="top"><div class="wrap">
+    <a class="brand" href="/">Backend Lab</a>
+    <nav aria-label="Main navigation"><a href="/">Lab dashboard</a><a href="/workbench.html">Engineering workbench</a></nav>
+  </div></header>
+  <main class="wrap" id="main" tabindex="-1">
+    <p id="loading" role="status">Loading simulators…</p>
+    <section id="directory" aria-labelledby="directory-title" hidden>
+      <div class="intro"><h1 id="directory-title" tabindex="-1">Systems playground</h1>
+        <p>Practice backend operations one step at a time. Start with a guided example or build a sequence of your own.</p>
+      </div>
+      <label for="search">Find a simulator or operation</label>
+      <input type="search" id="search" placeholder="Try savepoint, retry, or rollout" autocomplete="off">
+      <p class="muted" id="matches" role="status"></p><div id="groups"></div>
+    </section>
+    <section id="lab" aria-labelledby="lab-title" hidden>
+      <a href="#" class="back">← All simulators</a>
+      <div class="intro"><p class="topic" id="area"></p><h1 id="lab-title" tabindex="-1"></h1><p id="description"></p></div>
+      <div class="lab-tools actions"><button type="button" id="example">Run guided example</button><button type="button" id="restart">Start over</button></div>
+      <p id="status" role="status" class="feedback"></p>
+      <button id="retry" type="button" hidden>Retry saved timeline</button>
+      <div class="simulator">
+        <form id="operation-form" class="panel">
+          <fieldset id="editor"><legend>Add a step</legend>
+            <label for="operation">Operation</label><select id="operation"></select>
+            <p class="hint" id="operation-description"></p><div id="arguments"></div>
+            <button class="primary" type="submit">Run operation</button>
+          </fieldset>
+        </form>
+        <section class="panel timeline" aria-labelledby="timeline-title">
+          <h2 id="timeline-title">Timeline</h2>
+          <label for="step">Inspect a step</label><select id="step"></select>
+          <p id="observation"></p>
+          <button type="button" id="rewind" hidden>Continue from this step</button>
+          <details id="inputs"><summary>Operation inputs</summary><dl id="step-inputs"></dl></details>
+          <details id="changes"><summary>What changed</summary><div id="diff"></div></details>
+          <details id="snapshot" open><summary>System state</summary><pre id="state" tabindex="0" aria-label="State at selected step"></pre></details>
+        </section>
+      </div>
+      <p class="muted" id="save-note"></p>
+    </section>
+  </main>
+</body>
+</html>

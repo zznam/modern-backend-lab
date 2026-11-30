@@ -1,0 +1,227 @@
+const get = id => document.getElementById(id);
+function node(tag, text, className) {
+  const item = document.createElement(tag);
+  item.textContent = text;
+  if (className) item.className = className;
+  return item;
+}
+let labs = [];
+let maxSteps;
+let lab;
+let commands = [];
+let steps = [];
+let position = 0;
+let request;
+let needsRestore = false;
+
+function directory() {
+  const query = get('search').value.toLowerCase().trim();
+  const matches = labs.filter(item => [item.title, item.area, item.description, ...item.actions.map(a => a.title + ' ' + a.description)]
+    .join(' ').toLowerCase().includes(query));
+  get('matches').textContent = matches.length ? `${matches.length} of ${labs.length} simulators` : 'No matching simulators.';
+  get('groups').replaceChildren();
+  for (const area of new Set(matches.map(item => item.area))) {
+    const group = node('section', '', 'group');
+    group.append(node('h2', area));
+    const cards = node('div', '', 'cards');
+    for (const item of matches.filter(item => item.area === area)) {
+      const link = node('a', '', 'card');
+      link.href = '#' + item.id;
+      link.append(node('h3', item.title), node('p', item.description));
+      cards.append(link);
+    }
+    group.append(cards);
+    get('groups').append(group);
+  }
+}
+
+function currentAction() {
+  return lab.actions.find(action => action.id === get('operation').value);
+}
+function fields() {
+  const operation = currentAction();
+  get('operation-description').textContent = operation.description;
+  get('arguments').replaceChildren(...operation.fields.map(field => {
+    const row = node('div', '');
+    const control = document.createElement(field.type === 'choice' ? 'select' : 'input');
+    if (field.type === 'choice') {
+      for (const choice of field.choices) control.add(new Option(choice, choice));
+    } else if (field.type === 'integer') {
+      control.type = 'number'; control.min = field.min; control.max = field.max; control.step = '1';
+    } else {
+      control.type = 'text'; control.maxLength = field.maxLength;
+    }
+    control.id = 'arg-' + field.key;
+    control.required = true;
+    control.value = field.default;
+    const label = node('label', field.label);
+    label.htmlFor = control.id;
+    row.append(label, control);
+    return row;
+  }));
+}
+
+function controls() {
+  const busy = !!request;
+  get('editor').disabled = busy || needsRestore || position !== steps.length || steps.length >= maxSteps;
+  get('example').disabled = busy || needsRestore;
+  get('restart').disabled = busy || (!commands.length && !needsRestore);
+  get('step').disabled = busy || needsRestore;
+  get('rewind').disabled = busy;
+  get('rewind').hidden = position === steps.length;
+  get('retry').hidden = !needsRestore || busy;
+}
+function stateAt(index) { return index ? steps[index - 1].state : lab.initialState; }
+function inspect() {
+  const state = stateAt(position);
+  const step = steps[position - 1];
+  get('observation').textContent = step?.observation || 'Initial state. Choose an operation or run the guided example.';
+  get('state').textContent = JSON.stringify(state, null, 2);
+  get('changes').hidden = !step;
+  get('inputs').hidden = !step || !Object.keys(step.args).length;
+  if (step) {
+    const operation = lab.actions.find(a => a.id === step.action);
+    get('step-inputs').replaceChildren(...operation.fields.flatMap(field =>
+      [node('dt', field.label), node('dd', String(step.args[field.key]))]));
+    const before = stateAt(position - 1);
+    const list = node('dl', '');
+    for (const key of new Set([...Object.keys(before), ...Object.keys(state)])) {
+      const prior = JSON.stringify(before[key]);
+      const next = JSON.stringify(state[key]);
+      if (prior !== next) list.append(node('dt', key), node('dd', 'Before · ' + (prior ?? '(absent)')), node('dd', 'After · ' + (next ?? '(absent)')));
+    }
+    get('diff').replaceChildren(list.childElementCount ? list : node('p', 'This operation observed the existing state.'));
+  }
+  controls();
+}
+function timeline() {
+  const names = new Map(lab.actions.map(a => [a.id, a.title]));
+  const options = steps.map((step, index) => new Option(`${index + 1}. ${names.get(step.action)}`, index + 1));
+  get('step').replaceChildren(new Option('0. Initial state', 0), ...options);
+  get('step').value = position;
+  inspect();
+}
+
+const storageKey = () => 'backend-playground-v1:' + lab.id;
+function save() {
+  try {
+    if (commands.length) sessionStorage.setItem(storageKey(), JSON.stringify(commands));
+    else sessionStorage.removeItem(storageKey());
+    get('save-note').textContent = 'This tab keeps your timeline when you reload.';
+  } catch {
+    get('save-note').textContent = 'Tab storage is unavailable. This timeline is kept in memory.';
+  }
+}
+async function run(next, restoring = false) {
+  const controller = new AbortController();
+  request = controller;
+  controls();
+  get('status').textContent = 'Replaying operations…';
+  try {
+    const response = await fetch('/api/playground/' + lab.id + '/replay', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ commands: next }),
+    });
+    const result = await response.json();
+    if (controller.signal.aborted) return;
+    if (!response.ok) throw new Error(result.error || 'Replay failed. Try again.');
+    commands = next;
+    steps = result.steps;
+    position = steps.length;
+    needsRestore = false;
+    save();
+    timeline();
+    get('status').textContent = steps.length === maxSteps
+      ? 'Timeline limit reached. Continue from an earlier step or start over.'
+      : `${restoring ? 'Restored' : 'Ran'} ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`;
+  } catch (error) {
+    if (!controller.signal.aborted) get('status').textContent = error.name === 'TimeoutError'
+      ? 'Replay timed out. Your timeline is safe to retry.' : error.message;
+  } finally {
+    if (request === controller) { request = undefined; controls(); }
+  }
+}
+function restore() {
+  let saved;
+  try { saved = sessionStorage.getItem(storageKey()); } catch { get('save-note').textContent = 'Tab storage is unavailable.'; }
+  if (!saved) return;
+  needsRestore = true;
+  try {
+    const parsed = JSON.parse(saved);
+    if (!Array.isArray(parsed) || parsed.length > maxSteps) throw new Error();
+    run(parsed, true);
+  } catch {
+    get('status').textContent = 'The saved timeline is unreadable. Start over to clear it.';
+    controls();
+  }
+}
+function navigate(focus) {
+  request?.abort();
+  request = undefined;
+  lab = labs.find(item => item.id === location.hash.slice(1));
+  get('directory').hidden = !!lab;
+  get('lab').hidden = !lab;
+  document.title = (lab ? lab.title + ' · ' : '') + 'Systems playground · Backend Lab';
+  if (lab) {
+    commands = []; steps = []; position = 0; needsRestore = false;
+    get('area').textContent = lab.area;
+    get('lab-title').textContent = lab.title;
+    get('description').textContent = lab.description;
+    get('status').textContent = '';
+    get('save-note').textContent = 'This tab keeps your timeline when you reload.';
+    get('operation').replaceChildren(...lab.actions.map(a => new Option(a.title, a.id)));
+    fields(); timeline(); restore();
+  } else {
+    directory();
+    if (location.hash.length > 1) get('matches').textContent = 'Simulator not found. Choose one below.';
+  }
+  if (focus) get(lab ? 'lab-title' : 'directory-title').focus();
+}
+get('operation-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (get('editor').disabled) return;
+  const operation = currentAction();
+  const args = Object.fromEntries(operation.fields.map(field => {
+    const input = get('arg-' + field.key);
+    return [field.key, field.type === 'integer' ? input.valueAsNumber : input.value];
+  }));
+  run([...commands, { action: operation.id, args }]);
+});
+get('operation').addEventListener('change', fields);
+get('example').addEventListener('click', () => {
+  if (!commands.length || confirm('Replace this timeline with the guided example?')) run(lab.example);
+});
+get('step').addEventListener('change', () => { position = Number(get('step').value); inspect(); });
+get('rewind').addEventListener('click', () => {
+  if (!confirm('Discard later steps and continue from this point?')) return;
+  commands = commands.slice(0, position);
+  steps = steps.slice(0, position);
+  save(); timeline();
+  get('status').textContent = 'Ready to continue from the selected step.';
+});
+get('restart').addEventListener('click', () => {
+  if (!confirm('Clear this simulator’s timeline and start over?')) return;
+  commands = []; steps = []; position = 0; needsRestore = false;
+  save(); timeline();
+  get('status').textContent = 'Started a new timeline.';
+});
+get('retry').addEventListener('click', restore);
+get('search').addEventListener('input', directory);
+document.querySelector('.skip').addEventListener('click', event => { event.preventDefault(); get('main').focus(); });
+
+async function load() {
+  get('loading').textContent = 'Loading simulators…';
+  try {
+    const response = await fetch('/api/playground', { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw new Error();
+    ({ labs, maxSteps } = await response.json());
+    get('loading').hidden = true;
+    navigate(false);
+    window.addEventListener('hashchange', () => navigate(true));
+  } catch {
+    const retry = node('button', 'Retry');
+    retry.addEventListener('click', load, { once: true });
+    get('loading').replaceChildren('Could not load the simulators. ', retry);
+  }
+}
+load();
