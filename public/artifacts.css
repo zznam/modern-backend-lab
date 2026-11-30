@@ -1,0 +1,16 @@
+.sheet { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+.panel-title { font-size: 1.4rem; font-weight: 700; letter-spacing: -.02em; }
+textarea, #output {
+  width: 100%; padding: .8rem; font: .9rem/1.55 ui-monospace, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 5px;
+  color: var(--ink); background: #0d1420;
+}
+textarea { resize: vertical; border: 1px solid #72849a; }
+#source { margin-top: .35rem; }
+#limits { margin: .4rem 0 .8rem; font-size: .84rem; }
+#parameter-box, #run { margin-top: 1.25rem; }
+.output-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+#format { font: .82rem ui-monospace, monospace; color: var(--mint); }
+#status { color: var(--muted); margin: .8rem 0 1rem; overflow-wrap: anywhere; }
+#output { max-height: 33rem; min-height: 5rem; overflow: auto; margin-bottom: 1.2rem; }
+@media (max-width: 760px) { .sheet { grid-template-columns: 1fr; } }

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Artifact toolkit · Backend Lab</title>
+  <link rel="stylesheet" href="/workbench.css">
+  <link rel="stylesheet" href="/artifacts.css">
+  <script type="module" src="/artifacts.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to toolkit</a>
+  <header class="top"><div class="wrap"><a class="brand" href="/">Backend Lab</a>
+    <nav aria-label="Main navigation"><a href="/">Lab dashboard</a><a href="/playground.html">Systems playground</a></nav>
+  </div></header>
+  <main class="wrap" id="main" tabindex="-1">
+    <p id="loading" role="status">Loading tools…</p>
+    <section id="directory" aria-labelledby="directory-title" hidden>
+      <div class="intro"><h1 id="directory-title" tabindex="-1">Artifact toolkit</h1>
+        <p>Inspect and transform backend files in your browser. Paste your own input or start from a worked example.</p></div>
+      <div class="filters"><div><label for="search">Find a tool</label><input id="search" type="search" autocomplete="off" placeholder="Search by task or format"></div>
+        <div><label for="group">Collection</label><select id="group"><option value="">All collections</option></select></div></div>
+      <p id="matches" class="muted" role="status"></p>
+      <button id="show-all" type="button" hidden>Clear filters</button><div id="groups"></div>
+    </section>
+    <section id="workspace" aria-labelledby="tool-title" hidden>
+      <a class="back" href="#">← All tools</a>
+      <div class="intro"><p class="topic" id="collection"></p><h1 id="tool-title" tabindex="-1"></h1><p id="description"></p></div>
+      <div class="sheet">
+        <form id="editor" class="panel">
+          <label for="source" class="panel-title">Input</label>
+          <textarea id="source" rows="12" spellcheck="false" aria-describedby="limits"></textarea>
+          <p id="limits" class="muted">UTF-8 text, up to 32 KiB. Processing stays in this tab.</p>
+          <div class="actions"><button id="choose" type="button">Open file</button><input type="file" id="file" hidden>
+            <button id="example" type="button">Load example</button></div>
+          <div id="parameter-box" hidden><label id="parameter-label" for="parameter"></label>
+            <textarea id="parameter" rows="2" spellcheck="false"></textarea></div>
+          <button id="run" class="primary" type="submit">Run tool</button>
+        </form>
+        <section class="panel result-panel" aria-labelledby="output-heading">
+          <div class="output-heading"><h2 id="output-heading">Output</h2><span id="format"></span></div>
+          <p id="status" role="status" aria-live="polite"></p>
+          <pre id="output" tabindex="0" aria-label="Tool output" hidden></pre>
+          <div class="actions"><button id="copy" type="button" disabled>Copy output</button><button id="download" type="button" disabled>Download output</button></div>
+        </section>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
