@@ -33,6 +33,48 @@ function post(path: string, body: unknown, headers = {}) {
   return fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
 
+describe('Systems playground HTTP contract', () => {
+  it('publishes 108 distinct operations and replays every guided example', async () => {
+    type Entry = { id: string; initialState: unknown; actions: { id: string }[]; example: { action: string }[] };
+    const catalog = await fetch(base + '/api/playground');
+    const { labs, maxSteps } = await catalog.json() as { labs: Entry[]; maxSteps: number };
+    expect(maxSteps).toBe(60);
+    expect(labs).toHaveLength(12);
+    const ids = labs.flatMap(lab => lab.actions.map(action => lab.id + '/' + action.id));
+    expect(new Set(ids).size).toBe(108);
+    for (const lab of labs) {
+      expect(lab.actions).toHaveLength(9);
+      expect(lab.example.length).toBeGreaterThan(1);
+      const path = '/api/playground/' + lab.id + '/replay';
+      const empty = await post(path, { commands: [] });
+      expect(await empty.json()).toEqual({ steps: [], state: lab.initialState });
+      const run = await post(path, { commands: lab.example });
+      expect(run.status, lab.id).toBe(200);
+      const result = await run.json() as { steps: { action: string; observation: string; state: unknown }[]; state: unknown };
+      expect(result.steps.map(step => step.action)).toEqual(lab.example.map(step => step.action));
+      expect(result.steps.every(step => step.observation.length > 0)).toBe(true);
+      expect(result.state).toEqual(result.steps.at(-1)?.state);
+    }
+  });
+
+  it('bounds replay histories and validates operation inputs before applying each step', async () => {
+    const path = '/api/playground/work-queue/replay';
+    const enqueue = { action: 'enqueue' };
+    for (const body of [null, {}, { commands: {} }, { commands: [], state: {} }, { commands: Array(61).fill(enqueue) },
+      ...[null, {}, { action: 'missing' }, { ...enqueue, args: [] }, { ...enqueue, args: { job: ' ' } },
+        { ...enqueue, args: { job: 'x'.repeat(65) } }, { ...enqueue, args: { priority: 2.2 } },
+        { ...enqueue, args: { priority: 50 } }, { ...enqueue, args: { extra: true } }].map(cmd => ({ commands: [cmd] })),
+    ]) expect((await post(path, body)).status).toBe(400);
+    const invalid = await post(path, { commands: [enqueue, enqueue] });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('Step 2') });
+    const valid = await post(path, { commands: [enqueue, { action: 'lease' }] });
+    const result = await valid.json() as { steps: { state: { jobs: { status: string }[] } }[] };
+    expect(result.steps.map(step => step.state.jobs[0].status)).toEqual(['ready', 'leased']);
+    expect((await post('/api/playground/unknown/replay', { commands: [] })).status).toBe(404);
+  });
+});
+
 describe('Engineering workbench HTTP contract', () => {
   type Field = { key: string; label: string; unit: string; default: number; min: number; max: number; integer?: boolean };
   type Entry = { id: string; name: string; domain: string; group: string; description: string; assumption: string;

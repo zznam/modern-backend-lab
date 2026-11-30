@@ -80,7 +80,7 @@ body {
   padding: 12px 24px;
   background-color: var(--bg-secondary);
   border-bottom: 1px solid var(--border-color);
-  height: 64px;
+  min-height: 64px;
   flex-shrink: 0;
 }
 
