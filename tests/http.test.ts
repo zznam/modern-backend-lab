@@ -33,6 +33,50 @@ function post(path: string, body: unknown, headers = {}) {
   return fetch(`${base}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
 }
 
+describe('Engineering workbench HTTP contract', () => {
+  type Field = { key: string; label: string; unit: string; default: number; min: number; max: number; integer?: boolean };
+  type Entry = { id: string; name: string; domain: string; group: string; description: string; assumption: string;
+    inputs: Field[]; output: { label: string; unit: string } };
+  let catalog: Entry[];
+
+  beforeAll(async () => {
+    const response = await fetch(`${base}/api/workbench`);
+    expect(response.status).toBe(200);
+    ({ calculators: catalog } = await response.json() as { calculators: Entry[] });
+  });
+
+  it('discovers and executes every published calculator with its example inputs', async () => {
+    expect(catalog.length).toBeGreaterThan(100);
+    expect(new Set(catalog.map(c => c.id)).size).toBe(catalog.length);
+    expect(new Set(catalog.map(c => c.name)).size).toBe(catalog.length);
+    for (const tool of catalog) {
+      expect(tool.id).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/);
+      expect([tool.domain, tool.group, tool.description, tool.assumption, tool.output.label].every(Boolean)).toBe(true);
+      expect(tool.inputs.length).toBeGreaterThan(0);
+      expect(new Set(tool.inputs.map(f => f.key)).size).toBe(tool.inputs.length);
+      const response = await post('/api/workbench/' + tool.id, {});
+      expect(response.status, tool.id).toBe(200);
+      const result = await response.json() as { value: number };
+      expect(result).toMatchObject({ id: tool.id, ...tool.output,
+        inputs: Object.fromEntries(tool.inputs.map(f => [f.key, f.default])) });
+      expect(Number.isFinite(result.value)).toBe(true);
+    }
+  });
+
+  it('rejects out-of-range, fractional integer, mistyped, and unknown inputs', async () => {
+    const tool = catalog.find(c => c.inputs.some(f => f.integer))!;
+    const field = tool.inputs.find(f => f.integer)!;
+    const path = '/api/workbench/' + tool.id;
+    for (const body of [
+      [], { [field.key]: null }, { [field.key]: '1' }, { [field.key]: field.min - 1 },
+      { [field.key]: field.max + 1 }, { [field.key]: field.min + 0.5 }, { unrelated: 0 },
+    ]) {
+      expect((await post(path, body)).status).toBe(400);
+    }
+    expect((await post('/api/workbench/unknown-id', {})).status).toBe(404);
+  });
+});
+
 describe('Experiment control discovery', () => {
   it('publishes exactly the bounds the run endpoint enforces', async () => {
     const response = await fetch(`${base}/api/experiments/controls`);

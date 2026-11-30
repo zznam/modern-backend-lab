@@ -1,0 +1,50 @@
+import { Router } from 'express';
+import { InputError, integerInput, objectInput } from '../http-validation.js';
+import { dataCalculators } from './data.js';
+import { operationsCalculators } from './operations.js';
+import { runtimeCalculators } from './runtime.js';
+import type { Calculator } from './types.js';
+
+const collections = [
+  { domain: 'Runtime & networking', calculators: runtimeCalculators },
+  { domain: 'Data systems', calculators: dataCalculators },
+  { domain: 'Service operations', calculators: operationsCalculators },
+];
+
+const catalog = collections.flatMap(({ domain, calculators }) =>
+  calculators.map(({ calculate, ...metadata }) => ({ ...metadata, domain })),
+);
+const byId = new Map(collections.flatMap(({ calculators }) =>
+  calculators.map(calculator => [calculator.id, calculator] as const),
+));
+
+function readValues(calculator: Calculator, supplied: unknown): Record<string, number> {
+  const overrides = objectInput(supplied, 'Request body');
+  for (const key of Object.keys(overrides)) {
+    if (!calculator.inputs.some(input => input.key === key)) throw new InputError(`Unknown input: ${key}`);
+  }
+  return Object.fromEntries(calculator.inputs.map(input => {
+    const value = Object.hasOwn(overrides, input.key) ? overrides[input.key] : input.default;
+    if (input.integer) return [input.key, integerInput(value, input.label, input.min, input.max)];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < input.min || value > input.max) {
+      throw new InputError(`${input.label} must be a number between ${input.min} and ${input.max}`);
+    }
+    return [input.key, value];
+  }));
+}
+
+export const workbenchRouter = Router();
+
+workbenchRouter.get('/', (_req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json({ calculators: catalog });
+});
+
+workbenchRouter.post('/:id', (req, res) => {
+  const calculator = byId.get(req.params.id);
+  if (!calculator) return res.status(404).json({ error: 'Unknown calculator' });
+  const inputs = readValues(calculator, req.body);
+  const value = calculator.calculate(inputs);
+  if (!Number.isFinite(value)) throw new InputError('These inputs have no finite result for this model');
+  res.json({ id: calculator.id, inputs, ...calculator.output, value });
+});
