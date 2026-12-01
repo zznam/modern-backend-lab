@@ -10,9 +10,9 @@ async function openFile(page, file) {
 test('find a tool, transform an input file locally, and download its result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Artifact toolkit' }).click();
-  await expect(page.locator('#matches')).toHaveText('159 of 159 tools');
+  await expect(page.locator('#matches')).toHaveText('213 of 213 tools');
   await page.getByLabel('Collection').selectOption('Structured records');
-  await expect(page.locator('#matches')).toHaveText('35 of 159 tools');
+  await expect(page.locator('#matches')).toHaveText('35 of 213 tools');
   await page.getByLabel('Find a tool').fill('read a json pointer');
   await page.getByRole('link', { name: /Read a JSON Pointer/i }).click();
   const payloadRequests = [];
@@ -82,7 +82,7 @@ test('reject oversized pasted input in full and preserve line endings from a sel
 test('import the repository lockfile and resolve its installed Express version', async ({ page }) => {
   await page.goto('/artifacts.html');
   await page.getByLabel('Collection').selectOption('npm lockfiles');
-  await expect(page.locator('#matches')).toHaveText('18 of 159 tools');
+  await expect(page.locator('#matches')).toHaveText('18 of 213 tools');
   await page.getByLabel('Find a tool').fill('dependency-locations npm');
   await page.getByRole('link', { name: /Resolve a package’s declared dependencies/ }).click();
   await expect(page.locator('#limits')).toContainText('512 KiB');
@@ -120,4 +120,61 @@ test('resolve a named Kubernetes port and compare competing build paths', async 
   await run.click();
   await expect(page.locator('#status')).toHaveText('Output ready.');
   expect(JSON.parse(await page.locator('#output').textContent())).toEqual({ durationSeconds: 12, path: ['lint', 'release'] });
+});
+
+test('reuse a coverage file across reports and preserve a different draft on cancel', async ({ page }) => {
+  await page.goto('/artifacts.html#lcov-summary');
+  const source = page.getByLabel('Input', { exact: true });
+  const text = 'TN:unit\nSF:src/cart.js\nDA:3,7\nDA:5,0\nend_of_record\n';
+  await openFile(page, { name: 'lcov.info', mimeType: 'text/plain', buffer: Buffer.from(text) });
+  await expect(page.locator('#status')).toHaveText('Opened lcov.info.');
+  await page.getByRole('button', { name: 'Run tool' }).click();
+  await expect(page.locator('#status')).toHaveText('Output ready.');
+  expect(JSON.parse(await page.locator('#output').textContent()).lines).toEqual({ found: 2, hit: 1, percent: 50 });
+  const next = page.getByLabel('Use this input with another tool');
+  const openNext = page.getByRole('button', { name: 'Open with this input' });
+  await next.selectOption('lcov-hot-lines');
+  await openNext.click();
+  await expect(page).toHaveURL(/#lcov-hot-lines$/);
+  await expect(source).toHaveValue(text);
+  await expect(page.locator('#output')).toBeHidden();
+  await source.fill(text.replace('cart.js', 'other.js'));
+  await page.goBack();
+  await expect(source).toHaveValue(text);
+  await next.selectOption('lcov-hot-lines');
+  page.once('dialog', dialog => dialog.dismiss());
+  await openNext.click();
+  await expect(page).toHaveURL(/#lcov-summary$/);
+  await page.goForward();
+  await expect(source).toHaveValue(text.replace('cart.js', 'other.js'));
+  await page.goBack();
+  await next.selectOption('lcov-hot-lines');
+  page.once('dialog', dialog => dialog.accept());
+  await openNext.click();
+  await expect(page).toHaveURL(/#lcov-hot-lines$/);
+  await expect(source).toHaveValue(text);
+});
+
+test('execute the full query plan, HAR, and LCOV collections in the browser worker', async ({ page }) => {
+  await page.goto('/artifacts.html');
+  const results = await page.evaluate(async () => {
+    const { tools } = await (await fetch('/api/artifact-tools')).json();
+    const groups = ['PostgreSQL query plans', 'HTTP archives', 'LCOV coverage'];
+    const worker = new Worker('/artifact-tools/worker.js', { type: 'module' });
+    const results = [];
+    try {
+      for (const tool of tools.filter(entry => groups.includes(entry.group))) {
+        const reply = await new Promise((resolve, reject) => {
+          worker.onmessage = event => resolve(event.data);
+          worker.onerror = event => reject(new Error(event.message));
+          worker.postMessage({ id: tool.id, source: tool.example, parameter: tool.parameter?.example ?? '' });
+        });
+        if (reply.error) throw new Error(tool.id + ': ' + reply.error);
+        if (tool.format === 'json') JSON.parse(reply.output);
+        results.push(tool.id);
+      }
+    } finally { worker.terminate(); }
+    return results;
+  });
+  expect(new Set(results).size).toBe(54);
 });

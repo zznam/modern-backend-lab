@@ -11,7 +11,7 @@ A hands-on learning platform for exploring modern backend engineering, high-avai
 
 ## Artifact toolkit
 
-Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 159 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Drafts stay in memory while you switch tools and clear on reload.
+Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 213 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Choose **Open with this input** to reuse your file in another tool from the same collection. Drafts stay in memory while you switch tools and clear on reload.
 
 | Collection | Tools | Example uses |
 | --- | ---: | --- |
@@ -21,6 +21,9 @@ Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 159
 | npm lockfiles | 18 | Inspect an npm v2 or v3 lockfile for duplicated packages, recorded licenses, and changes between installations. |
 | Kubernetes manifests | 18 | Inspect exported JSON resources, resolve a Service's named target port, or check which supplied workloads a disruption budget selects. |
 | Build graphs | 18 | Find a cycle, calculate a build's critical path, or plan work for a fixed number of workers. |
+| PostgreSQL query plans | 18 | Inspect `EXPLAIN (FORMAT JSON)` output for row estimate errors, repeated work, spills, or differences between two plans. |
+| HTTP archives | 18 | Inspect HAR 1.2 captures for overlapping requests, slow responses, page milestones, or compression savings. |
+| LCOV coverage | 18 | Find uncovered line ranges, check per-file coverage targets, or compare the lines reached by two test suites. |
 
 The same tools run in a local pipeline. Use `groups` to see collections and counts, `list "Build graphs"` to list one collection, or `search critical path` to find matching IDs. Use `describe <id>` for inputs and parameters and `example <id>` for a worked result. The `run` command reads UTF-8 input from stdin and writes the result to stdout. For example, this extracts the first invoice ID:
 
@@ -34,7 +37,15 @@ To find package names installed at multiple versions in this checkout, run:
 npm run --silent artifacts -- run lockfile-version-spread < package-lock.json
 ```
 
-The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, and the UTF-8 input limit in bytes (`sourceLimit`). The npm and Kubernetes collections accept up to 512 KiB per input. Other collections accept 32 KiB. Parameters are limited to 4 KiB and output to 256 KiB. Each tool description specifies its accepted format or subset.
+For example, these commands read a database plan, a browser network capture, and a coverage tracefile from disk.
+
+```sh
+npm run --silent artifacts -- run pg-plan-loop-work < plan.json
+npm run --silent artifacts -- run har-concurrency < network.har
+npm run --silent artifacts -- run lcov-summary < coverage/lcov.info
+```
+
+The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, and the UTF-8 input limit in bytes (`sourceLimit`). npm lockfiles, Kubernetes manifests, PostgreSQL plans, HAR captures, and LCOV tracefiles accept up to 512 KiB per input. Other collections accept 32 KiB. Parameters are limited to 4 KiB and output to 256 KiB. Each tool description specifies its accepted format or subset.
 
 ## Systems playground
 

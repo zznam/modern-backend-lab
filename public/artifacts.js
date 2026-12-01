@@ -75,6 +75,10 @@ function navigate(focus) {
     get('source').value = sourceText;
     get('parameter').value = draft?.parameter ?? selected.parameter?.example ?? '';
     get('file').value = '';
+    const choices = catalog.filter(entry => entry.group === selected.group && entry.id !== selected.id);
+    get('next-tool').replaceChildren(new Option('Choose a tool', ''),
+      ...choices.map(entry => new Option(entry.title, entry.id)));
+    get('open-next').disabled = true;
   } else {
     directory();
     if (location.hash.length > 1) get('matches').textContent = 'Unknown tool. Choose one from the directory.';
@@ -114,6 +118,18 @@ get('source').addEventListener('input', () => {
   invalidate('Input changed. Run the tool again.');
 });
 get('parameter').addEventListener('input', () => invalidate('Input changed. Run the tool again.'));
+get('next-tool').addEventListener('change', () => {
+  get('open-next').disabled = !get('next-tool').value;
+});
+get('open-next').addEventListener('click', () => {
+  const target = catalog.find(entry => entry.id === get('next-tool').value);
+  if (!target) return;
+  const draft = drafts.get(target.id);
+  if (draft && draft.source !== target.example && draft.source !== sourceText &&
+      !confirm('Replace the saved input for ' + target.title + '?')) return;
+  drafts.set(target.id, { source: sourceText, parameter: draft?.parameter ?? target.parameter?.example ?? '' });
+  location.hash = target.id;
+});
 get('example').addEventListener('click', () => {
   const param = selected.parameter?.example ?? '';
   if ((sourceText !== selected.example || get('parameter').value !== param) &&
