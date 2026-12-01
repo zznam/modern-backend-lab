@@ -27,7 +27,13 @@
     <section id="lab" aria-labelledby="lab-title" hidden>
       <a href="#" class="back">← All simulators</a>
       <div class="intro"><p class="topic" id="area"></p><h1 id="lab-title" tabindex="-1"></h1><p id="description"></p></div>
-      <div class="lab-tools actions"><button type="button" id="example">Run guided example</button><button type="button" id="restart">Start over</button></div>
+      <div class="lab-tools actions">
+        <button type="button" id="example">Run guided example</button>
+        <button type="button" id="import">Import timeline</button>
+        <input type="file" id="timeline-file" accept=".json,application/json" hidden>
+        <button type="button" id="export">Export timeline</button>
+        <button type="button" id="restart">Start over</button>
+      </div>
       <p id="status" role="status" class="feedback"></p>
       <button id="retry" type="button" hidden>Retry saved timeline</button>
       <div class="simulator">

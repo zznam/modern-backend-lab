@@ -65,6 +65,8 @@ function controls() {
   const busy = !!request;
   get('editor').disabled = busy || needsRestore || position !== steps.length || steps.length >= maxSteps;
   get('example').disabled = busy || needsRestore;
+  get('import').disabled = busy;
+  get('export').disabled = busy || !steps.length;
   get('restart').disabled = busy || (!commands.length && !needsRestore);
   get('step').disabled = busy || needsRestore;
   get('rewind').disabled = busy;
@@ -112,12 +114,14 @@ function save() {
     get('save-note').textContent = 'Tab storage is unavailable. This timeline is kept in memory.';
   }
 }
-async function run(next, restoring = false) {
+async function run(commandSource, verb = 'Ran') {
   const controller = new AbortController();
   request = controller;
   controls();
   get('status').textContent = 'Replaying operations…';
   try {
+    const next = await commandSource;
+    if (controller.signal.aborted) return;
     const response = await fetch('/api/playground/' + lab.id + '/replay', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ commands: next }),
@@ -131,9 +135,8 @@ async function run(next, restoring = false) {
     needsRestore = false;
     save();
     timeline();
-    get('status').textContent = steps.length === maxSteps
-      ? 'Timeline limit reached. Continue from an earlier step or start over.'
-      : `${restoring ? 'Restored' : 'Ran'} ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`;
+    get('status').textContent = `${verb} ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`
+      + (steps.length === maxSteps ? ' Timeline limit reached. Continue from an earlier step or start over.' : '');
   } catch (error) {
     if (!controller.signal.aborted) get('status').textContent = error.name === 'TimeoutError'
       ? 'Replay timed out. Your timeline is safe to retry.' : error.message;
@@ -149,7 +152,7 @@ function restore() {
   try {
     const parsed = JSON.parse(saved);
     if (!Array.isArray(parsed) || parsed.length > maxSteps) throw new Error();
-    run(parsed, true);
+    run(parsed, 'Restored');
   } catch {
     get('status').textContent = 'The saved timeline is unreadable. Start over to clear it.';
     controls();
@@ -190,6 +193,38 @@ get('operation-form').addEventListener('submit', event => {
 get('operation').addEventListener('change', fields);
 get('example').addEventListener('click', () => {
   if (!commands.length || confirm('Replace this timeline with the guided example?')) run(lab.example);
+});
+get('export').addEventListener('click', () => {
+  const timeline = { version: 1, simulator: lab.id, commands: steps.map(({ action, args }) => ({ action, args })) };
+  const file = new Blob([JSON.stringify(timeline, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = lab.id + '-timeline.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+async function readTimeline(file, simulatorId) {
+  if (file.size > 128 * 1024) throw new Error('Timeline files must be 128 KiB or smaller.');
+  let data;
+  try { data = JSON.parse(await file.text()); }
+  catch { throw new Error('Choose a readable JSON timeline file.'); }
+  if (data?.version !== 1 || !Array.isArray(data.commands) || typeof data.simulator !== 'string') {
+    throw new Error('Choose a version 1 playground timeline.');
+  }
+  if (data.simulator !== simulatorId) {
+    const sourceLab = labs.find(item => item.id === data.simulator);
+    throw new Error(sourceLab ? 'Open ' + sourceLab.title + ' to import this timeline.' : 'Unknown simulator in timeline.');
+  }
+  if (data.commands.length > maxSteps) throw new Error(`A timeline can contain up to ${maxSteps} steps.`);
+  return data.commands;
+}
+get('import').addEventListener('click', () => get('timeline-file').click());
+get('timeline-file').addEventListener('change', () => {
+  const file = get('timeline-file').files[0];
+  get('timeline-file').value = '';
+  if (!file || ((commands.length || needsRestore) && !confirm('Replace this timeline with the imported steps?'))) return;
+  run(readTimeline(file, lab.id), 'Imported');
 });
 get('step').addEventListener('change', () => { position = Number(get('step').value); inspect(); });
 get('rewind').addEventListener('click', () => {
