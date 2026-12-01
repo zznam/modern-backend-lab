@@ -71,8 +71,21 @@ test('does not record failed or canceled runs and supports capture opt-out',asyn
   await page.goto('/#event-loop');await page.route('**/api/experiments/run',route=>route.fulfill({status:500,contentType:'application/json',body:JSON.stringify({error:'Test failure'})}));await page.locator('#run-btn').click();await expect(page.locator('#exec-status')).toHaveText('Error');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('backend-lab-studio-v1')||'{"runs":[]}').runs.length)).toBe(0);
   await page.unroute('**/api/experiments/run');
-  await page.route('**/api/experiments/run',async route=>{await new Promise(resolve=>setTimeout(resolve,150));await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({data:{trace:[]},executionDurationMs:1})}).catch(()=>{});});
-  const pending=page.waitForRequest('**/api/experiments/run');await page.locator('#run-btn').click();await pending;await page.locator('#cancel-run-btn').click();await expect(page.locator('#exec-status')).toHaveText('Cancelled');
+  const intercepted = Promise.withResolvers();
+  const responseGate = Promise.withResolvers();
+  await page.route('**/api/experiments/run', async route => {
+    intercepted.resolve();
+    await responseGate.promise;
+    await route.fulfill({ json: { data: { trace: [] }, executionDurationMs: 1 } }).catch(() => {});
+  });
+  try {
+    await page.locator('#run-btn').click();
+    await intercepted.promise;
+    await page.locator('#cancel-run-btn').click();
+    await expect(page.locator('#exec-status')).toHaveText('Cancelled');
+  } finally {
+    responseGate.resolve();
+  }
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('backend-lab-studio-v1')||'{"runs":[]}').runs.length)).toBe(0);
   await open(page,'settings');await page.getByLabel('Save successful experiment results').selectOption('false');await page.getByRole('button',{name:'Save preferences'}).click();await page.unroute('**/api/experiments/run');await page.goto('/#event-loop');await runLab(page,'event-loop');await expect(page.locator('#studio-capture-feedback')).toContainText('disabled');
   expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('backend-lab-studio-v1')).runs.length)).toBe(0);
