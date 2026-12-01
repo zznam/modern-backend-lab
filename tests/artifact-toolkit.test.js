@@ -6,12 +6,13 @@ import { catalog, findTool } from '../public/artifact-tools/catalog.js';
 import { execute, limits, parseJson } from '../public/artifact-tools/model.js';
 
 describe('artifact tool catalog', () => {
-  it('publishes 159 individually addressable tools and runs every published example', () => {
-    expect(catalog).toHaveLength(159);
+  it('publishes 213 individually addressable tools and runs every published example', () => {
+    expect(catalog).toHaveLength(213);
     expect(new Set(catalog.map(entry => entry.id)).size).toBe(catalog.length);
     expect(new Set(catalog.map(entry => entry.title)).size).toBe(catalog.length);
     for (const [group, count] of [['Structured records', 35], ['API contracts', 35], ['Observability', 35],
-      ['npm lockfiles', 18], ['Kubernetes manifests', 18], ['Build graphs', 18]]) {
+      ['npm lockfiles', 18], ['Kubernetes manifests', 18], ['Build graphs', 18],
+      ['PostgreSQL query plans', 18], ['HTTP archives', 18], ['LCOV coverage', 18]]) {
       expect(catalog.filter(entry => entry.group === group), group).toHaveLength(count);
     }
     for (const entry of catalog) {
@@ -54,6 +55,18 @@ describe('local artifact command line', () => {
     expect(search.some(row => row.startsWith('build-graph-critical-path\t'))).toBe(true);
     expect(search.every(row => rows.includes(row))).toBe(true);
     expect(cli(['search', 'unmatchable-string']).stdout).toBe('');
+  });
+  it.each([
+    ['pg-plan-loop-work', JSON.stringify([{ Plan: { 'Node Type': 'Index Scan', 'Actual Rows': 3,
+      'Actual Loops': 4, 'Actual Total Time': 0.5 } }]),
+    expect.arrayContaining([expect.objectContaining({ approximateTuples: 12, inclusiveMs: 2 })])],
+    ['har-concurrency', JSON.stringify({ log: { version: '1.2', entries: [] } }), { peak: 0, spans: [] }],
+    ['lcov-summary', 'TN:unit\nSF:src/cart.js\nDA:3,7\nDA:5,0\nend_of_record\n',
+      expect.objectContaining({ lines: { found: 2, hit: 1, percent: 50 } })],
+  ])('reads %s input through stdin', (id, input, expected) => {
+    const result = cli(['run', id], input);
+    expect(result.status, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual(expected);
   });
   it('reads the project lockfile and enforces the advertised manifest byte limit', () => {
     const lock = readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8');
