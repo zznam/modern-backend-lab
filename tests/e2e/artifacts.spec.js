@@ -10,9 +10,9 @@ async function openFile(page, file) {
 test('find a tool, transform an input file locally, and download its result', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Artifact toolkit' }).click();
-  await expect(page.locator('#matches')).toHaveText('105 of 105 tools');
+  await expect(page.locator('#matches')).toHaveText('159 of 159 tools');
   await page.getByLabel('Collection').selectOption('Structured records');
-  await expect(page.locator('#matches')).toHaveText('35 of 105 tools');
+  await expect(page.locator('#matches')).toHaveText('35 of 159 tools');
   await page.getByLabel('Find a tool').fill('read a json pointer');
   await page.getByRole('link', { name: /Read a JSON Pointer/i }).click();
   const payloadRequests = [];
@@ -77,4 +77,47 @@ test('reject oversized pasted input in full and preserve line endings from a sel
   await page.getByRole('button', { name: 'Download output' }).click();
   const result = await download;
   expect(await readFile(await result.path(), 'utf8')).toBe('OK\r\nDONE\r\n');
+});
+
+test('import the repository lockfile and resolve its installed Express version', async ({ page }) => {
+  await page.goto('/artifacts.html');
+  await page.getByLabel('Collection').selectOption('npm lockfiles');
+  await expect(page.locator('#matches')).toHaveText('18 of 159 tools');
+  await page.getByLabel('Find a tool').fill('dependency-locations npm');
+  await page.getByRole('link', { name: /Resolve a package’s declared dependencies/ }).click();
+  await expect(page.locator('#limits')).toContainText('512 KiB');
+  const lock = await readFile(new URL('../../package-lock.json', import.meta.url));
+  await openFile(page, { name: 'package-lock.json', mimeType: 'application/json', buffer: lock });
+  await expect(page.locator('#status')).toHaveText('Opened package-lock.json.');
+  await page.locator('#parameter').fill('.');
+  await page.getByRole('button', { name: 'Run tool' }).click();
+  await expect(page.locator('#status')).toHaveText('Output ready.');
+  expect(JSON.parse(await page.locator('#output').textContent())).toContainEqual(expect.objectContaining({
+    name: 'express', installedPath: 'node_modules/express', version: JSON.parse(lock).packages['node_modules/express'].version,
+  }));
+});
+
+test('resolve a named Kubernetes port and compare competing build paths', async ({ page }) => {
+  await page.goto('/artifacts.html#kube-service-routes');
+  await expect(page.locator('#tool-title')).toHaveText('Resolve Service routes to pod templates');
+  const source = page.getByLabel('Input', { exact: true });
+  const run = page.getByRole('button', { name: 'Run tool' });
+  const resources = JSON.parse(await source.inputValue());
+  const deployment = resources.items.find(item => item.kind === 'Deployment');
+  deployment.spec.template.spec.containers[0].ports[0].containerPort = 9090;
+  await source.fill(JSON.stringify(resources));
+  await run.click();
+  await expect(page.locator('#status')).toHaveText('Output ready.');
+  expect(JSON.parse(await page.locator('#output').textContent())).toContainEqual(expect.objectContaining({
+    namespace: 'shop', service: 'catalog', servicePort: 80, targetPort: 9090,
+  }));
+  await page.goto('/artifacts.html#build-graph-critical-path');
+  await expect(page.locator('#tool-title')).toHaveText('Find the build critical path');
+  await source.fill(JSON.stringify([
+    { id: 'compile', duration: 3 }, { id: 'lint', duration: 10 },
+    { id: 'release', dependsOn: ['compile', 'lint'], duration: 2 },
+  ]));
+  await run.click();
+  await expect(page.locator('#status')).toHaveText('Output ready.');
+  expect(JSON.parse(await page.locator('#output').textContent())).toEqual({ durationSeconds: 12, path: ['lint', 'release'] });
 });

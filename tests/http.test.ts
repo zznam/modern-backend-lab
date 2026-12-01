@@ -37,10 +37,15 @@ it('publishes artifact discovery metadata with directly usable tool IDs and exam
   const response = await fetch(base + '/api/artifact-tools');
   expect(response.status).toBe(200);
   const { tools } = await response.json() as { tools: { id: string; example: string }[] };
-  expect(tools).toHaveLength(105);
+  expect(tools).toHaveLength(159);
   expect(tools.find(tool => tool.id === 'json-pointer-read')).toMatchObject({
-    group: 'Structured records', format: 'json', example: expect.any(String), parameter: { label: expect.any(String) },
+    group: 'Structured records', sourceLimit: 32768, format: 'json', example: expect.any(String), parameter: { label: expect.any(String) },
   });
+  for (const [id, group, sourceLimit] of [
+    ['kube-service-routes', 'Kubernetes manifests', 524288],
+    ['lockfile-dependency-locations', 'npm lockfiles', 524288],
+    ['build-graph-critical-path', 'Build graphs', 32768],
+  ]) expect(tools.find(tool => tool.id === id)).toMatchObject({ group, sourceLimit, example: expect.any(String) });
 });
 
 describe('Systems playground HTTP contract', () => {

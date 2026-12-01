@@ -11,21 +11,30 @@ A hands-on learning platform for exploring modern backend engineering, high-avai
 
 ## Artifact toolkit
 
-Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 105 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Drafts stay in memory while you switch tools and clear on reload.
+Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 159 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Drafts stay in memory while you switch tools and clear on reload.
 
 | Collection | Tools | Example uses |
 | --- | ---: | --- |
 | Structured records | 35 | Apply a JSON merge patch, convert quoted CSV to records, reconcile keyed datasets, or materialize an NDJSON change feed. |
 | API contracts | 35 | Extract an OpenAPI operation, document effective parameters, compare route inventories, or generate TypeScript from supported JSON Schema constructs. |
 | Observability | 35 | Reassemble multiline logs, trace a request through spans, inspect metric label sets, or identify counter resets. |
+| npm lockfiles | 18 | Inspect an npm v2 or v3 lockfile for duplicated packages, recorded licenses, and changes between installations. |
+| Kubernetes manifests | 18 | Inspect exported JSON resources, resolve a Service's named target port, or check which supplied workloads a disruption budget selects. |
+| Build graphs | 18 | Find a cycle, calculate a build's critical path, or plan work for a fixed number of workers. |
 
-The same tools run in a local pipeline. Use `list` to find IDs, `describe <id>` for inputs and parameters, and `example <id>` for a worked result. The `run` command reads UTF-8 input from stdin and writes the result to stdout. For example, this extracts the first invoice ID:
+The same tools run in a local pipeline. Use `groups` to see collections and counts, `list "Build graphs"` to list one collection, or `search critical path` to find matching IDs. Use `describe <id>` for inputs and parameters and `example <id>` for a worked result. The `run` command reads UTF-8 input from stdin and writes the result to stdout. For example, this extracts the first invoice ID:
 
 ```sh
 printf '%s' '{"items":[{"id":"INV-7"}]}' | npm run --silent artifacts -- run json-pointer-read /items/0/id
 ```
 
-The catalog API at `GET /api/artifact-tools` returns tool metadata and examples. Inputs are limited to 32 KiB, parameters to 4 KiB, and output to 256 KiB. Each tool description specifies its accepted format or subset.
+To find package names installed at multiple versions in this checkout, run:
+
+```sh
+npm run --silent artifacts -- run lockfile-version-spread < package-lock.json
+```
+
+The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, and the UTF-8 input limit in bytes (`sourceLimit`). The npm and Kubernetes collections accept up to 512 KiB per input. Other collections accept 32 KiB. Parameters are limited to 4 KiB and output to 256 KiB. Each tool description specifies its accepted format or subset.
 
 ## Systems playground
 
