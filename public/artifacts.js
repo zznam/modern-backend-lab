@@ -1,4 +1,5 @@
 import { checkInputs, limits } from './artifact-tools/model.js';
+import { searchCatalog } from './artifact-tools/search.js';
 
 const get = id => document.getElementById(id);
 function node(tag, text, className) {
@@ -20,8 +21,7 @@ let revision = 0;
 function directory() {
   const query = get('search').value.trim().toLowerCase();
   const group = get('group').value;
-  const matches = catalog.filter(entry => (!group || entry.group === group) &&
-    [entry.title, entry.description, entry.group, entry.format].join(' ').toLowerCase().includes(query));
+  const matches = searchCatalog(catalog, query, group);
   get('matches').textContent = matches.length ? `${matches.length} of ${catalog.length} tools` : 'No tools match these filters.';
   get('show-all').hidden = !query && !group;
   const sections = [];
@@ -67,6 +67,7 @@ function navigate(focus) {
     get('collection').textContent = selected.group;
     get('description').textContent = selected.description;
     get('format').textContent = selected.format.toUpperCase();
+    get('limits').textContent = `UTF-8 text, up to ${(selected.sourceLimit ?? limits.source) / 1024} KiB. Processing stays in this tab.`;
     get('parameter-box').hidden = !selected.parameter;
     get('parameter-label').textContent = selected.parameter?.label ?? '';
     const draft = drafts.get(selected.id);
@@ -85,7 +86,7 @@ get('editor').addEventListener('submit', event => {
   event.preventDefault();
   if (get('run').disabled) return;
   invalidate('Processing…');
-  try { checkInputs(sourceText, get('parameter').value); }
+  try { checkInputs(sourceText, get('parameter').value, selected.sourceLimit); }
   catch (error) { get('status').textContent = error.message; return; }
   const current = revision;
   try {
@@ -131,7 +132,8 @@ get('file').addEventListener('change', async () => {
   get('run').disabled = true;
   const current = revision;
   try {
-    if (file.size > limits.source) throw new Error('Input exceeds 32 KiB.');
+    const maxBytes = selected.sourceLimit ?? limits.source;
+    if (file.size > maxBytes) throw new Error(`Input exceeds ${maxBytes / 1024} KiB.`);
     const content = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
     if (current !== revision) return;
     sourceText = content;

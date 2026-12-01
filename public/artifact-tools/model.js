@@ -50,13 +50,13 @@ function formatJson(result) {
   }, 2);
 }
 
-export function checkInputs(source, parameter = '') {
-  checkSize(source, limits.source, 'Input');
+export function checkInputs(source, parameter = '', sourceLimit = limits.source) {
+  checkSize(source, sourceLimit, 'Input');
   checkSize(parameter, limits.parameter, 'Parameter');
 }
 
 export function execute(definition, source, parameter = '') {
-  checkInputs(source, parameter);
+  checkInputs(source, parameter, definition.sourceLimit);
   if (!definition.parameter && parameter) fail('This tool does not take a parameter.');
   const result = definition.run(source, parameter);
   const output = definition.format === 'json' ? formatJson(result) : result;

@@ -4,6 +4,7 @@ export const catalog: ReadonlyArray<{
   title: string;
   description: string;
   group: string;
+  sourceLimit: number;
   format: string;
   example: string;
   parameter?: { label: string; example: string };
