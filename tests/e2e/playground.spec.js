@@ -1,11 +1,12 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures.js';
 
 test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
-  await expect(page.locator('#matches')).toHaveText('12 of 12 simulators');
+  await expect(page.locator('#matches')).toHaveText('18 of 18 simulators');
   await page.getByLabel('Find a simulator or operation').fill('quarantine a job');
-  await expect(page.locator('#matches')).toHaveText('1 of 12 simulators');
+  await expect(page.locator('#matches')).toHaveText('1 of 18 simulators');
   await page.getByRole('link', { name: /Leased work queue/ }).click();
   const select = page.getByLabel('Operation', { exact: true });
   const submit = page.getByRole('button', { name: 'Run operation' });
@@ -83,4 +84,60 @@ test('apply a failed canary health check and recover by withdrawing the candidat
   await select.selectOption('rollback');
   await submit.click();
   await expect(page.locator('#observation')).toHaveText('All traffic returned to v1.');
+});
+
+test('export an HTTP cache timeline and replay it from a file in a fresh tab', async ({ page, context }) => {
+  await page.goto('/playground.html#http-cache');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  const exportButton = page.getByRole('button', { name: 'Export timeline' });
+  await expect(exportButton).toBeEnabled();
+  const finalState = await page.locator('#state').textContent();
+  const downloading = page.waitForEvent('download');
+  await exportButton.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('http-cache-timeline.json');
+  const contents = await readFile(await download.path());
+  const saved = JSON.parse(contents);
+  expect(saved).toMatchObject({ version: 1, simulator: 'http-cache' });
+  expect(saved.commands.length).toBeGreaterThan(1);
+
+  const reader = await context.newPage();
+  await reader.goto('/playground.html#http-cache');
+  await expect(reader.getByRole('button', { name: 'Export timeline' })).toBeDisabled();
+  async function importFile(buffer) {
+    const choosing = reader.waitForEvent('filechooser');
+    await reader.getByRole('button', { name: 'Import timeline' }).click();
+    await (await choosing).setFiles({ name: 'scenario.json', mimeType: 'application/json', buffer });
+  }
+  await importFile(contents);
+  await expect(reader.locator('#status')).toHaveText(`Imported ${saved.commands.length} steps.`);
+  await expect(reader.locator('#state')).toHaveText(finalState);
+
+  for (const [overrides, message] of [
+    [{ commands: [{ action: 'unknown' }] }, 'Step 1'],
+    [{ simulator: 'connection-pool' }, 'to import this timeline'],
+    [{ version: 2 }, 'version 1'],
+  ]) {
+    reader.once('dialog', dialog => dialog.accept());
+    await importFile(Buffer.from(JSON.stringify({ ...saved, ...overrides })));
+    await expect(reader.locator('#status')).toContainText(message);
+    await expect(reader.locator('#state')).toHaveText(finalState);
+  }
+  await reader.reload();
+  await expect(reader.locator('#status')).toHaveText(`Restored ${saved.commands.length} steps.`);
+  await expect(reader.locator('#state')).toHaveText(finalState);
+});
+
+test('recover an invoice to the last archived update before its deletion', async ({ page }) => {
+  await page.goto('/playground.html');
+  await page.getByLabel('Find a simulator or operation').fill('archive pending WAL');
+  await page.getByRole('link', { name: /Point-in-time recovery/ }).click();
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#observation')).toContainText('LSN 2');
+  const snapshot = JSON.parse(await page.locator('#state').textContent());
+  expect(snapshot.primary).toBeNull();
+  expect(snapshot.copy).toMatchObject({ appliedThrough: 2, status: 'open read-only', rows: [{ key: 'invoice-7', value: 'paid' }] });
+  await page.getByLabel('Inspect a step').selectOption('5');
+  await expect(page.locator('#observation')).toContainText('Deleted invoice-7');
+  expect(JSON.parse(await page.locator('#state').textContent()).primary).toEqual([]);
 });
