@@ -57,6 +57,10 @@ button:disabled { opacity: .55; cursor: default; }
 .field + .field { margin-top: 1rem; }
 .actions { gap: .6rem; }
 .result-panel { border-top: 3px solid var(--mint); }
+#share { margin-top: 1rem; }
+#share summary { cursor: pointer; }
+#share label, #copy-link { margin-top: .5rem; }
+#copy-status { color: var(--muted); font-size: .9rem; }
 #result { margin: .9rem 0 1.25rem; overflow-wrap: anywhere; }
 .value { display: block; color: var(--mint); font: 600 clamp(2rem, 5vw, 3.3rem)/1.2 ui-monospace, monospace; letter-spacing: -.06em; }
 .unit, #baseline-info, .assumption p { color: var(--muted); }

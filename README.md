@@ -63,9 +63,18 @@ curl -s http://localhost:4000/api/playground/work-queue/replay \
 
 ## Engineering workbench
 
-Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 105 calculators. The directory has 35 tools each for runtime and networking, data systems, and service operations. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
+Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 159 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
 
-For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. A calculator's URL opens the same tool with its example inputs.
+| Engineering area | Calculators | Example decisions |
+| --- | ---: | --- |
+| Runtime & networking | 35 | Size a TCP window or estimate the cost of context switching. |
+| Data systems | 35 | Compare storage layouts or estimate the time to restore a database. |
+| Service operations | 35 | Set an error budget or estimate rollout capacity. |
+| Messaging systems | 18 | Evaluate delivery retries, acknowledgment policies, and partition workloads. |
+| Search engineering | 18 | Compare ranking scores, evaluate retrieval quality, or size a vector index. |
+| Media delivery | 18 | Plan encoding and packaging, estimate playback stalls, or size a live rewind window. |
+
+For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
 
 API clients can discover field names, units, bounds, and defaults with `GET /api/workbench`. Post a JSON object to the calculator's endpoint to override individual defaults. The response includes the effective inputs, numeric result, label, and unit.
 

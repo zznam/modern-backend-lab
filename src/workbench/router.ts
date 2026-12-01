@@ -1,14 +1,20 @@
 import { Router } from 'express';
 import { InputError, integerInput, objectInput } from '../http-validation.js';
 import { dataCalculators } from './data.js';
+import { mediaCalculators } from './media.js';
+import { messagingCalculators } from './messaging.js';
 import { operationsCalculators } from './operations.js';
 import { runtimeCalculators } from './runtime.js';
+import { searchCalculators } from './search.js';
 import type { Calculator } from './types.js';
 
 const collections = [
   { domain: 'Runtime & networking', calculators: runtimeCalculators },
   { domain: 'Data systems', calculators: dataCalculators },
   { domain: 'Service operations', calculators: operationsCalculators },
+  { domain: 'Messaging systems', calculators: messagingCalculators },
+  { domain: 'Search engineering', calculators: searchCalculators },
+  { domain: 'Media delivery', calculators: mediaCalculators },
 ];
 
 const catalog = collections.flatMap(({ domain, calculators }) =>
