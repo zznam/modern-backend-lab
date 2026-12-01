@@ -3,7 +3,7 @@ import { expect, test } from './fixtures.js';
 test('find a calculator, compare a capacity change, and reset to the example', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Engineering workbench' }).click();
-  await expect(page.locator('#count')).toHaveText('105 calculators');
+  await expect(page.locator('#count')).toHaveText('159 calculators');
   await page.getByLabel('Engineering area').selectOption('Data systems');
   await expect(page.locator('#count')).toHaveText('35 calculators');
   await page.getByLabel('Find a calculator').fill('no such model');
@@ -62,4 +62,49 @@ test('express an absolute change in availability in percentage points', async ({
   await page.getByLabel('Second service availability').fill('99');
   await page.getByRole('button', { name: 'Calculate', exact: true }).click();
   await expect(page.locator('#delta')).toHaveText('Change · +1 percentage point');
+});
+
+test('open a calculated scenario in another tab, then recover from an invalid link', async ({ page, context }) => {
+  await page.goto('/workbench.html?from=directory#bandwidth-delay-product');
+  await page.getByLabel('Round-trip time').fill('20');
+  await expect(page.locator('#share')).toBeHidden();
+  await page.getByRole('button', { name: 'Calculate', exact: true }).click();
+  await page.getByText('Share these inputs', { exact: true }).click();
+  const link = await page.getByLabel('Scenario link').inputValue();
+  const url = new URL(link);
+  expect(url.search).toBe('');
+  expect(url.hash).toBe('#bandwidth-delay-product?rate=1000&rtt=20');
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); });
+  await page.getByRole('button', { name: 'Copy link' }).click();
+  await expect(page.getByLabel('Scenario link')).toBeFocused();
+  await expect(page.locator('#copy-status')).toContainText('Link selected');
+
+  const reader = await context.newPage();
+  await reader.goto(link);
+  await expect(reader.locator('#result .value')).toHaveText('2,500,000');
+  await expect(reader.getByLabel('Round-trip time')).toHaveValue('20');
+  await reader.goto(link + '&rtt=30');
+  await expect(reader.locator('#result')).toContainText('repeats Round-trip time');
+  await expect(reader.locator('#share')).toBeHidden();
+  await reader.getByRole('button', { name: 'Reset inputs' }).click();
+  await expect(reader.locator('#result .value')).toHaveText('5,000,000');
+  await expect(reader).toHaveURL(/#bandwidth-delay-product$/);
+});
+
+test('browse and calculate in all three new workbench areas', async ({ page }) => {
+  await page.goto('/workbench.html');
+  for (const [domain, id, inputs, expected] of [
+    ['Messaging systems', 'partition-remap', { before: 2, after: 4 }, '50'],
+    ['Search engineering', 'search-rrf', { lexicalRank: 3, vectorRank: 3, constant: 1 }, '0.5'],
+    ['Media delivery', 'media-yuv420-frame', { width: 5, height: 3, sampleBytes: 2 }, '54'],
+  ]) {
+    await page.getByLabel('Engineering area').selectOption(domain);
+    await expect(page.locator('#count')).toHaveText('18 calculators');
+    await page.locator(`#groups a[href="#${id}"]`).click();
+    for (const [key, value] of Object.entries(inputs)) await page.locator('#field-' + key).fill(String(value));
+    await page.getByRole('button', { name: 'Calculate', exact: true }).click();
+    await expect(page.locator('#result .value')).toHaveText(expected);
+    await expect(page.locator('#assumption')).not.toBeEmpty();
+    await page.getByRole('link', { name: 'All calculators' }).click();
+  }
 });

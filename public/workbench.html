@@ -41,6 +41,13 @@
           <div id="result" aria-live="polite" aria-atomic="true"></div>
           <div id="comparison" hidden><p id="baseline-info"></p><p id="delta"></p></div>
           <div class="actions"><button id="pin" type="button" disabled>Set baseline</button><button id="unpin" type="button" hidden>Clear baseline</button></div>
+          <details id="share" hidden>
+            <summary>Share these inputs</summary>
+            <label for="scenario-url">Scenario link</label>
+            <input id="scenario-url" type="url" readonly>
+            <button type="button" id="copy-link">Copy link</button>
+            <span id="copy-status" role="status"></span>
+          </details>
           <div class="assumption"><h3>Model assumptions</h3><p id="assumption"></p></div>
         </section>
       </div>

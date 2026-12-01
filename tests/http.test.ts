@@ -103,7 +103,10 @@ describe('Engineering workbench HTTP contract', () => {
   });
 
   it('discovers and executes every published calculator with its example inputs', async () => {
-    expect(catalog.length).toBeGreaterThan(100);
+    expect(catalog).toHaveLength(159);
+    for (const domain of ['Messaging systems', 'Search engineering', 'Media delivery']) {
+      expect(catalog.filter(tool => tool.domain === domain), domain).toHaveLength(18);
+    }
     expect(new Set(catalog.map(c => c.id)).size).toBe(catalog.length);
     expect(new Set(catalog.map(c => c.name)).size).toBe(catalog.length);
     for (const tool of catalog) {
@@ -131,6 +134,27 @@ describe('Engineering workbench HTTP contract', () => {
       expect((await post(path, body)).status).toBe(400);
     }
     expect((await post('/api/workbench/unknown-id', {})).status).toBe(404);
+  });
+
+  it.each([
+    ['partition-remap', { before: 6, after: 9 }, 100 * 2 / 3],
+    ['search-rrf', { lexicalRank: 1, vectorRank: 2, constant: 1 }, 5 / 6],
+    ['media-yuv420-frame', { width: 5, height: 3, sampleBytes: 2 }, 54],
+  ] as const)('runs the %s worksheet with user-supplied inputs', async (id, inputs, expected) => {
+    const response = await post('/api/workbench/' + id, inputs);
+    expect(response.status).toBe(200);
+    const result = await response.json() as { value: number };
+    expect(result).toMatchObject({ id, inputs });
+    expect(result.value).toBeCloseTo(expected, 10);
+  });
+
+  it('explains a skipped drop-frame label and accepts the next valid frame', async () => {
+    const path = '/api/workbench/media-drop-frame-index';
+    const invalid = await post(path, { hours: 0, minutes: 1, seconds: 0, frames: 0 });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('skipped') });
+    const valid = await post(path, { hours: 0, minutes: 1, seconds: 0, frames: 2 });
+    expect(await valid.json()).toMatchObject({ value: 1800, unit: 'frames' });
   });
 });
 
