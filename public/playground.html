@@ -48,7 +48,10 @@
           <h2 id="timeline-title">Timeline</h2>
           <label for="step">Inspect a step</label><select id="step"></select>
           <p id="observation"></p>
-          <button type="button" id="rewind" hidden>Continue from this step</button>
+          <div class="actions">
+            <button type="button" id="rewind" hidden>Continue from this step</button>
+            <button type="button" id="export-step" hidden>Export through this step</button>
+          </div>
           <details id="inputs"><summary>Operation inputs</summary><dl id="step-inputs"></dl></details>
           <details id="changes"><summary>What changed</summary><div id="diff"></div></details>
           <details id="snapshot" open><summary>System state</summary><pre id="state" tabindex="0" aria-label="State at selected step"></pre></details>

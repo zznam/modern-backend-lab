@@ -49,20 +49,22 @@ The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, an
 
 ## Systems playground
 
-Open **Systems playground** from the dashboard or visit `/playground.html`. Its 18 simulators offer **162 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
+Open **Systems playground** from the dashboard or visit `/playground.html`. Its 24 simulators offer **216 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
 
 | Area | Simulators | Example decisions |
 | --- | --- | --- |
 | Messaging and workflows | Leased work queue, partitioned event log, workflow scheduler, event-time windows | Retry a job after its lease expires, rewind a consumer, enforce task dependencies, or backfill a late reading. |
 | Data management | Ledger transactions, index builder and query planner, schema rollout, versioned object bucket | Roll back to a savepoint, finish an index build, verify a backfill before switching reads, or restore an object version. |
 | Service operations | Staged deployment, incident command, feature flag release, service discovery | Shift canary traffic, assign an incident task, evaluate a targeting rule, or route around an unavailable zone. |
-| Storage internals | Point-in-time recovery, slotted page | Restore a backup to a chosen log position or compact a fragmented page while preserving slot references. |
+| Storage internals | Point-in-time recovery, slotted page, LSM tree, buffer pool | Restore to a log position, compact a fragmented page, follow a deletion through compaction, or try to evict a pinned frame. |
 | Traffic management | HTTP cache revalidation, connection pool | Compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
 | Control planes | Cluster scheduler, alert evaluator | Place a workload within node capacity or follow an alert from its first threshold breach to notification. |
+| Message delivery | Transactional outbox, consumer group | Replay a delivery after a relay crash or hand a partition to a new consumer after a rebalance. |
+| Operating systems | Buddy allocator, disk elevator | Follow a split block through coalescing or compare disk-head travel for the same request queue. |
 
 Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Each tab keeps its own command history when you reload. Simulations run in memory and use a deterministic starting state.
 
-Use **Export timeline** to download all executed steps and their inputs as JSON. Open the same simulator in another tab or browser and choose **Import timeline** to replay the file. A failed import preserves the current timeline.
+Use **Export timeline** to download all executed steps and their inputs as JSON. To try a different decision, inspect an earlier step and choose **Export through this step**. Import that file in another tab to continue from the selected state while keeping the original run. A failed import preserves the current timeline.
 
 Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number.
 
