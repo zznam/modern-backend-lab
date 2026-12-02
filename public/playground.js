@@ -71,6 +71,8 @@ function controls() {
   get('step').disabled = busy || needsRestore;
   get('rewind').disabled = busy;
   get('rewind').hidden = position === steps.length;
+  get('export-step').hidden = position === steps.length;
+  get('export-step').disabled = busy || needsRestore;
   get('retry').hidden = !needsRestore || busy;
 }
 function stateAt(index) { return index ? steps[index - 1].state : lab.initialState; }
@@ -194,15 +196,19 @@ get('operation').addEventListener('change', fields);
 get('example').addEventListener('click', () => {
   if (!commands.length || confirm('Replace this timeline with the guided example?')) run(lab.example);
 });
-get('export').addEventListener('click', () => {
-  const timeline = { version: 1, simulator: lab.id, commands: steps.map(({ action, args }) => ({ action, args })) };
+function exportTimeline(selectedSteps, filename) {
+  const timeline = { version: 1, simulator: lab.id, commands: selectedSteps.map(({ action, args }) => ({ action, args })) };
   const file = new Blob([JSON.stringify(timeline, null, 2)], { type: 'application/json' });
   const url = URL.createObjectURL(file);
   const link = document.createElement('a');
   link.href = url;
-  link.download = lab.id + '-timeline.json';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+get('export').addEventListener('click', () => exportTimeline(steps, lab.id + '-timeline.json'));
+get('export-step').addEventListener('click', () => {
+  exportTimeline(steps.slice(0, position), `${lab.id}-through-step-${position}.json`);
 });
 async function readTimeline(file, simulatorId) {
   if (file.size > 128 * 1024) throw new Error('Timeline files must be 128 KiB or smaller.');

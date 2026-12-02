@@ -4,9 +4,9 @@ import { expect, test } from './fixtures.js';
 test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
-  await expect(page.locator('#matches')).toHaveText('18 of 18 simulators');
+  await expect(page.locator('#matches')).toHaveText('24 of 24 simulators');
   await page.getByLabel('Find a simulator or operation').fill('quarantine a job');
-  await expect(page.locator('#matches')).toHaveText('1 of 18 simulators');
+  await expect(page.locator('#matches')).toHaveText('1 of 24 simulators');
   await page.getByRole('link', { name: /Leased work queue/ }).click();
   const select = page.getByLabel('Operation', { exact: true });
   const submit = page.getByRole('button', { name: 'Run operation' });
@@ -141,3 +141,69 @@ test('recover an invoice to the last archived update before its deletion', async
   await expect(page.locator('#observation')).toContainText('Deleted invoice-7');
   expect(JSON.parse(await page.locator('#state').textContent()).primary).toEqual([]);
 });
+
+test('export an earlier storage-engine decision and continue it independently', async ({ page, context }) => {
+  await page.goto('/playground.html#lsm-tree');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  const prefix = page.getByRole('button', { name: 'Export through this step' });
+  const full = page.getByRole('button', { name: 'Export timeline', exact: true });
+  await expect(full).toBeEnabled();
+  await expect(prefix).toBeHidden();
+  const lastPosition = await page.locator('#step').inputValue();
+  expect(Number(lastPosition)).toBeGreaterThan(2);
+  const lastState = await page.locator('#state').textContent();
+
+  await page.getByLabel('Inspect a step').selectOption('2');
+  const earlierState = await page.locator('#state').textContent();
+  const downloading = page.waitForEvent('download');
+  await prefix.click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('lsm-tree-through-step-2.json');
+  const file = await readFile(await download.path());
+  const partial = JSON.parse(file);
+  expect(partial).toMatchObject({ version: 1, simulator: 'lsm-tree' });
+  expect(partial.commands).toHaveLength(2);
+
+  const fullDownload = page.waitForEvent('download');
+  await full.click();
+  const all = JSON.parse(await readFile(await (await fullDownload).path(), 'utf8'));
+  expect(all.commands).toHaveLength(Number(lastPosition));
+  expect(all.commands.slice(0, 2)).toEqual(partial.commands);
+
+  const branch = await context.newPage();
+  await branch.goto('/playground.html#lsm-tree');
+  const choosing = branch.waitForEvent('filechooser');
+  await branch.getByRole('button', { name: 'Import timeline' }).click();
+  await (await choosing).setFiles({ name: 'branch.json', mimeType: 'application/json', buffer: file });
+  await expect(branch.getByRole('status')).toHaveText('Imported 2 steps.');
+  await expect(branch.locator('#state')).toHaveText(earlierState);
+  await branch.getByLabel('Operation', { exact: true }).selectOption('get');
+  await branch.getByRole('button', { name: 'Run operation' }).click();
+  await expect(branch.getByRole('status')).toHaveText('Ran 3 steps.');
+
+  await page.reload();
+  await expect(page.locator('#state')).toHaveText(lastState);
+  await expect(page.locator('#step')).toHaveValue(lastPosition);
+});
+
+for (const [id, expected] of [
+  ['buffer-pool', { capacity: 1, frames: [], writebacks: 2 }],
+  ['transactional-outbox', { consumer: { duplicates: 1, next: 2, balances: [{ account: 'store', units: 7 }] } }],
+  ['consumer-group', { groups: [{ epoch: 2, phase: 'stable', partitions: [
+    { owner: 'worker-a' }, { owner: 'worker-b', committed: 3 }, { owner: 'worker-a' },
+  ] }] }],
+  ['buddy-allocator', { allocations: expect.arrayContaining([
+    expect.objectContaining({ name: 'queue', start: 0 }), expect.objectContaining({ name: 'dma', start: 32, fixed: true }),
+  ]) }],
+  ['disk-elevator', { queue: [], totalTravel: 136 }],
+]) {
+  test(`open the ${id} simulator and verify the guided outcome`, async ({ page }) => {
+    await page.goto('/playground.html');
+    await page.locator(`a[href="#${id}"]`).click();
+    await expect(page.locator('#operation option')).toHaveCount(9);
+    await page.getByRole('button', { name: 'Run guided example' }).click();
+    await expect(page.getByRole('status')).toHaveText(/^Ran \d+ steps\./);
+    expect(JSON.parse(await page.locator('#state').textContent())).toMatchObject(expected);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });
+}
