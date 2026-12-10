@@ -48,6 +48,9 @@ data:
   PORT: "4000"
   HOST: "0.0.0.0"
   LOG_LEVEL: "info"
+  # Requests arrive through the ingress controller; trust its X-Forwarded-For hop so the
+  # rate limiter sees client addresses instead of the controller's.
+  TRUST_PROXY_HOPS: "1"
 ---
 apiVersion: v1
 kind: Secret

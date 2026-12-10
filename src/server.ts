@@ -6,15 +6,14 @@
  * - Prometheus Metrics (/metrics)
  * - Distributed Tracing & Structured Logging
  * - Interactive Experiment Orchestrator
+ * - Admission control: per-client rate limits, event-loop load shedding, experiment deadlines
  */
-import express, { type ErrorRequestHandler } from 'express';
+import express, { type ErrorRequestHandler, type Request } from 'express';
+import { readFileSync } from 'node:fs';
 import { workbenchRouter } from './workbench/router.js';
 import { playgroundRouter } from './playground/router.js';
 import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
-import { experimentControls, experimentInput, InputError, queryInteger, stringInput } from './http-validation.js';
-import { LRUCache, RingBuffer, MinHeap, BloomFilter, TrieRouter } from './01-runtime-systems/data-structures/data-structures.js';
-import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
-import { AuthService } from './02-api-security-db/auth-security/auth-service.js';
+import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, queryInteger, stringInput } from './http-validation.js';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
@@ -26,86 +25,98 @@ import {
   metricsRegistry,
   httpRequestsTotal,
   httpRequestDurationSeconds,
+  httpRequestsRejectedTotal,
+  experimentRunsTotal,
+  experimentDurationSeconds,
+  wsConnectionsActive,
+  wsEventsTotal,
+  eventLoopLagMs,
   getPrometheusMetricsText,
 } from './04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
-
-// Modules
-import { runEventLoopExperiment } from './01-runtime-systems/event-loop/event-loop-demo.js';
-import { compareSyncVsWorkerConcurrency } from './01-runtime-systems/worker-threads/worker-pool.js';
-import { runMemoryLeakExperiment, MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
-import { runRawTcpUdpDemo } from './01-runtime-systems/networking/tcp-udp-server.js';
-import { runDnsResolutionDemo } from './01-runtime-systems/networking/dns-resolver.js';
-import { getTls13HandshakeFlow, simulateECDHEKeyExchange } from './01-runtime-systems/networking/tls-handshake.js';
-import { LoadBalancer, compareL4VsL7Architecture } from './01-runtime-systems/networking/proxy-load-balancer.js';
-import { getProtocolsComparison } from './01-runtime-systems/protocols/protocol-showdown.js';
-import { getConcurrencyModelMatrix, getIoMultiplexingEvolution, getHostOsSystemReport } from './01-runtime-systems/os-fundamentals/process-vs-thread.js';
-import { parsePosixMode, calculateUmask } from './01-runtime-systems/os-fundamentals/posix-filesystem.js';
-
+import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { globalOrderDb } from './02-api-security-db/rest-standards/rest-controller.js';
-import { runNPlusOneBenchmark } from './02-api-security-db/graphql-grpc/graphql-engine.js';
-import { compareProtobufVsJsonBenchmark } from './02-api-security-db/graphql-grpc/grpc-service.js';
-import { AbacPolicyEngine } from './02-api-security-db/auth-security/access-control.js';
-import { OwaspSecurityLab } from './02-api-security-db/owasp-security/owasp-lab.js';
-import { AcidSimulator } from './02-api-security-db/rdbms-acid/acid-transactions.js';
-import { LockingBenchmark } from './02-api-security-db/rdbms-acid/locking-strategies.js';
-import { getIndexTypesComparison, analyzeExecutionPlan, calculateOptimalConnectionPool } from './02-api-security-db/db-tuning/index-tuning.js';
-import { getPolyglotPersistenceMatrix, globalRedisSimulator, InvertedIndexSearchEngine } from './02-api-security-db/polyglot-storage/polyglot-manager.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
-
-import { setupCleanArchitectureLab } from './03-architecture-distributed/clean-architecture/clean-architecture.js';
-import { getArchitecturePatternsMatrix } from './03-architecture-distributed/system-patterns/architecture-comparison.js';
-import { MessageBrokerSimulator } from './03-architecture-distributed/event-driven-broker/message-broker.js';
-import { TransactionalOutboxService } from './03-architecture-distributed/distributed-tx/outbox-pattern.js';
-import { OrderSagaOrchestrator } from './03-architecture-distributed/distributed-tx/saga-pattern.js';
-import { CachingEngineLab } from './03-architecture-distributed/caching-strategies/caching-engine.js';
-import { CapClusterSimulator } from './03-architecture-distributed/distributed-theory/cap-theorem.js';
-import { VectorClock, PNCounter } from './03-architecture-distributed/distributed-theory/eventual-consistency.js';
-import { compareModuloVsConsistentHashing } from './03-architecture-distributed/distributed-theory/consistent-hashing.js';
-
-import { TokenBucketRateLimiter, SlidingWindowRateLimiter } from './04-devops-reliability/resilience/rate-limiter.js';
-import { CircuitBreaker } from './04-devops-reliability/resilience/circuit-breaker.js';
-import { RetryStrategies } from './04-devops-reliability/resilience/retry-backoff.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
-import { runInProcessStressBenchmark } from './04-devops-reliability/load-testing/runner.js';
-import { runConsensusLab } from './05-advanced-systems/consensus.js';
-import { runFencingLab } from './05-advanced-systems/fencing.js';
-import { runEventSourcingLab } from './05-advanced-systems/event-sourcing.js';
-import { runSnapshotLab } from './05-advanced-systems/snapshot-isolation.js';
-import { runBackpressureLab } from './05-advanced-systems/backpressure.js';
-import { runSloLab } from './05-advanced-systems/slo-burn.js';
-import { runReplicationLab } from './05-advanced-systems/replication-quorums.js';
-import { runLsmLab } from './05-advanced-systems/lsm-compaction.js';
-import { runAntiEntropyLab } from './05-advanced-systems/merkle-anti-entropy.js';
-import { runTcpCongestionLab } from './05-advanced-systems/tcp-congestion.js';
-import { runHedgedRequestsLab } from './05-advanced-systems/hedged-requests.js';
-import { runPoolQueueingLab } from './05-advanced-systems/pool-queueing.js';
-import { runCacheEvictionLab } from './05-advanced-systems/cache-eviction.js';
-import { runWalDurabilityLab } from './05-advanced-systems/wal-durability.js';
-import { runTwoPhaseCommitLab } from './05-advanced-systems/two-phase-commit.js';
-import { runStreamWatermarkLab } from './05-advanced-systems/stream-watermarks.js';
+
+// Platform
+import { loadRuntimeConfig } from './platform/config.js';
+import { securityHeaders } from './platform/security-headers.js';
+import { createRateLimiter } from './platform/rate-limit.js';
+import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
+import { traceContext } from './platform/trace-context.js';
+import { sendProblem, type ProblemType } from './platform/problem-details.js';
+import { createWebSocketGuard } from './platform/websocket-guard.js';
+import { buildOpenApiDocument } from './platform/openapi.js';
+import { EXPERIMENTS, TRACKS, findExperiment } from './experiments/registry.js';
+import { ExperimentRunner } from './experiments/runner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const projectRoot = path.resolve(__dirname, '..');
 
-let activeExperiments = 0;
+// Invalid configuration stops the process here, listing every problem at once.
+const config = loadRuntimeConfig();
+
 const app = express();
 const server = createServer(app);
+// Slowloris protection: bound how long a client may take to send headers and a whole request.
+server.headersTimeout = config.http.headersTimeoutMs;
+server.requestTimeout = config.http.requestTimeoutMs;
+server.keepAliveTimeout = config.http.keepAliveTimeoutMs;
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 app.disable('x-powered-by');
+if (config.trustProxyHops > 0) app.set('trust proxy', config.trustProxyHops);
+
+const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
+const isApi = (req: Request) => req.path.startsWith('/api/');
+
+const lagSampler = createEventLoopLagSampler();
+const loadShedder = createLoadShedder({
+  enabled: config.loadShedding.enabled,
+  maxLagMs: config.loadShedding.maxEventLoopLagMs,
+  sampler: lagSampler,
+  // Probes must keep answering while shedding, and static files are cheap to serve.
+  exempt: req => isProbe(req) || !isApi(req),
+  onShed: () => httpRequestsRejectedTotal.inc({ reason: 'overloaded' }),
+});
+const rateLimiter = createRateLimiter({
+  burst: config.rateLimit.burst,
+  refillPerSecond: config.rateLimit.refillPerSecond,
+  maxClients: config.rateLimit.maxClients,
+  skip: req => !config.rateLimit.enabled || isProbe(req) || !isApi(req),
+  onReject: () => httpRequestsRejectedTotal.inc({ reason: 'rate_limited' }),
+});
+const experimentRunner = new ExperimentRunner({
+  ...config.experiments,
+  onFinish: (entry, computeSeconds) => {
+    experimentRunsTotal.inc({ experiment: entry.experimentId, outcome: entry.outcome, cache: entry.cache ?? 'NONE' });
+    if (computeSeconds !== null) experimentDurationSeconds.observe({ experiment: entry.experimentId }, computeSeconds);
+  },
+});
+const wsGuard = createWebSocketGuard(wss, {
+  ...config.websocket,
+  onEvent: event => {
+    if (event === 'opened') wsConnectionsActive.inc();
+    else if (event === 'closed') wsConnectionsActive.dec();
+    else wsEventsTotal.inc({ event });
+  },
+});
+
+app.use(traceContext());
 
 // Tracing and Metrics Middleware
 app.use((req, res, next) => {
   const incomingId = req.headers['x-correlation-id'];
+  // Without a caller-supplied ID, the W3C trace ID doubles as the correlation ID, so logs and traces join.
   const correlationId = typeof incomingId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingId)
-    ? incomingId : DistributedTracer.generateTraceId();
+    ? incomingId : res.locals.trace?.traceId ?? DistributedTracer.generateTraceId();
   res.setHeader('X-Correlation-ID', correlationId);
 
   const start = performance.now();
   if (globalShutdownCoordinator.isDraining()) {
     res.setHeader('Connection', 'close');
-    res.status(503).json({ error: 'Server is shutting down' });
+    sendProblem(req, res, 503, 'shutting-down', 'Server is shutting down');
     return;
   }
   globalShutdownCoordinator.trackRequestStart();
@@ -126,6 +137,9 @@ app.use((req, res, next) => {
   traceStorage.run({ correlationId }, () => next());
 });
 
+app.use(securityHeaders({ hsts: config.hsts }));
+app.use(loadShedder);
+app.use(rateLimiter);
 app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(projectRoot, 'public')));
 app.use('/api/workbench', workbenchRouter);
@@ -151,8 +165,17 @@ app.get('/api/v1/ready', async (req, res) => {
   ]);
 
   const allHealthy = pgHealth.status !== 'DISCONNECTED' && redisHealth.status !== 'DISCONNECTED';
-  res.status(allHealthy ? 200 : 503).json({
-    status: allHealthy ? 'READY' : 'DEGRADED',
+  // An overloaded instance reports not-ready so the load balancer sends traffic elsewhere until it recovers.
+  const overloaded = loadShedder.overloaded();
+  res.status(allHealthy && !overloaded ? 200 : 503).json({
+    status: overloaded ? 'OVERLOADED' : allHealthy ? 'READY' : 'DEGRADED',
+    load: {
+      eventLoopLagMs: Math.round(loadShedder.lagMs() * 100) / 100,
+      maxEventLoopLagMs: config.loadShedding.maxEventLoopLagMs,
+      sheddingEnabled: config.loadShedding.enabled,
+      activeExperiments: experimentRunner.activeRuns(),
+      openWebSockets: wsGuard.openConnections(),
+    },
     deployment: {
       id: process.env.VERCEL_DEPLOYMENT_ID || null,
       commitSha: process.env.VERCEL_GIT_COMMIT_SHA || null,
@@ -165,8 +188,20 @@ app.get('/api/v1/ready', async (req, res) => {
 });
 
 app.get('/metrics', async (req, res) => {
+  eventLoopLagMs.set(lagSampler.lagMs());
   res.setHeader('Content-Type', metricsRegistry.contentType);
   res.send(await getPrometheusMetricsText());
+});
+
+let openApiDocument: ReturnType<typeof buildOpenApiDocument> | undefined;
+app.get('/api/openapi.json', (req, res) => {
+  if (!openApiDocument) {
+    let version = '0.0.0';
+    try { version = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version ?? version; } catch { /* keep default */ }
+    openApiDocument = buildOpenApiDocument(version);
+  }
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json(openApiDocument);
 });
 
 app.get('/api/telemetry/trace', (req, res) => {
@@ -204,10 +239,20 @@ app.post('/api/v1/orders', (req, res) => {
     res.status(result.statusCode).json(result.order);
   } catch (err: any) {
     if (err.message.includes('409 Conflict')) {
-      return res.status(409).json({ error: err.message });
+      return sendProblem(req, res, 409, 'conflict', err.message);
     }
-    res.status(422).json({ error: err.message });
+    sendProblem(req, res, 422, 'unprocessable', err.message);
   }
+});
+
+// Orders never change after creation, so Express's automatic ETag makes revalidation a cheap 304.
+app.get('/api/v1/orders/:id', (req, res) => {
+  const { id } = req.params;
+  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
+  const order = globalOrderDb.getById(id);
+  if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
+  res.setHeader('Cache-Control', 'private, no-cache');
+  res.json(order);
 });
 
 // ========================================================
@@ -219,413 +264,81 @@ app.get('/api/experiments/controls', (req, res) => {
   res.json({ params: experimentControls() });
 });
 
+// The catalog is generated from the registry the dispatcher uses, so it cannot drift from it.
+app.get('/api/experiments', (req, res) => {
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json({
+    tracks: TRACKS,
+    limits: { maxConcurrent: config.experiments.maxConcurrent, timeoutMs: config.experiments.timeoutMs },
+    experiments: [...EXPERIMENTS.values()].map(experiment => ({
+      id: experiment.id,
+      track: experiment.track,
+      trackName: TRACKS[experiment.track],
+      title: experiment.title,
+      deterministic: experiment.deterministic,
+      controls: experiment.controls.map(name => {
+        const [min, max] = EXPERIMENT_PARAM_BOUNDS[name];
+        return { name, type: 'integer', min, max };
+      }),
+      resultUrl: experiment.deterministic ? `/api/experiments/${experiment.id}/result` : null,
+    })),
+  });
+});
+
+app.get('/api/experiments/history', (req, res) => {
+  const limit = queryInteger(req.query.limit, 'limit', 50, 1, config.experiments.historySize);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ runs: experimentRunner.recent(limit), activeRuns: experimentRunner.activeRuns(), cachedResults: experimentRunner.cachedResults() });
+});
+
+async function respondWithRun(req: Request, res: express.Response, experimentId: string, params: Record<string, any>, cacheable: boolean) {
+  const definition = findExperiment(experimentId);
+  // Unknown IDs are refused before admission control, so they never occupy a slot or earn a 429.
+  if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
+  const correlationId = String(res.getHeader('X-Correlation-ID'));
+  const outcome = await experimentRunner.run(definition, params, { correlationId });
+  const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>
+    sendProblem(req, res, status, type, detail, extensions);
+  switch (outcome.kind) {
+    case 'busy':
+      httpRequestsRejectedTotal.inc({ reason: 'concurrency_limit' });
+      res.setHeader('Retry-After', '1');
+      return problem(429, 'concurrency-limit', `${config.experiments.maxConcurrent} experiments are already running. Try again shortly.`);
+    case 'timeout':
+      return problem(504, 'experiment-timeout', `Experiment ${experimentId} exceeded its ${outcome.timeoutMs} ms deadline`);
+    case 'error':
+      ContextLogger.error('Experiment failed', outcome.error, { experimentId });
+      return problem(500, 'internal', 'Experiment failed', { correlationId });
+    case 'ok':
+      res.setHeader('X-Cache', outcome.cache);
+      if (definition.deterministic) res.setHeader('ETag', outcome.etag);
+      if (cacheable) res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+      return res.json(outcome.body);
+  }
+}
+
 app.post('/api/experiments/run', async (req, res) => {
   const { experimentId, params } = experimentInput(req.body);
-  if (activeExperiments >= 2) {
-    res.setHeader('Retry-After', '1');
-    return res.status(429).json({ error: 'Two experiments are already running. Try again shortly.' });
+  await respondWithRun(req, res, experimentId, params, false);
+});
+
+// Deterministic results are pure functions of their controls, so they are safe to serve over GET
+// and cache in browsers and CDNs. Experiments with side effects stay POST-only.
+app.get('/api/experiments/:id/result', async (req, res) => {
+  const definition = findExperiment(req.params.id);
+  if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${req.params.id}`);
+  if (!definition.deterministic) {
+    res.setHeader('Allow', 'POST');
+    return sendProblem(req, res, 405, 'method-not-allowed', `${definition.id} has side effects; run it with POST /api/experiments/run`);
   }
-  activeExperiments++;
-  const start = performance.now();
-
-  try {
-    let result: any;
-
-    switch (experimentId) {
-      // Track 5: deterministic advanced systems models
-      case 'consensus-quorum':
-        result = runConsensusLab(params.clusterSize, params.availableNodes);
-        break;
-      case 'fencing-tokens':
-        result = runFencingLab(params.pauseMs);
-        break;
-      case 'event-sourcing':
-        result = runEventSourcingLab(params.projectionBatch);
-        break;
-      case 'snapshot-isolation':
-        result = runSnapshotLab(params.onCallDoctors);
-        break;
-      case 'backpressure':
-        result = runBackpressureLab(params.producerRate, params.consumerRate, params.queueCapacity);
-        break;
-      case 'slo-burn-rate':
-        result = runSloLab(params.sloBasisPoints, params.longErrorBasisPoints, params.shortErrorBasisPoints);
-        break;
-      case 'replication-quorums':
-        result = runReplicationLab(params.readQuorum, params.writeQuorum, params.failedReplicas);
-        break;
-      case 'lsm-compaction':
-        result = runLsmLab(params.memtableLimit, params.compaction);
-        break;
-      case 'merkle-anti-entropy':
-        result = runAntiEntropyLab(params.divergentKeys, params.treeDepth);
-        break;
-      case 'tcp-congestion':
-        result = runTcpCongestionLab(params.lossRound, params.lossType);
-        break;
-      case 'hedged-requests':
-        result = runHedgedRequestsLab(params.hedgeDelayMs, params.slowPercent);
-        break;
-      case 'pool-queueing':
-        result = runPoolQueueingLab(params.arrivalPerSecond, params.serviceMs, params.poolSize);
-        break;
-      case 'cache-eviction':
-        result = runCacheEvictionLab(params.cacheSize, params.skewTenths);
-        break;
-      case 'wal-durability':
-        result = runWalDurabilityLab(params.writesPerSecond, params.fsyncMs, params.commitMode, params.windowMs);
-        break;
-      case 'two-phase-commit':
-        result = runTwoPhaseCommitLab(params.crashPoint, params.rejectVote);
-        break;
-      case 'stream-watermarks':
-        result = runStreamWatermarkLab(params.watermarkLag, params.allowedLateness);
-        break;
-      // Track 1: Runtime & Systems
-      case 'event-loop':
-        result = await runEventLoopExperiment();
-        break;
-      case 'worker-threads':
-        result = await compareSyncVsWorkerConcurrency(params.limit || 25000);
-        break;
-      case 'memory-leak':
-        result = await runMemoryLeakExperiment();
-        break;
-      case 'raw-tcp-udp':
-        result = await runRawTcpUdpDemo();
-        break;
-      case 'dns-resolution':
-        result = await runDnsResolutionDemo();
-        break;
-      case 'tls-handshake':
-        result = {
-          handshake13: getTls13HandshakeFlow(),
-          ecdhKeyExchange: simulateECDHEKeyExchange(),
-        };
-        break;
-      case 'load-balancer': {
-        const lb = new LoadBalancer([
-          { id: 'srv-alpha', host: '10.0.1.10', port: 8080, weight: 1, activeConnections: 12, healthy: true },
-          { id: 'srv-bravo', host: '10.0.1.11', port: 8080, weight: 1, activeConnections: 3, healthy: true },
-          { id: 'srv-charlie', host: '10.0.1.12', port: 8080, weight: 1, activeConnections: 8, healthy: true },
-        ]);
-        result = {
-          l4vsL7: compareL4VsL7Architecture(),
-          roundRobinSelection: [lb.selectNode('ROUND_ROBIN').id, lb.selectNode('ROUND_ROBIN').id, lb.selectNode('ROUND_ROBIN').id],
-          leastConnectionsSelection: lb.selectNode('LEAST_CONNECTIONS'),
-          ipHashSelection: lb.selectNode('IP_HASH', params.clientIp || '203.0.113.45'),
-        };
-        break;
-      }
-      case 'protocols':
-        result = getProtocolsComparison();
-        break;
-      case 'os-fundamentals':
-        result = {
-          hostReport: getHostOsSystemReport(),
-          concurrencyModels: getConcurrencyModelMatrix(),
-          ioEvolution: getIoMultiplexingEvolution(),
-          posixPermissions: parsePosixMode(params.mode ?? 0o755),
-          umaskCalculation: calculateUmask(params.createdMode ?? 0o666, params.umask ?? 0o022),
-        };
-        break;
-
-      case 'data-structures': {
-        const cache = new LRUCache<string, number>(2);
-        cache.put('a', 1); cache.put('b', 2); cache.get('a'); cache.put('c', 3);
-        const ring = new RingBuffer<number>(2);
-        [1, 2, 3].forEach(value => ring.enqueue(value));
-        const heap = new MinHeap<number>((a, b) => a - b);
-        [3, 1, 2].forEach(value => heap.push(value));
-        const bloom = new BloomFilter(); bloom.add('known');
-        const trie = new TrieRouter(); trie.insert('/orders', 'orders-handler');
-        result = { lru: { evictedB: cache.get('b') === undefined, retainedA: cache.get('a') },
-          ringBuffer: [ring.dequeue(), ring.dequeue()], minHeap: [heap.pop(), heap.pop(), heap.pop()],
-          bloom: { known: bloom.test('known'), missing: bloom.test('missing') }, trie: trie.search('/orders') };
-        break;
-      }
-
-      // Track 2: API, Security & Databases
-      case 'rest-pagination': {
-        const db = new OrderDatabase();
-        const first = db.getWithCursorPagination(null, 5);
-        result = { offset: db.getWithOffsetPagination(5, 5), firstCursorPage: first,
-          nextCursorPage: db.getWithCursorPagination(first.pagination.nextCursor, 5) };
-        break;
-      }
-      case 'idempotency': {
-        const db = new OrderDatabase();
-        const key = DistributedTracer.generateTraceId();
-        const payload = { customerName: 'Lab customer', amount: 99 };
-        result = { initial: db.createOrder(payload, key), replay: db.createOrder(payload, key),
-          explanation: 'Both requests return the same order. A changed payload with the same key is rejected.' };
-        break;
-      }
-      case 'graphql-dataloader':
-        result = await runNPlusOneBenchmark();
-        break;
-      case 'grpc-protobuf':
-        result = compareProtobufVsJsonBenchmark(params.iterations || 20000);
-        break;
-      case 'auth-jwt-rotation': {
-        const auth = new AuthService();
-        const initial = auth.issueTokenPair('usr_test', 'user@example.com');
-        const rotated = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
-        const replayAttack = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
-        result = { initial, rotated, replayAttack };
-        break;
-      }
-      case 'abac-authorization': {
-        const engine = new AbacPolicyEngine();
-        const subject = params.subject || { id: 'u1', department: 'FINANCE', clearanceLevel: 4, isContractor: false };
-        const resource = params.resource || { id: 'd1', ownerId: 'u1', department: 'FINANCE', classificationLevel: 3, status: 'ACTIVE' };
-        const env = params.env || { currentHourUtc: 14, isCorporateVpn: true, clientIp: '10.0.1.20' };
-        result = {
-          allowedAction: engine.authorize(subject, resource, 'READ', env),
-          deniedContractorDelete: engine.authorize({ ...subject, isContractor: true }, resource, 'DELETE', env),
-          deniedClearance: engine.authorize({ ...subject, clearanceLevel: 1 }, resource, 'READ', env),
-        };
-        break;
-      }
-      case 'owasp-lab':
-        result = {
-          sqlInjection: OwaspSecurityLab.testSqlInjection(params.sqlPayload || "admin@test.com' OR '1'='1"),
-          noSqlInjection: OwaspSecurityLab.testNoSqlInjection(params.noSqlPayload || { $gt: '' }),
-          ssrfValidation: OwaspSecurityLab.validateSsrfUrl(params.ssrfUrl || 'http://169.254.169.254/latest/meta-data/'),
-          idorCheck: OwaspSecurityLab.checkIdorAccess('attacker', 'doc_private', 'victim', 'USER'),
-          cryptoBcrypt: await OwaspSecurityLab.demonstratePasswordHash('AdminSuperPass2026!'),
-          cryptoAesGcm: OwaspSecurityLab.demonstrateAes256GcmEncryption('HighlyConfidentialFinancialData'),
-        };
-        break;
-      case 'acid-transactions': {
-        const simulation = new AcidSimulator();
-        const dualModeTransfer = globalPostgresAdapter.getMode() === 'IN_MEMORY_FALLBACK'
-          ? { ...await new AcidSimulator().executeAtomicTransfer('acc_alice', 'acc_bob', 100), mode: 'IN_MEMORY_FALLBACK' }
-          : await globalPostgresAdapter.executeAtomicTransfer('acc_alice', 'acc_bob', 100);
-        result = {
-          dualModeTransfer,
-          normalTransfer: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100),
-          crashRollback: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100, 1),
-          dirtyRead: simulation.simulateDirtyReadAnomaly(),
-          nonRepeatableRead: simulation.simulateNonRepeatableReadAnomaly(),
-          phantomRead: simulation.simulatePhantomReadAnomaly(),
-        };
-        break;
-      }
-      case 'locking-benchmark':
-        result = {
-          noLock: await LockingBenchmark.runNoLock(1000, 10, params.concurrency || 30),
-          pessimisticLock: await LockingBenchmark.runPessimisticLock(1000, 10, params.concurrency || 30),
-          optimisticLock: await LockingBenchmark.runOptimisticLock(1000, 10, params.concurrency || 30),
-        };
-        break;
-      case 'db-tuning':
-        result = {
-          indexMatrix: getIndexTypesComparison(),
-          seqScanPlan: analyzeExecutionPlan('SELECT * FROM users WHERE email = ?', false),
-          indexOnlyScanPlan: analyzeExecutionPlan('SELECT * FROM users WHERE email = ?', true),
-          poolCalculation: calculateOptimalConnectionPool(params.cpuCores || 8, true),
-        };
-        break;
-      case 'polyglot-persistence': {
-        const redis = globalRedisSimulator;
-        const lock = redis.acquireDistributedLock('order_checkout_lock');
-        redis.zadd('game_leaderboard', 1250, 'NinjaCoder');
-        redis.zadd('game_leaderboard', 2400, 'ByteMaster');
-
-        const dualModeLock = await globalRedisAdapter.acquireDistributedLock('dual_order_lock', 5000);
-        await globalRedisAdapter.zadd('dual_game_leaderboard', 3500, 'DualMaster');
-        const dualLeaderboard = await globalRedisAdapter.zrevrange('dual_game_leaderboard', 3);
-
-        const search = new InvertedIndexSearchEngine();
-        search.indexDocument(1, 'Distributed message queues with Kafka and RabbitMQ');
-        search.indexDocument(2, 'PostgreSQL query optimization with B-Tree indexes');
-        search.indexDocument(3, 'Cache stampede and thundering herd mitigation with Redis');
-
-        if (lock.lockToken) redis.releaseDistributedLock('order_checkout_lock', lock.lockToken);
-        if (dualModeLock.lockToken) await globalRedisAdapter.releaseDistributedLock('dual_order_lock', dualModeLock.lockToken);
-        result = {
-          storageMatrix: getPolyglotPersistenceMatrix(),
-          redisRedlock: lock,
-          redisLeaderboard: redis.zrevrange('game_leaderboard'),
-          dualModeRedis: {
-            mode: globalRedisAdapter.getMode(),
-            lock: dualModeLock,
-            leaderboard: dualLeaderboard,
-          },
-          searchEngineResults: search.search(params.searchQuery || 'message queues'),
-        };
-        break;
-      }
-
-      // Track 3: Architecture & Distributed Systems
-      case 'clean-architecture': {
-        const { useCase } = setupCleanArchitectureLab();
-        result = await useCase.execute({
-          orderId: `ord_${Date.now()}`,
-          customerId: 'cust_premium',
-          amount: 499,
-        });
-        break;
-      }
-      case 'system-patterns':
-        result = getArchitecturePatternsMatrix();
-        break;
-      case 'message-broker': {
-        const broker = new MessageBrokerSimulator();
-        broker.subscribe('orders', async (msg) => {
-          if (msg.payload.simulatePoison) throw new Error('Database connection failed in worker');
-        });
-        const m1 = broker.publish('orders', { item: 'Laptop', simulatePoison: false }, 'dedup_order_1');
-        const m2 = broker.publish('orders', { item: 'PoisonPill', simulatePoison: true }, 'dedup_order_2', 2);
-
-        const r1 = await broker.processNext('orders');
-        const r2 = await broker.processNext('orders');
-        const r3 = await broker.processNext('orders');
-
-        result = {
-          processedAck: r1,
-          retryAttempt: r2,
-          deadLetterQueueMoved: r3,
-          dlqContents: broker.getDlqMessages(),
-        };
-        break;
-      }
-      case 'outbox-pattern': {
-        const outbox = new TransactionalOutboxService();
-        await outbox.createOrderAtomically('ord_101', 'cust_alpha', 199.99);
-        const brokerDownRelay = await outbox.relayPendingEventsToBroker(true);
-        const brokerRecoveredRelay = await outbox.relayPendingEventsToBroker(false);
-        result = {
-          brokerDownRelay,
-          brokerRecoveredRelay,
-          outboxStatus: outbox.getOutboxStatus(),
-        };
-        break;
-      }
-      case 'saga-pattern': {
-        const saga = new OrderSagaOrchestrator();
-        const successSaga = await saga.executeOrderSaga({
-          orderId: 'ord_success_1',
-          customerId: 'cust_a',
-          amount: 89.99,
-          inventoryAvailable: true,
-        });
-        const failedSaga = await saga.executeOrderSaga({
-          orderId: 'ord_fail_2',
-          customerId: 'cust_b',
-          amount: 250.0,
-          inventoryAvailable: false,
-        });
-        result = { successSaga, failedSaga };
-        break;
-      }
-      case 'cache-stampede': {
-        const lab = new CachingEngineLab();
-        const withoutMutex = await lab.simulateStampedeWithoutMutex('product_1', params.concurrency || 50);
-        const withMutex = await lab.simulateStampedeWithSingleflight('product_1', params.concurrency || 50);
-        const penetrationTest = lab.queryWithPenetrationDefense('product_unknown_99999');
-        result = { withoutMutex, withMutex, penetrationTest };
-        break;
-      }
-      case 'cap-theorem': {
-        const cluster = new CapClusterSimulator();
-        cluster.setNetworkPartition(true);
-        const cpAttempt = cluster.writeCP('Node-A', 'data_cp_v2');
-        const apAttempt = cluster.writeAP('Node-A', 'data_ap_v2');
-        result = {
-          clusterStatus: cluster.getStatus(),
-          cpWriteResult: cpAttempt,
-          apWriteResult: apAttempt,
-        };
-        break;
-      }
-      case 'eventual-consistency': {
-        const v1 = new VectorClock({ 'Node-A': 2, 'Node-B': 1 });
-        const v2 = new VectorClock({ 'Node-A': 1, 'Node-B': 3 });
-
-        const counterA = new PNCounter('nodeA');
-        const counterB = new PNCounter('nodeB');
-        counterA.increment(15);
-        counterB.decrement(5);
-        counterA.merge(counterB);
-
-        result = {
-          vectorClockComparison: v1.compare(v2),
-          crdtPnCounterConvergedValue: counterA.value(),
-        };
-        break;
-      }
-      case 'consistent-hashing':
-        result = compareModuloVsConsistentHashing(params.keyCount || 1000);
-        break;
-
-      // Track 4: DevOps, Reliability & Observability
-      case 'observability':
-        result = { trace: DistributedTracer.simulateDistributedOrderTrace(), metricsEndpoint: '/metrics',
-          correlationId: res.getHeader('X-Correlation-ID'), logging: 'Structured Pino logs use the request correlation ID.' };
-        break;
-      case 'devops-k8s':
-        result = { container: { runtime: 'Node.js 22', user: 'node', entrypoint: 'node dist/server.js' },
-          probes: { liveness: '/api/v1/health', readiness: '/api/v1/ready' },
-          scaling: { replicas: 3, maxReplicas: 10 },
-          deployment: 'Example manifests require real credentials and cluster setup. The CI canary stage is a simulation.',
-          tracing: 'Trace spans are simulated locally; this lab does not export OTLP to Jaeger.' };
-        break;
-      case 'rate-limiting': {
-        const tb = new TokenBucketRateLimiter(5, 1);
-        const sw = new SlidingWindowRateLimiter(60000, 5);
-        result = {
-          tokenBucketBurst: [tb.allowRequest(2), tb.allowRequest(3), tb.allowRequest(1)],
-          slidingWindowTest: [
-            sw.allowRequest('client-1'),
-            sw.allowRequest('client-1'),
-            sw.allowRequest('client-1'),
-            sw.allowRequest('client-1'),
-            sw.allowRequest('client-1'),
-            sw.allowRequest('client-1'),
-          ],
-        };
-        break;
-      }
-      case 'circuit-breaker': {
-        const cb = new CircuitBreaker(2, 100, 1);
-        const fail = async () => {
-          throw new Error('Downstream 500 error');
-        };
-        const fb = async () => 'Graceful Fallback Cached Content';
-
-        const c1 = await cb.execute(fail, fb);
-        const c2 = await cb.execute(fail, fb);
-        const stateAfterFailures = cb.getState();
-        result = { call1: c1, call2: c2, stateAfterFailures };
-        break;
-      }
-      case 'retry-backoff':
-        result = RetryStrategies.simulate50ClientsRetrying();
-        break;
-      case 'load-stress-benchmark':
-        result = await runInProcessStressBenchmark(async () => {
-          Math.sin(Math.random()) * Math.cos(Math.random());
-        }, params.totalRequests || 1000, params.concurrency || 50);
-        break;
-
-      default:
-        return res.status(404).json({ error: `Unknown experimentId: ${experimentId}` });
-    }
-
-    const durationMs = Math.round((performance.now() - start) * 100) / 100;
-    res.json({
-      experimentId,
-      executionDurationMs: durationMs,
-      data: result,
-    });
-  } catch (err) {
-    ContextLogger.error('Experiment failed', err, { experimentId });
-    res.status(500).json({ error: 'Experiment failed', correlationId: res.getHeader('X-Correlation-ID') });
-  } finally {
-    activeExperiments--;
+  const params: Record<string, number> = {};
+  for (const [name, value] of Object.entries(req.query)) {
+    if (!definition.controls.includes(name)) throw new InputError(`${name} is not a control of ${definition.id}; expected ${definition.controls.join(', ')}`);
+    const [min, max] = EXPERIMENT_PARAM_BOUNDS[name];
+    params[name] = queryInteger(value, name, min, min, max);
   }
+  const validated = experimentInput({ experimentId: definition.id, params });
+  await respondWithRun(req, res, definition.id, validated.params, true);
 });
 
 // WebSocket Echo & Real-Time Stream
@@ -635,9 +348,12 @@ wss.on('connection', (ws: WebSocket) => {
     ws.close(1012, 'Server is shutting down');
     return;
   }
+  const guarded = wsGuard.accept(ws);
+  if (!guarded) return;
   ws.send(JSON.stringify({ type: 'WELCOME', message: 'Connected to Modern Backend Lab WebSocket' }));
 
   ws.on('message', (message: string) => {
+    if (!guarded.admitMessage()) return;
     try {
       const data = JSON.parse(message.toString());
       ws.send(JSON.stringify({ type: 'ACK', echo: data, timestamp: Date.now() }));
@@ -647,15 +363,18 @@ wss.on('connection', (ws: WebSocket) => {
   });
 });
 
-app.use((_req, res) => res.status(404).json({ error: 'Not found' }));
-const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
+app.use((req, res) => sendProblem(req, res, 404, 'not-found', 'Not found'));
+const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
   const status = err instanceof InputError ? 400 : [400, 413, 415].includes(err.status) ? err.status : 500;
   if (status === 500) ContextLogger.error('HTTP request failed', err);
-  res.status(status).json({ error: status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message });
+  const type: ProblemType = status === 413 ? 'payload-too-large' : status === 415 ? 'unsupported-media-type' : status === 400 ? 'invalid-input' : 'internal';
+  sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message);
 };
 app.use(errorHandler);
 
 globalShutdownCoordinator.registerHook('HTTP and WebSocket teardown', async () => {
+  wsGuard.stop();
+  lagSampler.stop();
   for (const ws of wss.clients) ws.terminate();
   await new Promise<void>((resolve, reject) => wss.close(err => err ? reject(err) : resolve()));
   await new Promise<void>((resolve, reject) => {
@@ -666,7 +385,7 @@ globalShutdownCoordinator.registerHook('HTTP and WebSocket teardown', async () =
 globalShutdownCoordinator.registerHook('PostgreSQL pool teardown', () => globalPostgresAdapter.close());
 globalShutdownCoordinator.registerHook('Redis client teardown', () => globalRedisAdapter.close());
 
-export async function startServer(port = Number(process.env.PORT ?? 4000), host = process.env.HOST ?? '127.0.0.1'): Promise<void> {
+export async function startServer(port = config.port, host = config.host): Promise<void> {
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('PORT must be an integer between 0 and 65535');
   await Promise.all([globalPostgresAdapter.initSchema(), globalRedisAdapter.connect()]);
   await new Promise<void>((resolve, reject) => {
