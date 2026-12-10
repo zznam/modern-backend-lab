@@ -1,0 +1,106 @@
+# Unit tests for alerts.yml: run with `promtool test rules alerts.test.yml` from this directory.
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  # 5% of API requests fail for an hour: 50 times the 0.1% budget, so the fast-burn alert pages.
+  # Probe traffic is healthy and excluded, so it does not dilute the error ratio.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="200", instance="a"}'
+        values: '0+95x70'
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="500", instance="a"}'
+        values: '0+5x70'
+      - series: 'http_requests_total{route="/api/v1/health", status_code="200", instance="a"}'
+        values: '0+1000x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: BackendLabErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: API is spending its 30-day error budget at least 14.4 times too fast
+              description: At this rate 2% of the monthly budget is gone every hour. Check /api/v1/slo, recent deploys and the request_failed logs.
+
+  # 0.05% errors: within budget, so nothing fires.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="200", instance="a"}'
+        values: '0+9995x70'
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="500", instance="a"}'
+        values: '0+5x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: BackendLabErrorBudgetFastBurn
+        exp_alerts: []
+
+  # The burst of errors ended 10 minutes ago: the 1-hour window still burns, the 5-minute window
+  # does not, so the page has cleared.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="200", instance="a"}'
+        values: '0+90x70'
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="500", instance="a"}'
+        values: '0+10x55 550+0x15'
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: BackendLabErrorBudgetFastBurn
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_rejected_total{reason="overloaded", instance="a"}'
+        values: '0+3x20'
+      - series: 'event_loop_lag_ms{instance="a"}'
+        values: '350x20'
+      - series: 'up{job="backend-lab", instance="a"}'
+        values: '0x5'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: BackendLabLoadShedding
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              instance: a
+            exp_annotations:
+              summary: 'a has been shedding load for five minutes'
+              description: Event-loop delay exceeds the shedding threshold. Scale out, or look for CPU-bound work on the main thread.
+      - eval_time: 5m
+        alertname: BackendLabEventLoopLag
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              instance: a
+            exp_annotations:
+              summary: 'a event-loop p99 delay is 350 ms'
+      - eval_time: 2m
+        alertname: BackendLabDown
+        exp_alerts:
+          - exp_labels:
+              severity: page
+              job: backend-lab
+              instance: a
+            exp_annotations:
+              summary: Prometheus cannot scrape a
+
+  - interval: 1m
+    input_series:
+      - series: 'rate_limit_store_fallback_total{instance="a"}'
+        values: '0+10x15'
+      - series: 'otel_spans_total{result="exported", instance="a"}'
+        values: '0+100x30'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: BackendLabRateLimitStoreUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: Redis is unavailable to the rate limiter; each replica is limiting on its own
+              description: Limits still apply, but per replica, so the effective cluster-wide limit is multiplied by the replica count.
+      - eval_time: 25m
+        alertname: BackendLabTraceExportFailing
+        exp_alerts: []

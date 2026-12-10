@@ -20,14 +20,51 @@ spec:
       labels:
         app: modern-backend-lab
     spec:
+      # The API never calls the Kubernetes API, so it gets no service account token to leak.
+      automountServiceAccountToken: false
+      # Long enough for the preStop pause plus the server's own drain and teardown hooks.
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
+        runAsGroup: 1000
         fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Spread replicas across nodes and zones so one failure cannot take every replica.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: modern-backend-lab
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: modern-backend-lab
       containers:
         - name: app
           image: modern-backend-lab:latest
           imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            privileged: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            # The root filesystem is read-only; Node and diagnostics may still need scratch space.
+            - name: tmp
+              mountPath: /tmp
+          lifecycle:
+            # Endpoint removal propagates to proxies asynchronously. Pausing before SIGTERM lets
+            # them stop routing here first, so in-flight traffic is not cut off.
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           ports:
             - containerPort: 4000
               name: http
@@ -43,6 +80,13 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+          # Startup Probe: holds off liveness checks until the process has bound its port
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: 4000
+            periodSeconds: 2
+            failureThreshold: 30
           # Liveness Probe: Restarts pod if deadlocked or unresponsive
           livenessProbe:
             httpGet:
@@ -62,3 +106,7 @@ spec:
             timeoutSeconds: 2
             successThreshold: 1
             failureThreshold: 2
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi

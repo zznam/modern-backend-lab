@@ -19,7 +19,8 @@ FROM node:22-alpine AS runner
 WORKDIR /app
 
 # dumb-init for PID 1 signals; bash, procps, iproute2 for live-troubleshoot.sh
-RUN apk add --no-cache dumb-init bash procps iproute2
+# apk upgrade applies Alpine security fixes published after the base image was built.
+RUN apk upgrade --no-cache && apk add --no-cache dumb-init bash procps iproute2
 
 ENV NODE_ENV=production
 ENV PORT=4000

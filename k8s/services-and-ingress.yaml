@@ -57,9 +57,14 @@ kind: Secret
 metadata:
   name: backend-lab-secrets
 type: Opaque
+# Placeholders only: never commit real credentials. Create the secret out of band, e.g.
+#   kubectl create secret generic backend-lab-secrets \
+#     --from-literal=JWT_SECRET="$(openssl rand -hex 32)" \
+#     --from-literal=DATABASE_URL='postgresql://...'
+# In production the server refuses to start while JWT_SECRET is a placeholder or shorter than 32 characters.
 stringData:
-  JWT_SECRET: "k8s-production-super-secret-key-32-chars-long"
-  DATABASE_URL: "postgresql://user:pass@postgres-svc:5432/production_db"
+  JWT_SECRET: "REPLACE_ME"
+  DATABASE_URL: "postgresql://REPLACE_ME@postgres-svc:5432/production_db"
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress

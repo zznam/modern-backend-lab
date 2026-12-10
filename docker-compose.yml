@@ -71,6 +71,7 @@ services:
       - "--storage.tsdb.retention.time=7d"
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml
     networks:
       - backend-network
 
