@@ -48,3 +48,48 @@ export const cacheEventsTotal = new client.Counter({
 export async function getPrometheusMetricsText(): Promise<string> {
   return metricsRegistry.metrics();
 }
+
+// 5. Counter: requests refused before reaching a route, by reason
+export const httpRequestsRejectedTotal = new client.Counter({
+  name: 'http_requests_rejected_total',
+  help: 'Requests refused by admission control, tagged by reason',
+  labelNames: ['reason'], // 'rate_limited' | 'overloaded' | 'concurrency_limit'
+  registers: [metricsRegistry],
+});
+
+// 6. Experiment runs and their duration, by outcome and cache use
+export const experimentRunsTotal = new client.Counter({
+  name: 'experiment_runs_total',
+  help: 'Experiment runs, tagged by experiment, outcome and cache result',
+  labelNames: ['experiment', 'outcome', 'cache'],
+  registers: [metricsRegistry],
+});
+
+export const experimentDurationSeconds = new client.Histogram({
+  name: 'experiment_duration_seconds',
+  help: 'Time to compute an experiment result, excluding cache hits',
+  labelNames: ['experiment'],
+  buckets: [0.001, 0.005, 0.025, 0.1, 0.5, 1, 2.5, 5, 10, 30],
+  registers: [metricsRegistry],
+});
+
+// 7. WebSocket connections and refused messages
+export const wsConnectionsActive = new client.Gauge({
+  name: 'ws_connections_active',
+  help: 'Open WebSocket connections',
+  registers: [metricsRegistry],
+});
+
+export const wsEventsTotal = new client.Counter({
+  name: 'ws_events_total',
+  help: 'WebSocket lifecycle events: refused connections, rate-limited messages, heartbeat timeouts',
+  labelNames: ['event'],
+  registers: [metricsRegistry],
+});
+
+// 8. Gauge: current event-loop delay used by load shedding
+export const eventLoopLagMs = new client.Gauge({
+  name: 'event_loop_lag_ms',
+  help: 'Recent p99 event-loop delay in milliseconds, as seen by the load shedder',
+  registers: [metricsRegistry],
+});

@@ -146,6 +146,11 @@ export class RingBuffer<T> {
   public isFull(): boolean {
     return this.count === this.capacity;
   }
+
+  /** Items from oldest to newest, without removing them. */
+  public toArray(): T[] {
+    return Array.from({ length: this.count }, (_, i) => this.buffer[(this.head + i) % this.capacity] as T);
+  }
 }
 
 // ==========================================

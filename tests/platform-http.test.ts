@@ -1,0 +1,208 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { WebSocket } from 'ws';
+import { server, startServer } from '../src/server.js';
+import { globalShutdownCoordinator } from '../src/04-devops-reliability/resilience/graceful-shutdown.js';
+import { EXPERIMENT_PARAM_BOUNDS } from '../src/http-validation.js';
+import { runReplicationLab } from '../src/05-advanced-systems/replication-quorums.js';
+
+let base: string;
+beforeAll(async () => {
+  await startServer(0);
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing HTTP address');
+  base = `http://127.0.0.1:${address.port}`;
+});
+afterAll(async () => {
+  expect((await globalShutdownCoordinator.triggerShutdown('MANUAL')).success).toBe(true);
+});
+
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+  fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
+
+type Catalog = {
+  tracks: Record<string, string>;
+  limits: { maxConcurrent: number; timeoutMs: number };
+  experiments: { id: string; track: number; title: string; deterministic: boolean; controls: { name: string; min: number; max: number }[]; resultUrl: string | null }[];
+};
+
+describe('server hardening', () => {
+  it('sends security headers on pages and API responses, without HSTS outside production', async () => {
+    for (const path of ['/', '/api/v1/health', '/api/experiments']) {
+      const response = await fetch(base + path);
+      expect(response.headers.get('content-security-policy'), path).toContain("default-src 'self'");
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(response.headers.get('strict-transport-security')).toBeNull();
+    }
+  });
+
+  it('bounds slow clients with HTTP server timeouts', () => {
+    expect(server.headersTimeout).toBe(20000);
+    expect(server.requestTimeout).toBe(60000);
+    expect(server.keepAliveTimeout).toBe(5000);
+  });
+
+  it('joins logs and traces: the correlation ID defaults to the continued trace ID', async () => {
+    const response = await fetch(base + '/api/v1/health', { headers: { traceparent: '00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01' } });
+    expect(response.headers.get('traceparent')).toMatch(/^00-4bf92f3577b34da6a3ce929d0e0e4736-[0-9a-f]{16}-01$/);
+    expect(response.headers.get('x-correlation-id')).toBe('4bf92f3577b34da6a3ce929d0e0e4736');
+    expect(response.headers.get('server-timing')).toMatch(/app;dur=/);
+    const explicit = await fetch(base + '/api/v1/health', { headers: { 'x-correlation-id': 'mine-1' } });
+    expect(explicit.headers.get('x-correlation-id')).toBe('mine-1');
+  });
+
+  it('returns RFC 9457 Problem Details to clients that ask for them', async () => {
+    const accept = { accept: 'application/problem+json' };
+    const missing = await fetch(base + '/no/such/route?q=1', { headers: accept });
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get('content-type')).toContain('application/problem+json');
+    const body = await missing.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ type: '/problems/not-found', title: 'Not Found', status: 404, detail: 'Not found', instance: '/no/such/route' });
+    expect(body.correlationId).toBe(missing.headers.get('x-correlation-id'));
+    const invalid = await post('/api/experiments/run', { experimentId: 'lsm-compaction', params: { memtableLimit: 99 } }, accept);
+    expect(await invalid.json()).toMatchObject({ type: '/problems/invalid-input', status: 400, detail: expect.stringContaining('memtableLimit') });
+    const tooLarge = await post('/api/experiments/run', { padding: 'x'.repeat(70000) }, accept);
+    expect(await tooLarge.json()).toMatchObject({ type: '/problems/payload-too-large', status: 413 });
+  });
+
+  it('reports load, experiment and WebSocket state in readiness and metrics', async () => {
+    const ready = await fetch(base + '/api/v1/ready');
+    expect(ready.status).toBe(200);
+    expect((await ready.json() as { load: unknown }).load).toEqual({
+      eventLoopLagMs: expect.any(Number), maxEventLoopLagMs: 250, sheddingEnabled: false, activeExperiments: 0, openWebSockets: 0,
+    });
+    await post('/api/experiments/run', { experimentId: 'tcp-congestion', params: { lossRound: 3 } });
+    const metrics = await (await fetch(base + '/metrics')).text();
+    expect(metrics).toContain('experiment_runs_total{experiment="tcp-congestion",outcome="ok"');
+    expect(metrics).toContain('ws_connections_active');
+    expect(metrics).toContain('event_loop_lag_ms');
+  });
+});
+
+describe('experiment catalog and OpenAPI document', () => {
+  it('lists every experiment the dashboard offers, with bounds that match the validator', async () => {
+    const response = await fetch(base + '/api/experiments');
+    expect(response.status).toBe(200);
+    const catalog = await response.json() as Catalog;
+    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+    const dashboardIds = [...html.matchAll(/data-exp="([^"]+)"/g)].map(match => match[1]);
+    const ids = catalog.experiments.map(e => e.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(ids.length).toBe(52);
+    for (const id of dashboardIds) expect(ids, id).toContain(id);
+    expect(catalog.limits).toEqual({ maxConcurrent: 2, timeoutMs: 30000 });
+    expect(catalog.experiments.filter(e => e.deterministic)).toHaveLength(16);
+    for (const experiment of catalog.experiments) {
+      expect(catalog.tracks[experiment.track]).toBeTruthy();
+      expect(experiment.resultUrl).toBe(experiment.deterministic ? `/api/experiments/${experiment.id}/result` : null);
+      for (const control of experiment.controls) {
+        expect([control.min, control.max]).toEqual(EXPERIMENT_PARAM_BOUNDS[control.name]);
+      }
+    }
+  });
+
+  it('publishes an OpenAPI 3.1 document generated from the registry', async () => {
+    const [doc, catalog] = await Promise.all([
+      fetch(base + '/api/openapi.json').then(r => r.json()) as Promise<any>,
+      fetch(base + '/api/experiments').then(r => r.json()) as Promise<Catalog>,
+    ]);
+    expect(doc.openapi).toBe('3.1.0');
+    expect(doc.info.version).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+    expect(doc.components.schemas.ExperimentRequest.properties.experimentId.enum).toEqual(catalog.experiments.map(e => e.id));
+    expect(Object.keys(doc.components.schemas.ExperimentRequest.properties.params.properties).sort()).toEqual(Object.keys(EXPERIMENT_PARAM_BOUNDS).sort());
+    for (const path of ['/api/v1/orders/{id}', '/api/experiments', '/api/experiments/history', '/api/experiments/{id}/result', '/api/workbench', '/api/playground/{id}/replay']) {
+      expect(doc.paths, path).toHaveProperty([path]);
+    }
+  });
+});
+
+describe('experiment execution', () => {
+  it('caches deterministic results by their controls and bypasses the cache for live labs', async () => {
+    const params = { readQuorum: 2, writeQuorum: 2, failedReplicas: 0 };
+    const first = await post('/api/experiments/run', { experimentId: 'replication-quorums', params });
+    const second = await post('/api/experiments/run', { experimentId: 'replication-quorums', params: { failedReplicas: 0, writeQuorum: 2, readQuorum: 2 } });
+    expect(first.headers.get('x-cache')).toBe('MISS');
+    expect(second.headers.get('x-cache')).toBe('HIT');
+    expect(second.headers.get('etag')).toBe(first.headers.get('etag'));
+    const [a, b] = await Promise.all([first.json(), second.json()]) as { data: unknown }[];
+    expect(b).toEqual(a);
+    expect(a.data).toEqual(runReplicationLab(2, 2, 0));
+    const live = await post('/api/experiments/run', { experimentId: 'eventual-consistency' });
+    expect(live.headers.get('x-cache')).toBe('BYPASS');
+    // Only Express's generic weak ETag, never the strong result ETag reserved for deterministic labs.
+    expect(live.headers.get('etag') ?? '').not.toMatch(/^"/);
+  });
+
+  it('serves deterministic results over GET with immutable caching and 304 revalidation', async () => {
+    const url = base + '/api/experiments/replication-quorums/result?readQuorum=1&writeQuorum=3&failedReplicas=1';
+    const response = await fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=86400, immutable');
+    const etag = response.headers.get('etag');
+    expect(etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
+    expect((await response.json() as { data: unknown }).data).toEqual(runReplicationLab(1, 3, 1));
+    // Node's fetch adds Cache-Control: no-cache to conditional requests unless one is given; browsers send max-age=0.
+    const revalidated = await fetch(url, { headers: { 'if-none-match': etag!, 'cache-control': 'max-age=0' } });
+    expect(revalidated.status).toBe(304);
+    // Omitted controls use the experiment's defaults, exactly as the POST endpoint does.
+    expect((await fetch(base + '/api/experiments/fencing-tokens/result')).status).toBe(200);
+  });
+
+  it.each([
+    ['/api/experiments/replication-quorums/result?readQuorum=9', 400],
+    ['/api/experiments/replication-quorums/result?readQuorum=1.5', 400],
+    ['/api/experiments/replication-quorums/result?poolSize=4', 400],
+    ['/api/experiments/replication-quorums/result?readQuorum=1&readQuorum=2', 400],
+    ['/api/experiments/consensus-quorum/result?clusterSize=4', 400],
+    ['/api/experiments/no-such-lab/result', 404],
+  ])('rejects %s with %i', async (path, status) => {
+    expect((await fetch(base + path)).status).toBe(status);
+  });
+
+  it('keeps experiments with side effects off GET', async () => {
+    const response = await fetch(base + '/api/experiments/acid-transactions/result');
+    expect(response.status).toBe(405);
+    expect(response.headers.get('allow')).toBe('POST');
+  });
+
+  it('records runs in a newest-first history with their correlation IDs', async () => {
+    await post('/api/experiments/run', { experimentId: 'two-phase-commit', params: { crashPoint: 1 } }, { 'x-correlation-id': 'history-check-1' });
+    const response = await fetch(base + '/api/experiments/history?limit=1');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { runs } = await response.json() as { runs: Record<string, unknown>[] };
+    expect(runs).toEqual([expect.objectContaining({ experimentId: 'two-phase-commit', outcome: 'ok', correlationId: 'history-check-1', params: { crashPoint: 1 } })]);
+    expect((await fetch(base + '/api/experiments/history?limit=0')).status).toBe(400);
+    expect((await fetch(base + '/api/experiments/history?limit=999')).status).toBe(400);
+  });
+});
+
+describe('order lookup', () => {
+  it('reads one order and revalidates it with ETags', async () => {
+    const response = await fetch(base + '/api/v1/orders/ord_000042');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ id: 'ord_000042', orderNumber: 42 });
+    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    const etag = response.headers.get('etag')!;
+    expect((await fetch(base + '/api/v1/orders/ord_000042', { headers: { 'if-none-match': etag, 'cache-control': 'max-age=0' } })).status).toBe(304);
+    expect((await fetch(base + '/api/v1/orders/ord_999999')).status).toBe(404);
+    expect((await fetch(base + '/api/v1/orders/42')).status).toBe(400);
+  });
+});
+
+describe('WebSocket limits', () => {
+  it('closes a client that floods messages, then keeps serving others', async () => {
+    const ws = new WebSocket(`${base.replace('http:', 'ws:')}/ws`);
+    const welcome = once(ws, 'message');
+    await once(ws, 'open');
+    await welcome;
+    const closed = new Promise<number>(resolve => ws.once('close', code => resolve(code)));
+    for (let i = 0; i < 200; i++) ws.send('{}');
+    expect(await closed).toBe(1008);
+    const next = new WebSocket(`${base.replace('http:', 'ws:')}/ws`);
+    const greeting = once(next, 'message');
+    await once(next, 'open');
+    expect(JSON.parse(String((await greeting)[0])).type).toBe('WELCOME');
+    const done = once(next, 'close'); next.close(); await done;
+  });
+});

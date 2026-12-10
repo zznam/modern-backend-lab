@@ -96,6 +96,45 @@ curl -s http://localhost:4000/api/workbench/bandwidth-delay-product \
   -H 'Content-Type: application/json' -d '{"rate":1000,"rtt":20}'
 ```
 
+## Server platform
+
+The HTTP server applies the same reliability patterns the labs teach. The defaults are safe without configuration.
+
+| Capability | Behavior |
+| --- | --- |
+| Rate limiting | Each client address gets a token bucket (120-request burst, 20 requests per second). Over the limit, the API answers 429 with `Retry-After`. Every API response carries `RateLimit-Policy` and `RateLimit` headers. Buckets are stored in a bounded LRU table, so traffic from many addresses cannot exhaust memory. |
+| Load shedding | When p99 event-loop delay exceeds 250 ms, the API answers 503 with `Retry-After`. `/api/v1/ready` reports `OVERLOADED` so a load balancer stops routing to the instance. Health, readiness, metrics and static files are never shed. |
+| Experiment admission | At most 2 experiments compute at once, each with a 30-second deadline. A run past its deadline returns 504. Its slot stays occupied until the computation actually stops. Unknown experiment IDs return 404 without taking a slot. |
+| Result caching | The 16 advanced-systems models are deterministic, so their results are cached by their controls. Responses carry `X-Cache: HIT`, `MISS` or `BYPASS`, and a strong `ETag`. A cache hit uses no slot. |
+| Cacheable GET results | `GET /api/experiments/:id/result?control=value` serves a deterministic result with `Cache-Control: immutable`, so browsers and CDNs can store it. `If-None-Match` returns 304. Experiments with side effects return 405 here and stay POST-only. |
+| Run history | `GET /api/experiments/history?limit=50` lists recent runs, newest first. Each entry has its outcome, cache result, duration, controls and correlation ID. |
+| Error documents | Errors keep the `{ "error": "..." }` body. Send `Accept: application/problem+json` to get an RFC 9457 document with `type`, `title`, `status`, `detail`, `instance` and `correlationId`. |
+| Trace context | An incoming W3C `traceparent` header is continued. The response returns the same trace ID with this server's span ID. Without `X-Correlation-ID`, the trace ID becomes the correlation ID, so logs and traces share one ID. `Server-Timing` reports the time spent in the process. |
+| Security headers | Every response sends a Content Security Policy that permits only same-origin scripts and workers, plus `nosniff`, `X-Frame-Options: DENY`, a referrer policy, cross-origin isolation headers, and a permissions policy. HSTS is added in production. |
+| HTTP timeouts | The server bounds header receipt (20 s), whole requests (60 s) and idle keep-alive (5 s), which limits slow-client (Slowloris) attacks. |
+| WebSocket limits | The server accepts up to 500 sockets and closes further ones with code 1013. A client that exceeds 20 messages per second (40-message burst) is closed with 1008. Heartbeat pings every 30 s terminate sockets that stop answering. |
+| Discovery | `GET /api/experiments` lists every experiment, with its track, control bounds and whether it is deterministic. `GET /api/openapi.json` serves an OpenAPI 3.1 document. Both are generated from the registry the dispatcher uses. `GET /api/v1/orders/:id` reads one order and supports `If-None-Match`. |
+| Metrics | `/metrics` adds `http_requests_rejected_total{reason}`, `experiment_runs_total{experiment,outcome,cache}`, `experiment_duration_seconds`, `ws_connections_active`, `ws_events_total{event}` and `event_loop_lag_ms`. |
+
+Configuration is read once at startup. If any value is invalid, startup stops and lists every problem. Under `NODE_ENV=test`, rate limiting and load shedding default to off so test suites can issue requests quickly.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT`, `HOST` | `4000`, `127.0.0.1` | Listen address |
+| `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Per-client token bucket |
+| `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on, `250` | Event-loop delay threshold |
+| `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `20000`, `60000`, `5000` | Slow-client bounds |
+| `EXPERIMENTS_MAX_CONCURRENT`, `EXPERIMENT_TIMEOUT_MS` | `2`, `30000` | Experiment admission and deadline |
+| `EXPERIMENT_CACHE_ENTRIES`, `EXPERIMENT_HISTORY_SIZE` | `500`, `200` | Result cache and history sizes |
+| `WS_MAX_CONNECTIONS`, `WS_HEARTBEAT_MS`, `WS_MESSAGES_PER_SECOND`, `WS_MESSAGE_BURST` | `500`, `30000`, `20`, `40` | WebSocket limits |
+| `HSTS_ENABLED` | on in production | Send `Strict-Transport-Security` |
+
+```sh
+curl -s 'http://localhost:4000/api/experiments/replication-quorums/result?readQuorum=2&writeQuorum=2' -i | grep -iE 'etag|x-cache|cache-control'
+curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
+```
+
 ---
 
 ## 🧭 Syllabus & Concept Mapping

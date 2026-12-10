@@ -1,0 +1,125 @@
+/**
+ * OpenAPI 3.1 description of the HTTP API, generated from the same tables the server enforces:
+ * the experiment registry and the numeric control bounds. A new experiment or bound appears in the
+ * document without a separate edit.
+ */
+import { EXPERIMENTS, TRACKS } from '../experiments/registry.js';
+import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
+
+const json = (schema: object) => ({ 'application/json': { schema } });
+const error = (description: string) => ({
+  description,
+  content: {
+    ...json({ $ref: '#/components/schemas/Error' }),
+    'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } },
+  },
+});
+const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
+
+export function buildOpenApiDocument(version: string) {
+  const experimentIds = [...EXPERIMENTS.keys()];
+  const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
+  const controlSchemas = Object.fromEntries(
+    Object.entries(EXPERIMENT_PARAM_BOUNDS).map(([name, [minimum, maximum]]) => [name, { type: 'integer', minimum, maximum }]),
+  );
+  const controlQueryParameters = Object.entries(EXPERIMENT_PARAM_BOUNDS).map(([name, [minimum, maximum]]) => ({
+    name, in: 'query', required: false, schema: { type: 'integer', minimum, maximum },
+    description: `Used by: ${[...EXPERIMENTS.values()].filter(e => e.deterministic && e.controls.includes(name)).map(e => e.id).join(', ')}`,
+  })).filter(parameter => !parameter.description.endsWith(': '));
+  const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
+
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: 'Modern Backend Lab API',
+      version,
+      description: 'Runnable backend-engineering experiments, calculators and simulators. Send `Accept: application/problem+json` to receive RFC 9457 error documents.',
+    },
+    tags: Object.values(TRACKS).map(name => ({ name })),
+    paths: {
+      '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running') } } },
+      '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready'), 503: ok('Degraded, overloaded or draining') } } },
+      '/metrics': { get: { summary: 'Prometheus metrics', responses: { 200: { description: 'Text exposition format', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
+      '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document') } } },
+      '/api/v1/orders': {
+        get: {
+          summary: 'List orders with offset or keyset cursor pagination',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 10 } },
+            { name: 'offset', in: 'query', schema: { type: 'integer', minimum: 0, default: 0 } },
+            { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Base64-encoded order ID; switches to keyset pagination' },
+            { name: 'status', in: 'query', schema: { $ref: '#/components/schemas/OrderStatus' } },
+          ],
+          responses: { 200: ok('A page of orders'), 400: error('Invalid pagination'), ...admission },
+        },
+        post: {
+          summary: 'Create an order; replays safely with Idempotency-Key',
+          parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
+          requestBody: { required: true, content: json({ type: 'object', required: ['customerName', 'amount'], properties: { customerName: { type: 'string' }, amount: { type: 'number' } } }) },
+          responses: { 201: ok('Created', { $ref: '#/components/schemas/Order' }), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
+        },
+      },
+      '/api/v1/orders/{id}': {
+        get: {
+          summary: 'Read one order; supports If-None-Match',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d+$' } }],
+          responses: { 200: ok('The order', { $ref: '#/components/schemas/Order' }), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
+        },
+      },
+      '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },
+      '/api/experiments/controls': { get: { summary: 'Numeric control bounds', responses: { 200: ok('Bounds keyed by control name') } } },
+      '/api/experiments/history': {
+        get: {
+          summary: 'Most recent experiment runs, newest first',
+          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }],
+          responses: { 200: ok('Run history') },
+        },
+      },
+      '/api/experiments/run': {
+        post: {
+          summary: 'Run an experiment',
+          requestBody: { required: true, content: json({ $ref: '#/components/schemas/ExperimentRequest' }) },
+          responses: {
+            200: { ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), headers: { 'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'BYPASS'] } }, ETag: { schema: { type: 'string' } } } },
+            400: error('Invalid input'), 404: error('Unknown experiment'), 500: error('Experiment failed'), 504: error('Experiment exceeded its deadline'), ...admission,
+          },
+        },
+      },
+      '/api/experiments/{id}/result': {
+        get: {
+          summary: 'Cacheable result of a deterministic experiment',
+          description: 'Only deterministic experiments are available here, because GET must not change state. Responses are immutable for a given set of controls.',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', enum: deterministicIds } }, ...controlQueryParameters],
+          responses: { 200: ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
+        },
+      },
+      '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
+      '/api/workbench/{id}': { post: { summary: 'Run a calculator', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object' }) }, responses: { 200: ok('Result'), 400: error('Invalid input'), 404: error('Unknown calculator') } } },
+      '/api/playground': { get: { summary: 'Simulator catalog', responses: { 200: ok('Simulators with operations and defaults') } } },
+      '/api/playground/{id}/replay': { post: { summary: 'Replay simulator commands', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Steps and final state'), 400: error('Invalid transition'), 404: error('Unknown simulator') } } },
+      '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },
+    },
+    components: {
+      schemas: {
+        Error: { type: 'object', required: ['error'], properties: { error: { type: 'string' } } },
+        Problem: {
+          type: 'object', required: ['type', 'title', 'status', 'detail'],
+          properties: { type: { type: 'string' }, title: { type: 'string' }, status: { type: 'integer' }, detail: { type: 'string' }, instance: { type: 'string' }, correlationId: { type: 'string' } },
+        },
+        OrderStatus: { type: 'string', enum: ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] },
+        Order: {
+          type: 'object',
+          properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, customerName: { type: 'string' }, amount: { type: 'number' }, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
+        },
+        ExperimentRequest: {
+          type: 'object', required: ['experimentId'],
+          properties: { experimentId: { type: 'string', enum: experimentIds }, params: { type: 'object', properties: controlSchemas } },
+        },
+        ExperimentResult: {
+          type: 'object', required: ['experimentId', 'executionDurationMs', 'data'],
+          properties: { experimentId: { type: 'string' }, executionDurationMs: { type: 'number' }, data: {} },
+        },
+      },
+    },
+  };
+}

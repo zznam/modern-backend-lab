@@ -1,0 +1,137 @@
+/**
+ * Runs experiments with admission control, deadlines, result caching and a run history.
+ *
+ * - Concurrency: at most `maxConcurrent` computations run at once. A slot is released only when the
+ *   computation itself settles, even after its deadline has passed, so a timed-out run still counts
+ *   against capacity while it keeps using CPU.
+ * - Deadlines: a run that takes longer than `timeoutMs` returns `timeout` to the caller.
+ * - Caching: deterministic experiments are cached by their controls in an LRU cache. A hit takes no
+ *   slot, so cached results stay available while live labs saturate the server.
+ * - History: the latest runs, including refused ones, are kept in a ring buffer.
+ */
+import { createHash } from 'node:crypto';
+import { LRUCache, RingBuffer } from '../01-runtime-systems/data-structures/data-structures.js';
+import type { ExperimentContext, ExperimentDefinition } from './registry.js';
+
+export type CacheStatus = 'HIT' | 'MISS' | 'BYPASS';
+
+export interface ExperimentBody {
+  experimentId: string;
+  executionDurationMs: number;
+  data: unknown;
+}
+
+export type RunOutcome =
+  | { kind: 'ok'; body: ExperimentBody; etag: string; cache: CacheStatus }
+  | { kind: 'busy' }
+  | { kind: 'timeout'; timeoutMs: number }
+  | { kind: 'error'; error: unknown };
+
+export interface HistoryEntry {
+  experimentId: string;
+  outcome: 'ok' | 'busy' | 'timeout' | 'error';
+  cache: CacheStatus | null;
+  durationMs: number;
+  correlationId: string;
+  params: Record<string, number>;
+  finishedAt: string;
+}
+
+export interface RunnerOptions {
+  maxConcurrent: number;
+  timeoutMs: number;
+  cacheEntries: number;
+  historySize: number;
+  onFinish?: (entry: HistoryEntry, computeSeconds: number | null) => void;
+}
+
+/** The controls an experiment reads, with their values, in a stable key order. */
+export function controlValues(definition: ExperimentDefinition, params: Record<string, any>): Record<string, number> {
+  const values: Record<string, number> = {};
+  for (const name of [...definition.controls].sort()) {
+    if (typeof params[name] === 'number') values[name] = params[name];
+  }
+  return values;
+}
+
+export function etagFor(experimentId: string, data: unknown): string {
+  return `"${createHash('sha256').update(experimentId).update('\0').update(JSON.stringify(data) ?? 'undefined').digest('base64url').slice(0, 27)}"`;
+}
+
+export class ExperimentRunner {
+  private active = 0;
+  private readonly cache: LRUCache<string, { body: ExperimentBody; etag: string }>;
+  private readonly history: RingBuffer<HistoryEntry>;
+
+  constructor(private readonly options: RunnerOptions) {
+    this.cache = new LRUCache(options.cacheEntries);
+    this.history = new RingBuffer(options.historySize);
+  }
+
+  activeRuns(): number {
+    return this.active;
+  }
+
+  cachedResults(): number {
+    return this.cache.size();
+  }
+
+  /** Newest first. */
+  recent(limit: number): HistoryEntry[] {
+    return this.history.toArray().reverse().slice(0, limit);
+  }
+
+  async run(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext): Promise<RunOutcome> {
+    const started = performance.now();
+    const controls = controlValues(definition, params);
+    const record = (outcome: HistoryEntry['outcome'], cache: CacheStatus | null, computeSeconds: number | null) => {
+      const entry: HistoryEntry = {
+        experimentId: definition.id, outcome, cache, durationMs: round(performance.now() - started),
+        correlationId: context.correlationId, params: controls, finishedAt: new Date().toISOString(),
+      };
+      this.history.enqueue(entry);
+      this.options.onFinish?.(entry, computeSeconds);
+    };
+
+    const key = definition.deterministic ? `${definition.id}?${JSON.stringify(controls)}` : null;
+    const cached = key ? this.cache.get(key) : undefined;
+    if (cached) {
+      record('ok', 'HIT', null);
+      return { kind: 'ok', ...cached, cache: 'HIT' };
+    }
+
+    if (this.active >= this.options.maxConcurrent) {
+      record('busy', null, null);
+      return { kind: 'busy' };
+    }
+    this.active++;
+    const computation = (async () => definition.run(params, context))();
+    // The slot follows the computation, not the response.
+    computation.then(() => {}, () => {}).finally(() => { this.active--; });
+
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), this.options.timeoutMs); });
+    try {
+      const result = await Promise.race([computation, deadline]);
+      if (result === 'timeout') {
+        record('timeout', null, null);
+        return { kind: 'timeout', timeoutMs: this.options.timeoutMs };
+      }
+      const computeMs = round(performance.now() - started);
+      const body: ExperimentBody = { experimentId: definition.id, executionDurationMs: computeMs, data: result };
+      const etag = etagFor(definition.id, result);
+      if (key) this.cache.put(key, { body, etag });
+      record('ok', key ? 'MISS' : 'BYPASS', computeMs / 1000);
+      return { kind: 'ok', body, etag, cache: key ? 'MISS' : 'BYPASS' };
+    } catch (error) {
+      record('error', null, null);
+      return { kind: 'error', error };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+}
+
+function round(ms: number): number {
+  return Math.round(ms * 100) / 100;
+}
