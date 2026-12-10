@@ -24,16 +24,18 @@ export function isCompressibleType(contentType: string): boolean {
 /** Picks the client's most preferred supported encoding; Brotli wins ties because it is smaller. */
 export function negotiateEncoding(header: string | undefined): Encoding | null {
   if (!header) return null;
-  const quality: Record<string, number> = {};
+  // A Map, not an object: coding names come from the client, and names such as `__proto__` must
+  // never become object properties.
+  const quality = new Map<string, number>();
   for (const part of header.split(',')) {
     const [rawName, ...params] = part.trim().split(';');
     const name = rawName.trim().toLowerCase();
     if (!name) continue;
     const q = params.map(p => p.trim()).find(p => p.startsWith('q='));
     const value = q ? Number(q.slice(2)) : 1;
-    quality[name] = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+    quality.set(name, Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0);
   }
-  const score = (encoding: Encoding) => quality[encoding] ?? quality['*'] ?? 0;
+  const score = (encoding: Encoding) => quality.get(encoding) ?? quality.get('*') ?? 0;
   const best = (['br', 'gzip'] as const).filter(encoding => score(encoding) > 0).sort((a, b) => score(b) - score(a))[0];
   return best ?? null;
 }

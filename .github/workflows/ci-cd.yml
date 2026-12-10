@@ -190,13 +190,16 @@ jobs:
           # A placeholder secret must stop the server before it listens.
           if docker run --rm -e JWT_SECRET=REPLACE_ME "$IMAGE"; then echo "placeholder JWT_SECRET was accepted"; exit 1; fi
 
+      # The official scanner image, pinned by digest, reads a saved copy of the image: it gets neither
+      # the Docker socket nor the workflow token.
       - name: Scan the image for fixable critical vulnerabilities
-        uses: aquasecurity/trivy-action@0.28.0
-        with:
-          image-ref: modern-backend-lab:${{ github.sha }}
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: '1'
+        env:
+          IMAGE: modern-backend-lab:${{ github.sha }}
+          TRIVY_IMAGE: aquasec/trivy:0.58.1@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7
+        run: |
+          docker save -o "$RUNNER_TEMP/image.tar" "$IMAGE"
+          docker run --rm -v "$RUNNER_TEMP/image.tar:/scan/image.tar:ro" "$TRIVY_IMAGE" image \
+            --input /scan/image.tar --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 
   # ========================================================
   # Stage 4: Progressive Delivery (Canary / Blue-Green Simulation)

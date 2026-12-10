@@ -57,6 +57,13 @@ describe('response compression', () => {
     expect(negotiateEncoding(undefined)).toBeNull();
   });
 
+  it('treats coding names that collide with object properties as unknown codings', () => {
+    expect(negotiateEncoding('__proto__, constructor, toString')).toBeNull();
+    expect(negotiateEncoding('__proto__;q=1, hasOwnProperty, gzip;q=0.4')).toBe('gzip');
+    expect(negotiateEncoding('valueOf, *;q=0.3, br;q=0')).toBe('gzip');
+    expect(Object.prototype).not.toHaveProperty('br');
+  });
+
   it('compresses text types but never event streams or images', () => {
     for (const type of ['application/json; charset=utf-8', 'text/html', 'text/javascript', 'application/problem+json', 'image/svg+xml', 'text/plain; version=0.0.4'])
       expect(isCompressibleType(type), type).toBe(true);
