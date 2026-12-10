@@ -70,7 +70,7 @@ describe('server hardening', () => {
     const ready = await fetch(base + '/api/v1/ready');
     expect(ready.status).toBe(200);
     expect((await ready.json() as { load: unknown }).load).toEqual({
-      eventLoopLagMs: expect.any(Number), maxEventLoopLagMs: 250, sheddingEnabled: false, activeExperiments: 0, openWebSockets: 0,
+      eventLoopLagMs: expect.any(Number), maxEventLoopLagMs: 250, sheddingEnabled: false, activeExperiments: 0, queuedJobs: 0, openWebSockets: 0, eventSubscribers: 0,
     });
     await post('/api/experiments/run', { experimentId: 'tcp-congestion', params: { lossRound: 3 } });
     const metrics = await (await fetch(base + '/metrics')).text();
@@ -111,7 +111,7 @@ describe('experiment catalog and OpenAPI document', () => {
     expect(doc.info.version).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
     expect(doc.components.schemas.ExperimentRequest.properties.experimentId.enum).toEqual(catalog.experiments.map(e => e.id));
     expect(Object.keys(doc.components.schemas.ExperimentRequest.properties.params.properties).sort()).toEqual(Object.keys(EXPERIMENT_PARAM_BOUNDS).sort());
-    for (const path of ['/api/v1/orders/{id}', '/api/experiments', '/api/experiments/history', '/api/experiments/{id}/result', '/api/workbench', '/api/playground/{id}/replay']) {
+    for (const path of ['/api/v1/orders/{id}', '/api/v1/slo', '/api/experiments', '/api/experiments/history', '/api/experiments/{id}/result', '/api/experiments/jobs', '/api/experiments/jobs/{id}', '/api/experiments/events', '/api/workbench', '/api/playground/{id}/replay']) {
       expect(doc.paths, path).toHaveProperty([path]);
     }
   });
@@ -140,7 +140,8 @@ describe('experiment execution', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('public, max-age=86400, immutable');
     const etag = response.headers.get('etag');
-    expect(etag).toMatch(/^"[A-Za-z0-9_-]+"$/);
+    // fetch asks for compressed bodies, and a compressed representation carries the weakened ETag.
+    expect(etag).toMatch(/^W\/"[A-Za-z0-9_-]+"$/);
     expect((await response.json() as { data: unknown }).data).toEqual(runReplicationLab(1, 3, 1));
     // Node's fetch adds Cache-Control: no-cache to conditional requests unless one is given; browsers send max-age=0.
     const revalidated = await fetch(url, { headers: { 'if-none-match': etag!, 'cache-control': 'max-age=0' } });
@@ -204,5 +205,89 @@ describe('WebSocket limits', () => {
     await once(next, 'open');
     expect(JSON.parse(String((await greeting)[0])).type).toBe('WELCOME');
     const done = once(next, 'close'); next.close(); await done;
+  });
+});
+
+describe('operations features over HTTP', () => {
+  it('compresses the artifact catalog and static bundles', async () => {
+    const { request } = await import('node:http');
+    const raw = (path: string) => new Promise<{ headers: Record<string, unknown>; bytes: number }>((resolve, reject) => {
+      request(base + path, { headers: { 'accept-encoding': 'br, gzip' } }, res => {
+        let bytes = 0;
+        res.on('data', chunk => { bytes += chunk.length; });
+        res.on('end', () => resolve({ headers: res.headers, bytes }));
+      }).on('error', reject).end();
+    });
+    const catalog = await raw('/api/artifact-tools');
+    expect(catalog.headers['content-encoding']).toBe('br');
+    expect(catalog.bytes).toBeLessThan(60000);
+    expect((await raw('/app.js')).headers['content-encoding']).toBe('br');
+    const metrics = await raw('/metrics');
+    expect(metrics.headers['content-encoding']).toBe('br');
+  });
+
+  it('queues a job, returns 202 with a Location, and serves the result there', async () => {
+    const accepted = await post('/api/experiments/jobs', { experimentId: 'hedged-requests', params: { hedgeDelayMs: 40 } });
+    expect(accepted.status).toBe(202);
+    const location = accepted.headers.get('location')!;
+    expect(location).toMatch(/^\/api\/experiments\/jobs\/[0-9a-f-]{36}$/);
+    const { job } = await accepted.json() as { job: { status: string } };
+    expect(['queued', 'running', 'succeeded']).toContain(job.status);
+    let finished: any;
+    for (let i = 0; i < 50 && !finished; i++) {
+      const poll = await (await fetch(base + location)).json() as { job: any };
+      if (poll.job.status === 'succeeded') finished = poll.job;
+      else await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    expect(finished).toMatchObject({ experimentId: 'hedged-requests', params: { hedgeDelayMs: 40 }, result: { experimentId: 'hedged-requests', data: expect.any(Object) } });
+    expect((await fetch(base + '/api/experiments/jobs/00000000-0000-0000-0000-000000000000')).status).toBe(404);
+    expect((await fetch(base + '/api/experiments/jobs/not-a-uuid')).status).toBe(404);
+    expect((await post('/api/experiments/jobs', { experimentId: 'nope' })).status).toBe(404);
+    expect((await post('/api/experiments/jobs', { experimentId: 'tcp-congestion', params: { lossRound: 99 } })).status).toBe(400);
+  });
+
+  it('replays job submissions by Idempotency-Key', async () => {
+    const headers = { 'idempotency-key': 'job-key-1' };
+    const first = await post('/api/experiments/jobs', { experimentId: 'cache-eviction', params: { cacheSize: 50 } }, headers);
+    const second = await post('/api/experiments/jobs', { experimentId: 'cache-eviction', params: { cacheSize: 50 } }, headers);
+    expect(second.headers.get('x-idempotent-replay')).toBe('true');
+    expect(second.headers.get('location')).toBe(first.headers.get('location'));
+    expect((await post('/api/experiments/jobs', { experimentId: 'cache-eviction', params: { cacheSize: 51 } }, headers)).status).toBe(422);
+  });
+
+  it('streams runs and job changes as Server-Sent Events', async () => {
+    const { request } = await import('node:http');
+    const received = new Promise<string>((resolve, reject) => {
+      const req = request(base + '/api/experiments/events', res => {
+        expect(res.headers['content-type']).toContain('text/event-stream');
+        expect(res.headers['content-encoding']).toBeUndefined();
+        let text = '';
+        res.setEncoding('utf8');
+        res.on('data', chunk => {
+          text += chunk;
+          if (text.includes('event: run') && text.includes('event: job')) { req.destroy(); resolve(text); }
+        });
+      });
+      req.on('error', error => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); });
+      req.end();
+    });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    await post('/api/experiments/jobs', { experimentId: 'snapshot-isolation', params: { onCallDoctors: 4 } });
+    const text = await received;
+    expect(text).toMatch(/event: job\ndata: \{[^\n]*"experimentId":"snapshot-isolation"[^\n]*"url":"\/api\/experiments\/jobs\//);
+    expect(text).toMatch(/event: run\ndata: \{[^\n]*"experimentId":"snapshot-isolation"/);
+  });
+
+  it('tracks the availability SLO from live API traffic', async () => {
+    await fetch(base + '/api/experiments');
+    const response = await fetch(base + '/api/v1/slo');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const slo = await response.json() as any;
+    expect(slo.objective).toBe(0.999);
+    expect(slo.windows.map((w: any) => w.window)).toEqual(['5m', '30m', '1h', '6h']);
+    expect(slo.windows[0].requests).toBeGreaterThan(0);
+    expect(slo.alerts).toEqual({ fastBurn: false, slowBurn: false });
+    expect(slo.tracing).toEqual({ endpoint: null });
+    expect(await (await fetch(base + '/metrics')).text()).toContain('slo_burn_rate{window="5m"}');
   });
 });

@@ -85,6 +85,32 @@ export function buildOpenApiDocument(version: string) {
           },
         },
       },
+      '/api/v1/slo': { get: { summary: 'Live availability SLO: per-window availability, burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
+      '/api/experiments/jobs': {
+        post: {
+          summary: 'Queue an experiment; the result appears at the returned URL',
+          parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
+          requestBody: { required: true, content: json({ $ref: '#/components/schemas/ExperimentRequest' }) },
+          responses: {
+            202: { ...ok('Accepted', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' }, url: { type: 'string' } } }), headers: { Location: { schema: { type: 'string' } } } },
+            400: error('Invalid input'), 404: error('Unknown experiment'), 422: error('Idempotency-Key reused for a different request'), 429: error('Job queue is full'),
+          },
+        },
+      },
+      '/api/experiments/jobs/{id}': {
+        get: {
+          summary: 'Job status, queue position and, once finished, the result',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          responses: { 200: ok('The job', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' } } }), 404: error('Unknown or expired job') },
+        },
+      },
+      '/api/experiments/events': {
+        get: {
+          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
+          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'integer' }, description: 'Replays newer buffered events after a reconnect' }],
+          responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
+        },
+      },
       '/api/experiments/{id}/result': {
         get: {
           summary: 'Cacheable result of a deterministic experiment',
@@ -114,6 +140,16 @@ export function buildOpenApiDocument(version: string) {
         ExperimentRequest: {
           type: 'object', required: ['experimentId'],
           properties: { experimentId: { type: 'string', enum: experimentIds }, params: { type: 'object', properties: controlSchemas } },
+        },
+        Job: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
+            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout'] },
+            position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
+            createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
+            cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },
+          },
         },
         ExperimentResult: {
           type: 'object', required: ['experimentId', 'executionDurationMs', 'data'],

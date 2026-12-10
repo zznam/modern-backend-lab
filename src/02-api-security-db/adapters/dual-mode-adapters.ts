@@ -400,6 +400,23 @@ export class DualModeRedisAdapter {
     return { released: simReleased, mode: 'IN_MEMORY_FALLBACK' };
   }
 
+  /** True when a Redis URL is configured, whether or not the server is reachable right now. */
+  public isLive(): boolean {
+    return this.client !== null;
+  }
+
+  /** Runs a Lua script atomically on the live server. There is no in-memory equivalent. */
+  public async evalScript(script: string, keys: string[], args: Array<string | number>): Promise<unknown> {
+    if (!this.client) throw new Error('Redis is not configured');
+    try {
+      await this.requireConnection();
+      return await this.client.eval(script, keys.length, ...keys, ...args);
+    } catch (err) {
+      this.isConnected = false;
+      throw err;
+    }
+  }
+
   public async zadd(leaderboardKey: string, score: number, member: string): Promise<void> {
     if (this.client) {
       try {

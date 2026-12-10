@@ -62,6 +62,7 @@ export class ExperimentRunner {
   private active = 0;
   private readonly cache: LRUCache<string, { body: ExperimentBody; etag: string }>;
   private readonly history: RingBuffer<HistoryEntry>;
+  private readonly slotListeners = new Set<() => void>();
 
   constructor(private readonly options: RunnerOptions) {
     this.cache = new LRUCache(options.cacheEntries);
@@ -70,6 +71,15 @@ export class ExperimentRunner {
 
   activeRuns(): number {
     return this.active;
+  }
+
+  hasCapacity(): boolean {
+    return this.active < this.options.maxConcurrent;
+  }
+
+  /** Called whenever a computation settles and frees its slot. */
+  onSlotReleased(listener: () => void): void {
+    this.slotListeners.add(listener);
   }
 
   cachedResults(): number {
@@ -107,7 +117,10 @@ export class ExperimentRunner {
     this.active++;
     const computation = (async () => definition.run(params, context))();
     // The slot follows the computation, not the response.
-    computation.then(() => {}, () => {}).finally(() => { this.active--; });
+    computation.then(() => {}, () => {}).finally(() => {
+      this.active--;
+      for (const listener of this.slotListeners) listener();
+    });
 
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), this.options.timeoutMs); });

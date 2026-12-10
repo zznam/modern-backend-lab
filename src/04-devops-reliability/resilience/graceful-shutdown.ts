@@ -13,9 +13,18 @@ export class GracefulShutdownCoordinator {
   private hooks: ShutdownHook[] = [];
   private isShuttingDown = false;
   private activeRequestCount = 0;
+  private drainListeners: Array<() => void> = [];
 
   public registerHook(name: string, fn: () => Promise<void>, timeoutMs = 5000): void {
     this.hooks.push({ name, fn, timeoutMs });
+  }
+
+  /**
+   * Runs as soon as draining starts, before in-flight requests are awaited. Long-lived responses
+   * such as event streams use it to end themselves, so they do not hold the drain open.
+   */
+  public onDrainStart(listener: () => void): void {
+    this.drainListeners.push(listener);
   }
 
   public trackRequestStart(): void {
@@ -53,6 +62,9 @@ export class GracefulShutdownCoordinator {
     const logs: string[] = [];
     logs.push(`[GracefulShutdown] Received ${signal}. Initiating termination sequence...`);
     logs.push(`[GracefulShutdown] Step 1: Stopped accepting new incoming HTTP connections.`);
+    for (const listener of this.drainListeners) {
+      try { listener(); } catch (err: any) { logs.push(`[GracefulShutdown] Drain listener error: ${err.message}`); }
+    }
 
     // Step 2: Drain in-flight requests
     const drainStart = Date.now();
