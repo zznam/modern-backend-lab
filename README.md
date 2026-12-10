@@ -102,7 +102,7 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 
 | Capability | Behavior |
 | --- | --- |
-| Rate limiting | Each client address gets a token bucket (120-request burst, 20 requests per second). Over the limit, the API answers 429 with `Retry-After`. Every API response carries `RateLimit-Policy` and `RateLimit` headers. Buckets are stored in a bounded LRU table, so traffic from many addresses cannot exhaust memory. |
+| Rate limiting | Each client address gets a token bucket (120-request burst, 20 requests per second). Over the limit, the API answers 429 with `Retry-After`. Every API response carries `RateLimit-Policy` and `RateLimit` headers. Buckets are stored in a bounded LRU table, so traffic from many addresses cannot exhaust memory. When `REDIS_URL` is set, buckets live in Redis, so all replicas share one limit per client. If Redis fails, a circuit breaker switches to per-process buckets for 5 s at a time, so requests never wait on a dead dependency. |
 | Load shedding | When p99 event-loop delay exceeds 250 ms, the API answers 503 with `Retry-After`. `/api/v1/ready` reports `OVERLOADED` so a load balancer stops routing to the instance. Health, readiness, metrics and static files are never shed. |
 | Experiment admission | At most 2 experiments compute at once, each with a 30-second deadline. A run past its deadline returns 504. Its slot stays occupied until the computation actually stops. Unknown experiment IDs return 404 without taking a slot. |
 | Result caching | The 16 advanced-systems models are deterministic, so their results are cached by their controls. Responses carry `X-Cache: HIT`, `MISS` or `BYPASS`, and a strong `ETag`. A cache hit uses no slot. |
@@ -114,7 +114,14 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 | HTTP timeouts | The server bounds header receipt (20 s), whole requests (60 s) and idle keep-alive (5 s), which limits slow-client (Slowloris) attacks. |
 | WebSocket limits | The server accepts up to 500 sockets and closes further ones with code 1013. A client that exceeds 20 messages per second (40-message burst) is closed with 1008. Heartbeat pings every 30 s terminate sockets that stop answering. |
 | Discovery | `GET /api/experiments` lists every experiment, with its track, control bounds and whether it is deterministic. `GET /api/openapi.json` serves an OpenAPI 3.1 document. Both are generated from the registry the dispatcher uses. `GET /api/v1/orders/:id` reads one order and supports `If-None-Match`. |
-| Metrics | `/metrics` adds `http_requests_rejected_total{reason}`, `experiment_runs_total{experiment,outcome,cache}`, `experiment_duration_seconds`, `ws_connections_active`, `ws_events_total{event}` and `event_loop_lag_ms`. |
+| Compression | Text responses of 1 KiB or more are compressed with Brotli or gzip, negotiated from `Accept-Encoding`. The 285 KB artifact catalog is sent as about 25 KB. Event streams, partial content, 304s and `no-transform` responses are not compressed. A compressed response's strong ETag becomes weak. |
+| Experiment jobs | `POST /api/experiments/jobs` queues a run instead of refusing it when both slots are busy. It returns 202 with a `Location` to poll; `GET /api/experiments/jobs/:id` reports the queue position and, when done, the result. The queue holds 20 jobs; beyond that the API answers 429. Finished jobs are kept for 15 minutes. An `Idempotency-Key` returns the original job on resubmission. |
+| Live events | `GET /api/experiments/events` is a Server-Sent Events stream with a `run` event for each experiment run and a `job` event for each job state change. A reconnecting `EventSource` sends `Last-Event-ID` and receives the events it missed. Streams end when the server starts draining. |
+| Live SLO | `GET /api/v1/slo` reports availability and error-budget burn rate over 5 minutes, 30 minutes, 1 hour and 6 hours against a 99.9% objective. It also reports whether the fast-burn (14.4×) and slow-burn (6×) paging conditions hold. Only 5xx responses spend the budget. |
+| Trace export | Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `JAEGER_ENDPOINT`, as `docker compose` does) to send a server span for every request, and a child span for every experiment, to an OpenTelemetry collector over OTLP/HTTP. Spans continue the caller's trace. A bounded queue drops spans rather than slow requests when the collector is down, and shutdown flushes what is queued. |
+| Access logs | Each request produces one JSON log line with method, route, status, duration, client, correlation ID and trace ID. Requests slower than 1 s log at `warn` and 5xx responses at `error`. Passwords, tokens, cookies and authorization headers are redacted from every log line. |
+| Secret checks | In production the server refuses to start if `JWT_SECRET` is shorter than 32 characters or looks like a placeholder, such as the value in `k8s/services-and-ingress.yaml`. |
+| Metrics | `/metrics` adds `http_requests_rejected_total{reason}`, `experiment_runs_total{experiment,outcome,cache}`, `experiment_duration_seconds`, `ws_connections_active`, `ws_events_total{event}` `event_loop_lag_ms`, `otel_spans_total{result}`, `rate_limit_store_fallback_total`, `experiment_jobs_queued`, `event_stream_subscribers` and `slo_burn_rate{window}`. |
 
 Configuration is read once at startup. If any value is invalid, startup stops and lists every problem. Under `NODE_ENV=test`, rate limiting and load shedding default to off so test suites can issue requests quickly.
 
@@ -129,11 +136,25 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `EXPERIMENT_CACHE_ENTRIES`, `EXPERIMENT_HISTORY_SIZE` | `500`, `200` | Result cache and history sizes |
 | `WS_MAX_CONNECTIONS`, `WS_HEARTBEAT_MS`, `WS_MESSAGES_PER_SECOND`, `WS_MESSAGE_BURST` | `500`, `30000`, `20`, `40` | WebSocket limits |
 | `HSTS_ENABLED` | on in production | Send `Strict-Transport-Security` |
+| `RATE_LIMIT_STORE` | `redis` when `REDIS_URL` is set, else `memory` | Where token buckets live |
+| `COMPRESSION_ENABLED`, `COMPRESSION_THRESHOLD_BYTES` | on, `1024` | Response compression |
+| `ACCESS_LOG_ENABLED`, `SLOW_REQUEST_MS` | on (off in tests), `1000` | Per-request logs |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `JAEGER_ENDPOINT` | unset | Trace collector, checked in this order |
+| `OTEL_SERVICE_NAME`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_SCHEDULE_DELAY` | `modern-backend-lab`, `2048`, `512`, `5000` | Span batching |
+| `SLO_TARGET_BASIS_POINTS` | `9990` | Availability objective (99.9%) |
+| `EXPERIMENT_JOBS_MAX_QUEUED`, `EXPERIMENT_JOBS_MAX_STORED`, `EXPERIMENT_JOBS_TTL_MS` | `20`, `500`, `900000` | Job queue limits |
+| `EVENT_STREAM_MAX_SUBSCRIBERS`, `EVENT_STREAM_HEARTBEAT_MS` | `100`, `15000` | Event stream limits |
 
 ```sh
 curl -s 'http://localhost:4000/api/experiments/replication-quorums/result?readQuorum=2&writeQuorum=2' -i | grep -iE 'etag|x-cache|cache-control'
 curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 ```
+
+### Operating it
+
+- **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a unit test in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
+- **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/policies.yaml`](k8s/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Create `backend-lab-secrets` yourself; the committed values are placeholders that the server refuses.
+- **CI.** Every pull request validates the manifests (kubeconform), checks and unit-tests the alert rules (promtool), and builds the image. It then starts the image as Kubernetes would (read-only, no capabilities) and checks readiness, compression and security headers, a clean `SIGTERM` exit, and refusal of a placeholder secret. Finally it scans the image for fixable critical CVEs (Trivy). CodeQL scans the JavaScript/TypeScript, Python, Go and workflow code. Dependabot proposes grouped weekly updates for npm, Actions, Docker and Go.
 
 ---
 

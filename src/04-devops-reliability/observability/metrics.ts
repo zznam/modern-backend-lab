@@ -93,3 +93,39 @@ export const eventLoopLagMs = new client.Gauge({
   help: 'Recent p99 event-loop delay in milliseconds, as seen by the load shedder',
   registers: [metricsRegistry],
 });
+
+// 9. Trace export outcomes, so a missing collector is visible instead of silent
+export const otelSpansTotal = new client.Counter({
+  name: 'otel_spans_total',
+  help: 'Spans handed to the OTLP exporter, tagged by result: exported, dropped (queue full) or failed (collector error)',
+  labelNames: ['result'],
+  registers: [metricsRegistry],
+});
+
+// 10. Requests limited by this process's buckets because the shared Redis store failed
+export const rateLimitStoreFallbackTotal = new client.Counter({
+  name: 'rate_limit_store_fallback_total',
+  help: 'Rate-limit decisions made locally because the shared bucket store was unavailable',
+  registers: [metricsRegistry],
+});
+
+// 11. Queued experiment jobs and live event-stream subscribers
+export const experimentJobsQueued = new client.Gauge({
+  name: 'experiment_jobs_queued',
+  help: 'Experiment jobs waiting for a free slot',
+  registers: [metricsRegistry],
+});
+
+export const eventStreamSubscribers = new client.Gauge({
+  name: 'event_stream_subscribers',
+  help: 'Open Server-Sent Events connections',
+  registers: [metricsRegistry],
+});
+
+// 12. Live SLO burn rates, per window, as computed by the in-process tracker
+export const sloBurnRate = new client.Gauge({
+  name: 'slo_burn_rate',
+  help: 'Error-budget burn rate for the availability SLO, by window (1 means exactly on budget)',
+  labelNames: ['window'],
+  registers: [metricsRegistry],
+});
