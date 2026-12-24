@@ -15,4 +15,10 @@ summary { cursor: pointer; font-weight: 650; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; padding: .8rem; border-radius: 4px; background: var(--bg); font: .86rem/1.5 ui-monospace, monospace; }
 .timeline dt { margin-top: .7rem; font-weight: 650; }
 .timeline dd { margin: .15rem 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
+#branches { margin-top: 1rem; }
+#branch-summary { margin: .6rem 0 1rem; }
+#branch-table { width: 100%; margin-top: 1rem; border-collapse: collapse; table-layout: fixed; }
+#branch-table caption { text-align: left; color: var(--muted); padding-bottom: .4rem; }
+#branch-table :is(th, td) { padding: .5rem .5rem .5rem 0; border-top: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+#branch-table td { font: .86rem/1.5 ui-monospace, monospace; }
 @media (max-width: 740px) { .simulator { grid-template-columns: 1fr; } }

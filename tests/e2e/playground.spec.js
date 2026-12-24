@@ -296,3 +296,44 @@ test('open a shared timeline over saved work, undo it, and survive a damaged lin
   await expect(visitor.locator('#state')).toHaveText(own);
   await context.close();
 });
+
+test('branch a run, compare both outcomes, switch, reload and undo without losing either', async ({ page }) => {
+  await page.goto('/playground.html#ledger-transactions');
+  const count = page.locator('#step option');
+  const panel = page.locator('#branches');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(count).toHaveCount(7);
+  await expect(panel).toBeHidden();
+  await page.getByLabel('Inspect a step').selectOption('2');
+  await page.getByRole('button', { name: 'Branch from this step' }).click();
+  await expect(count).toHaveCount(3);
+  await page.getByLabel('Operation', { exact: true }).selectOption('rollback');
+  await page.getByRole('button', { name: 'Run operation' }).click();
+  await expect(count).toHaveCount(4);
+  await expect(page.locator('#branch-summary')).toContainText('share 2 steps');
+  const row = page.getByRole('row', { name: /committed\[1\]\.name/ });
+  await expect(row.getByRole('cell')).toHaveText(['(absent)', '"reserve"']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.getByRole('button', { name: 'Switch to the other timeline' }).click();
+  await expect(count).toHaveCount(7);
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+  await page.reload();
+  await expect(count).toHaveCount(7);
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+
+  page.on('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard the other timeline' }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+
+  // Branching from the initial state empties this timeline. A reload must still keep the other.
+  await page.getByLabel('Inspect a step').selectOption('0');
+  await page.getByRole('button', { name: 'Branch from this step' }).click();
+  await expect(count).toHaveCount(1);
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await page.getByRole('button', { name: 'Switch to the other timeline' }).click();
+  await expect(count).toHaveCount(7);
+});

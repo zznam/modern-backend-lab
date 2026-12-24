@@ -1,3 +1,4 @@
+import { sharedSteps, stateDifferences } from './state-diff.js';
 import { decodeTimeline, encodeTimeline } from './timeline-link.js';
 
 const get = id => document.getElementById(id);
@@ -15,12 +16,14 @@ let steps = [];
 let position = 0;
 let request;
 let needsRestore = false;
-// Keep only commands and the inspected step, never copies of potentially large state snapshots.
+// A second timeline to compare with: its commands and latest state.
+let other = null;
+// Entries hold commands and the inspected step, never every state snapshot of a timeline.
 const past = [];
 const future = [];
 function checkpoint() {
   if (needsRestore) return;
-  past.push({ commands, position });
+  past.push({ commands, position, other });
   if (past.length > 20) past.shift();
   future.length = 0;
 }
@@ -29,8 +32,9 @@ function travel(from, to, label) {
   if (!target || request || needsRestore) return;
   run(target.commands, label, () => {
     // Commit the move only after the server validates and replays the target.
-    to.push({ commands, position });
+    to.push({ commands, position, other });
     from.pop();
+    other = target.other;
     return target.position;
   });
 }
@@ -95,6 +99,9 @@ function controls() {
   get('step').disabled = busy || needsRestore;
   get('rewind').disabled = busy;
   get('rewind').hidden = position === steps.length;
+  get('branch').hidden = position === steps.length;
+  get('branch').disabled = busy || needsRestore;
+  get('switch-branch').disabled = get('discard-branch').disabled = busy || needsRestore;
   get('export-step').hidden = position === steps.length;
   get('export-step').disabled = busy || needsRestore;
   get('retry').hidden = !needsRestore || busy;
@@ -125,23 +132,62 @@ function inspect() {
   }
   controls();
 }
+const MAX_DIFFERENCES = 100;
+function compareBranches() {
+  get('branches').hidden = !other;
+  if (!other) return;
+  get('branch-table').hidden = !other.state;
+  if (!other.state) {
+    get('branch-summary').textContent = 'Replaying the other timeline…';
+    return;
+  }
+  const names = new Map(lab.actions.map(a => [a.id, a.title]));
+  const shared = sharedSteps(commands, other.commands);
+  const next = list => list[shared] ? names.get(list[shared].action) : 'no further step';
+  const differences = stateDifferences(stateAt(steps.length), other.state);
+  get('branch-summary').textContent = `Both timelines share ${shared} ${shared === 1 ? 'step' : 'steps'}. `
+    + `Then this one has ${next(commands)}, and the other has ${next(other.commands)}. `
+    + (differences.length > MAX_DIFFERENCES ? `Showing ${MAX_DIFFERENCES} of ${differences.length} differences.`
+      : differences.length ? '' : 'Their latest states are the same.');
+  get('branch-table').hidden = !differences.length;
+  get('branch-differences').replaceChildren(...differences.slice(0, MAX_DIFFERENCES).map(({ path, left, right }) => {
+    const row = node('tr', '');
+    const heading = node('th', path);
+    heading.scope = 'row';
+    row.append(heading, node('td', left ?? '(absent)'), node('td', right ?? '(absent)'));
+    return row;
+  }));
+}
 function timeline() {
   const names = new Map(lab.actions.map(a => [a.id, a.title]));
   const options = steps.map((step, index) => new Option(`${index + 1}. ${names.get(step.action)}${step.violations ? ' (rule broken)' : ''}`, index + 1));
   get('step').replaceChildren(new Option('0. Initial state', 0), ...options);
   get('step').value = position;
   inspect();
+  compareBranches();
 }
 
 const storageKey = () => 'backend-playground-v1:' + lab.id;
+const otherKey = () => 'backend-playground-other-v1:' + lab.id;
 function save() {
   try {
     if (commands.length) sessionStorage.setItem(storageKey(), JSON.stringify(commands));
     else sessionStorage.removeItem(storageKey());
+    if (other) sessionStorage.setItem(otherKey(), JSON.stringify(other.commands));
+    else sessionStorage.removeItem(otherKey());
     get('save-note').textContent = 'This tab keeps your timeline when you reload.';
   } catch {
     get('save-note').textContent = 'Tab storage is unavailable. This timeline is kept in memory.';
   }
+}
+async function replayCommands(list, signal) {
+  const response = await fetch('/api/playground/' + lab.id + '/replay', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ commands: list }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'Replay failed. Try again.');
+  return result;
 }
 async function run(commandSource, verb = 'Ran', commit = checkpoint) {
   const controller = new AbortController();
@@ -151,13 +197,8 @@ async function run(commandSource, verb = 'Ran', commit = checkpoint) {
   try {
     const next = await commandSource;
     if (controller.signal.aborted) return;
-    const response = await fetch('/api/playground/' + lab.id + '/replay', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), body: JSON.stringify({ commands: next }),
-    });
-    const result = await response.json();
+    const result = await replayCommands(next, controller.signal);
     if (controller.signal.aborted) return;
-    if (!response.ok) throw new Error(result.error || 'Replay failed. Try again.');
     const restoredPosition = commit();
     commands = next;
     steps = result.steps;
@@ -177,19 +218,41 @@ async function run(commandSource, verb = 'Ran', commit = checkpoint) {
 }
 function restore() {
   let saved;
-  try { saved = sessionStorage.getItem(storageKey()); } catch { get('save-note').textContent = 'Tab storage is unavailable.'; }
+  let savedOther;
+  try {
+    savedOther = sessionStorage.getItem(otherKey());
+    // Branching from the initial state leaves this timeline empty, but not the other one.
+    saved = sessionStorage.getItem(storageKey()) ?? (savedOther && '[]');
+  } catch { get('save-note').textContent = 'Tab storage is unavailable.'; }
   if (!saved) return;
   needsRestore = true;
   let parsed;
+  let parsedOther;
   try {
-    parsed = JSON.parse(saved);
-    if (!Array.isArray(parsed) || parsed.length > maxSteps) throw new Error();
+    [parsed, parsedOther] = [saved, savedOther ?? '[]'].map(text => JSON.parse(text));
+    if (![parsed, parsedOther].every(list => Array.isArray(list) && list.length <= maxSteps)) throw new Error();
   } catch {
     get('status').textContent = 'The saved timeline is unreadable. Start over to clear it.';
     controls();
     return;
   }
-  return run(parsed, 'Restored');
+  return run(parsed, 'Restored', () => {
+    if (parsedOther.length) restoreOther(parsedOther);
+  });
+}
+/** Replays the other timeline, whose state is needed only for the comparison. */
+async function restoreOther(list) {
+  const opened = lab;
+  // Hold the commands at once, so an edit made meanwhile cannot drop them from storage.
+  other = { commands: list, state: null };
+  try {
+    const result = await replayCommands(list, AbortSignal.timeout(15000));
+    if (lab !== opened || other?.commands !== list) return;
+    other.state = result.state;
+    compareBranches();
+  } catch {
+    if (lab === opened) get('branch-summary').textContent = 'The other timeline could not be replayed. Switch to it to try again.';
+  }
 }
 /** Opens a shared timeline on top of the saved one, so Undo returns to it. */
 async function openShared(payload) {
@@ -215,7 +278,7 @@ function navigate(focus) {
   get('lab').hidden = !lab;
   document.title = (lab ? lab.title + ' · ' : '') + 'Systems playground · Backend Lab';
   if (lab) {
-    commands = []; steps = []; position = 0; needsRestore = false;
+    commands = []; steps = []; position = 0; needsRestore = false; other = null;
     get('area').textContent = lab.area;
     get('lab-title').textContent = lab.title;
     get('description').textContent = lab.description;
@@ -307,6 +370,28 @@ get('rewind').addEventListener('click', () => {
   steps = steps.slice(0, position);
   save(); timeline();
   get('status').textContent = 'Ready to continue from the selected step.';
+});
+get('branch').addEventListener('click', () => {
+  if (other && !confirm('Replace the other timeline? Only two are kept.')) return;
+  checkpoint();
+  other = { commands, state: stateAt(steps.length) };
+  commands = commands.slice(0, position);
+  steps = steps.slice(0, position);
+  save(); timeline();
+  get('status').textContent = 'Started a second timeline. The original is kept for comparison.';
+});
+get('switch-branch').addEventListener('click', () => {
+  run(other.commands, 'Switched timelines. Replayed', () => {
+    checkpoint();
+    other = { commands, state: stateAt(steps.length) };
+  });
+});
+get('discard-branch').addEventListener('click', () => {
+  if (!confirm('Discard the other timeline?')) return;
+  checkpoint();
+  other = null;
+  save(); compareBranches(); controls();
+  get('status').textContent = 'Discarded the other timeline.';
 });
 get('restart').addEventListener('click', () => {
   if (!confirm('Clear this simulator’s timeline and start over?')) return;
