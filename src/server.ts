@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { workbenchRouter } from './workbench/router.js';
 import { playgroundRouter } from './playground/router.js';
 import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
-import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, queryInteger, stringInput } from './http-validation.js';
+import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, objectInput, queryInteger, stringInput } from './http-validation.js';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
@@ -44,7 +44,7 @@ import { DistributedTracer } from './04-devops-reliability/observability/tracer.
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { StorageFullError } from './02-api-security-db/rest-standards/idempotency.js';
-import { OrderDatabase, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
+import { OrderDatabase, orderIdPattern, orderStatuses, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 
@@ -62,7 +62,7 @@ import { OtlpTraceExporter, SpanKind, SpanStatus, nowUnixNano } from './platform
 import { SloTracker } from './platform/slo-tracker.js';
 import { EventStreamHub } from './platform/event-stream.js';
 import { RedisBucketStore } from './platform/redis-bucket-store.js';
-import { EXPERIMENTS, TRACKS, findExperiment } from './experiments/registry.js';
+import { EXPERIMENTS, TRACKS, experimentFields, findExperiment } from './experiments/registry.js';
 import { ExperimentRunner } from './experiments/runner.js';
 import { ExperimentJobQueue, IdempotencyConflictError } from './experiments/jobs.js';
 
@@ -289,10 +289,11 @@ app.get('/api/telemetry/trace', (req, res) => {
 // REST API WITH PAGINATION & IDEMPOTENCY
 // ========================================================
 app.get('/api/v1/orders', (req, res) => {
+  knownKeys(req.query, 'order query', ['limit', 'offset', 'cursor', 'status']);
   const { cursor, status } = req.query;
   const limit = queryInteger(req.query.limit, 'limit', 10, 1, 100);
   const offset = queryInteger(req.query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
-  if (status !== undefined && (typeof status !== 'string' || !['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(status))) {
+  if (status !== undefined && (typeof status !== 'string' || !orderStatuses.some(value => value === status))) {
     throw new InputError('status must be PENDING, PROCESSING, COMPLETED or CANCELLED');
   }
   if (cursor !== undefined) {
@@ -306,6 +307,7 @@ app.get('/api/v1/orders', (req, res) => {
 });
 
 app.post('/api/v1/orders', (req, res) => {
+  knownKeys(objectInput(req.body, 'Order'), 'order', ['customerName', 'amount', 'amountMinor', 'currency']);
   const idempotencyKey = req.headers['idempotency-key'];
   if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
   try {
@@ -327,7 +329,7 @@ app.post('/api/v1/orders', (req, res) => {
 
 app.get('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
-  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
+  if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
   const order = globalOrderDb.getById(id);
   if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
   // Keep the strong validator usable for If-Match regardless of compression settings.
@@ -338,8 +340,9 @@ app.get('/api/v1/orders/:id', (req, res) => {
 
 app.patch('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
-  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
-  if (!req.body || Object.keys(req.body).length !== 1 || !['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(req.body.status)) {
+  if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
+  knownKeys(objectInput(req.body, 'Order update'), 'order update', ['status']);
+  if (!orderStatuses.includes(req.body.status)) {
     throw new InputError('Provide only status, one of PENDING, PROCESSING, COMPLETED or CANCELLED');
   }
   const result = globalOrderDb.changeStatus(id, req.body.status, req.headers['if-match']);
@@ -386,6 +389,7 @@ app.get('/api/experiments', (req, res) => {
 });
 
 app.get('/api/experiments/history', (req, res) => {
+  knownKeys(req.query, 'history query', ['limit']);
   const limit = queryInteger(req.query.limit, 'limit', 50, 1, config.experiments.historySize);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ runs: experimentRunner.recent(limit), activeRuns: experimentRunner.activeRuns(), cachedResults: experimentRunner.cachedResults() });
@@ -427,8 +431,13 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
   }
 }
 
+function fieldsForExperiment(id: string) {
+  const definition = findExperiment(id);
+  return definition && experimentFields(definition);
+}
+
 app.post('/api/experiments/run', async (req, res) => {
-  const { experimentId, params } = experimentInput(req.body);
+  const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);
   await respondWithRun(req, res, experimentId, params, false);
 });
 
@@ -437,7 +446,7 @@ app.get('/api/experiments/events', eventHub.handle);
 
 // Queued alternative to /run: 202 Accepted now, the result at the job URL once a slot frees.
 app.post('/api/experiments/jobs', (req, res) => {
-  const { experimentId, params } = experimentInput(req.body);
+  const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);
   const definition = findExperiment(experimentId);
   if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
   const idempotencyKey = req.headers['idempotency-key'];
@@ -484,7 +493,7 @@ app.get('/api/experiments/:id/result', async (req, res) => {
     const [min, max] = EXPERIMENT_PARAM_BOUNDS[name];
     params[name] = queryInteger(value, name, min, min, max);
   }
-  const validated = experimentInput({ experimentId: definition.id, params });
+  const validated = experimentInput({ experimentId: definition.id, params }, fieldsForExperiment);
   await respondWithRun(req, res, definition.id, validated.params, true);
 });
 

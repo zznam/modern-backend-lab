@@ -73,9 +73,15 @@ export interface ExperimentDefinition {
   title: string;
   /** Numeric controls the experiment reads; bounds come from EXPERIMENT_PARAM_BOUNDS. */
   controls: readonly string[];
+  /** Non-numeric inputs accepted by this lab in addition to its bounded controls. */
+  inputs?: readonly string[];
   /** True when the result depends only on the controls, so a cached copy is exact. */
   deterministic: boolean;
   run(params: Record<string, any>, context: ExperimentContext): unknown;
+}
+
+export function experimentFields(definition: ExperimentDefinition): readonly string[] {
+  return [...definition.controls, ...(definition.inputs ?? [])];
 }
 
 export const TRACKS: Readonly<Record<ExperimentDefinition['track'], string>> = Object.freeze({
@@ -91,8 +97,8 @@ function model(id: string, title: string, controls: string[], run: (p: Record<st
   return { id, track: 5, title, controls, deterministic: true, run };
 }
 
-function live(track: ExperimentDefinition['track'], id: string, title: string, controls: string[], run: ExperimentDefinition['run']): ExperimentDefinition {
-  return { id, track, title, controls, deterministic: false, run };
+function live(track: ExperimentDefinition['track'], id: string, title: string, controls: string[], run: ExperimentDefinition['run'], inputs?: string[]): ExperimentDefinition {
+  return { id, track, title, controls, inputs, deterministic: false, run };
 }
 
 const definitions: ExperimentDefinition[] = [
@@ -133,7 +139,7 @@ const definitions: ExperimentDefinition[] = [
       leastConnectionsSelection: lb.selectNode('LEAST_CONNECTIONS'),
       ipHashSelection: lb.selectNode('IP_HASH', p.clientIp || '203.0.113.45'),
     };
-  }),
+  }, ['clientIp']),
   live(1, 'protocols', 'Protocol showdown', [], () => getProtocolsComparison()),
   live(1, 'os-fundamentals', 'OS context switching & I/O multiplexing', ['mode', 'createdMode', 'umask'], p => ({
     hostReport: getHostOsSystemReport(),
@@ -189,7 +195,7 @@ const definitions: ExperimentDefinition[] = [
       deniedContractorDelete: engine.authorize({ ...subject, isContractor: true }, resource, 'DELETE', env),
       deniedClearance: engine.authorize({ ...subject, clearanceLevel: 1 }, resource, 'READ', env),
     };
-  }),
+  }, ['subject', 'resource', 'env']),
   live(2, 'owasp-lab', 'OWASP Top 10 mitigations', [], async p => ({
     sqlInjection: OwaspSecurityLab.testSqlInjection(p.sqlPayload || "admin@test.com' OR '1'='1"),
     noSqlInjection: OwaspSecurityLab.testNoSqlInjection(p.noSqlPayload || { $gt: '' }),
@@ -197,7 +203,7 @@ const definitions: ExperimentDefinition[] = [
     idorCheck: OwaspSecurityLab.checkIdorAccess('attacker', 'doc_private', 'victim', 'USER'),
     cryptoBcrypt: await OwaspSecurityLab.demonstratePasswordHash('AdminSuperPass2026!'),
     cryptoAesGcm: OwaspSecurityLab.demonstrateAes256GcmEncryption('HighlyConfidentialFinancialData'),
-  })),
+  }), ['sqlPayload', 'noSqlPayload', 'ssrfUrl']),
   live(2, 'acid-transactions', 'ACID properties & isolation anomalies', [], async () => {
     const simulation = new AcidSimulator();
     const dualModeTransfer = globalPostgresAdapter.getMode() === 'IN_MEMORY_FALLBACK'
@@ -247,7 +253,7 @@ const definitions: ExperimentDefinition[] = [
       dualModeRedis: { mode: globalRedisAdapter.getMode(), lock: dualModeLock, leaderboard: dualLeaderboard },
       searchEngineResults: search.search(p.searchQuery || 'message queues'),
     };
-  }),
+  }, ['searchQuery']),
 
   // Track 3: Architecture & Distributed Systems
   live(3, 'clean-architecture', 'Clean / hexagonal architecture & DDD', [], () => {
