@@ -551,7 +551,14 @@ export async function startServer(port = config.port, host = config.host): Promi
   });
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
-  ContextLogger.info(`Backend Lab listening at http://${host}:${actualPort}`);
+  ContextLogger.info(`Backend Lab listening at http://${host}:${actualPort}`, {
+    postgres: process.env.DATABASE_URL ? 'live' : 'in-memory',
+    redis: process.env.REDIS_URL ? 'live' : 'in-memory',
+    rateLimitStore: config.rateLimit.store,
+  });
+  if (process.env.NODE_ENV === 'production' && config.rateLimit.enabled && config.rateLimit.store === 'memory') {
+    ContextLogger.warn('Rate limits apply per process. Set REDIS_URL to share one limit between replicas.');
+  }
 }
 
 async function shutdown(signal: 'SIGTERM' | 'SIGINT'): Promise<void> {
