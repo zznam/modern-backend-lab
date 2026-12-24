@@ -34,3 +34,14 @@ export function orderPrice({ amount, amountMinor, currency = 'USD' }: PriceInput
   }
   return { currency: code, amountMinor, amount: amountMinor / scale };
 }
+
+// JSON.parse can silently round a decimal token before orderPrice sees it.
+// Every supported amount has at most 15 significant digits, even in exponent
+// notation. Mark any extra precision invalid for the normal 422 response.
+export function reviveOrderNumber(key: string, value: unknown, context?: { source?: string }): unknown {
+  if ((key === 'amount' || key === 'amountMinor') && typeof value === 'number' && context?.source) {
+    const digits = context.source.split(/[eE]/, 1)[0].replace('.', '').replace(/^0+/, '');
+    if (/[1-9]/.test(digits.slice(String(maxAmountMinor).length))) return NaN;
+  }
+  return value;
+}
