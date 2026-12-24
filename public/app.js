@@ -544,7 +544,6 @@ function applySettings(entries) {
   updateScenarioSelection();
 }
 
-const openedWithSettings = location.hash.includes('?');
 function loadLinkedSettings() {
   const separator = location.hash.indexOf('?');
   if (separator < 0 || hashTopic() !== currentExpKey) return;
