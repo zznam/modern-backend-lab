@@ -183,6 +183,12 @@ export class DualModePostgresAdapter {
     };
   }
 
+  /** Pool usage, or null when no live pool exists. */
+  public poolStats(): { active: number; idle: number; waiting: number } | null {
+    if (!this.pool) return null;
+    return { active: this.pool.totalCount - this.pool.idleCount, idle: this.pool.idleCount, waiting: this.pool.waitingCount };
+  }
+
   public async healthCheck(): Promise<AdapterHealthStatus> {
     const endpoint = this.databaseUrl ? safeEndpoint(this.databaseUrl) : undefined;
 

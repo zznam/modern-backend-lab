@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { metricsRegistry } from '../src/04-devops-reliability/observability/metrics.js';
 
 // promtool checks the rules' syntax and behavior in CI. This guards against a different failure:
@@ -20,4 +20,41 @@ it('only references metrics the server exports', async () => {
     'http_requests_total', 'otel_spans_total', 'rate_limit_store_fallback_total',
   ]);
   for (const name of referenced) expect(exported, name).toContain(name);
+});
+
+it('tests that every alert fires and that it stays quiet', () => {
+  const read = (name: string) => readFileSync(new URL(`../infra/prometheus/${name}`, import.meta.url), 'utf8');
+  const alerts = [...read('alerts.yml').matchAll(/- alert: (\w+)/g)].map(match => match[1]);
+  const cases = [...read('alerts.test.yml').matchAll(/alertname: (\w+)\n\s+exp_alerts:(.*)/g)];
+  expect(alerts.length).toBeGreaterThan(0);
+  for (const alert of alerts) {
+    const expected = cases.filter(match => match[1] === alert).map(match => match[2].trim() === '[]' ? 'quiet' : 'firing');
+    expect([...new Set(expected)].sort(), alert).toEqual(['firing', 'quiet']);
+  }
+});
+
+it('only charts metrics the server exports', async () => {
+  const exported = (await metricsRegistry.getMetricsAsJSON()).map(metric => metric.name);
+  const known = new Set(exported.flatMap(name => [name, `${name}_bucket`, `${name}_sum`, `${name}_count`]));
+  const dashboard = JSON.parse(readFileSync(new URL('../infra/grafana/provisioning/dashboards/red-metrics.json', import.meta.url), 'utf8'));
+  const expressions: string[] = dashboard.panels.flatMap((panel: { targets?: { expr: string }[] }) => (panel.targets ?? []).map(target => target.expr));
+  expect(expressions.length).toBeGreaterThan(15);
+  for (const expression of expressions) {
+    // Every selector in this dashboard filters by instance, so a metric is the name before a brace.
+    const names = [...expression.matchAll(/([a-z_][a-z0-9_]*)\{/g)].map(match => match[1]);
+    expect(names.length, expression).toBeGreaterThan(0);
+    for (const name of names) expect(known, expression).toContain(name);
+    expect(expression.match(/instance=~"\$instance"/g), expression).toHaveLength(names.length);
+  }
+});
+
+it('uses every registered metric somewhere outside its definition', () => {
+  const directory = new URL('../src/', import.meta.url);
+  const definitions = readFileSync(new URL('04-devops-reliability/observability/metrics.ts', directory), 'utf8');
+  const sources = readdirSync(directory, { recursive: true, encoding: 'utf8' })
+    .filter(file => file.endsWith('.ts') && !file.endsWith('observability/metrics.ts'))
+    .map(file => readFileSync(new URL(file, directory), 'utf8')).join('\n');
+  for (const [, name] of definitions.matchAll(/export const (\w+) = new client\.(?:Gauge|Counter|Histogram)/g)) {
+    expect(sources, name).toMatch(new RegExp(`\\b${name}\\.(inc|dec|set|observe|startTimer)\\(`));
+  }
 });

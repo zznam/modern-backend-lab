@@ -237,14 +237,18 @@ describe('event stream hub', () => {
     expect(resumed.text).toContain('id: 2\nevent: run\ndata: {"n":2}\n\n');
     expect(resumed.text).not.toContain('"n":1');
     resumed.close();
+    await expect.poll(() => hub.subscriberCount()).toBe(0);
 
     const live = readEvents(base + '/events', {}, 1);
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await expect.poll(() => hub.subscriberCount()).toBe(1);
     hub.publish('job', { n: 3 });
-    expect((await live).text).toContain('id: 3\nevent: job\ndata: {"n":3}');
+    const received = await live;
+    expect(received.text).toContain('id: 3\nevent: job\ndata: {"n":3}');
+    received.close();
+    await expect.poll(() => hub.subscriberCount()).toBe(0);
 
     const ending = readEvents(base + '/events', {}, 99);
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await expect.poll(() => hub.subscriberCount()).toBe(1);
     hub.closeAll();
     await ending;
     expect(hub.subscriberCount()).toBe(0);
