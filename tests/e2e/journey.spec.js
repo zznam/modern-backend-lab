@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect, runLab, openHub, savedProgress, authorizeDeployment } from './fixtures.js';
+import { topicIds } from '../support/curriculum.ts';
 
 test('search, combined filters, keyboard tabs, paths, and completion survive reload', async ({ page }) => {
   await page.goto('/');
@@ -16,7 +17,7 @@ test('search, combined filters, keyboard tabs, paths, and completion survive rel
   await page.locator('#topic-search').fill('no-such-lab');
   await expect(page.locator('#no-topics')).toBeVisible();
   await page.locator('#clear-filters').click();
-  await expect(page.locator('.nav-item:visible')).toHaveCount(52);
+  await expect(page.locator('.nav-item:visible')).toHaveCount(topicIds.length);
   await page.locator('#learning-path').selectOption('distributed');
   await page.locator('#mark-complete').click();
   await expect(page.locator('#mark-complete')).toHaveAttribute('aria-pressed', 'true');

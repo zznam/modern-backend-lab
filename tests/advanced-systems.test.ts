@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { curriculum, topicIds } from './support/curriculum.js';
 import { readFileSync } from 'node:fs';
-import { runInNewContext } from 'node:vm';
 import { runConsensusLab } from '../src/05-advanced-systems/consensus.js';
 import { FencedResource, runFencingLab } from '../src/05-advanced-systems/fencing.js';
 import { BalanceProjection, EventLedger, runEventSourcingLab } from '../src/05-advanced-systems/event-sourcing.js';
@@ -99,14 +99,10 @@ describe('Advanced systems invariants', () => {
 
 describe('Curriculum integrity', () => {
   it('covers every dashboard topic with no dangling paths, prerequisites, or implementation references', () => {
-    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-    const ids = [...html.matchAll(/data-exp="([^"]+)"/g)].map(match => match[1]);
-    const script = readFileSync(new URL('../public/curriculum.js', import.meta.url), 'utf8');
-    const { guides, advanced, paths } = runInNewContext(`${script}\n({guides: TOPIC_GUIDES, advanced: ADVANCED_TOPICS, paths: LEARNING_PATHS})`);
+    const { guides, advanced, paths } = curriculum;
+    const ids: string[] = topicIds;
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(52);
-    expect(Object.keys(advanced)).toHaveLength(16);
-    expect(Object.keys(guides).length + Object.keys(advanced).length).toBe(ids.length);
+    expect([...Object.keys(guides), ...Object.keys(advanced)].sort()).toEqual([...ids].sort());
     for (const id of ids) {
       const topic = advanced[id];
       const guide = guides[id];

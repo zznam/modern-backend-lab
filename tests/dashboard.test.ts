@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { topicIds } from './support/curriculum.js';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { runConsensusLab } from '../src/05-advanced-systems/consensus.js';
@@ -73,7 +74,7 @@ describe('Dashboard learning interactions', () => {
 
   it('searches all topics, combines filters, and recovers from an empty result', () => {
     const ui = load();
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     ui.change('#topic-level', 'advanced');
     expect(ui.shown()).toHaveLength(16);
     ui.change('#topic-search', 'raft');
@@ -82,7 +83,7 @@ describe('Dashboard learning interactions', () => {
     expect(ui.shown()).toEqual([]);
     expect(ui.el('#no-topics').hidden).toBe(false);
     ui.el('#clear-filters').click();
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     expect(ui.el('#no-topics').hidden).toBe(true);
   });
 
@@ -109,7 +110,7 @@ describe('Dashboard learning interactions', () => {
 
   it('survives malformed state, invalid hashes, and unavailable local storage', () => {
     expect(load('#%E0%A4%A', '{bad-json').el('#exp-title').textContent).toContain('Event Loop');
-    expect(load('#unknown', '{"completed":["unknown"],"path":"__proto__"}').el('#progress-label').textContent).toBe('0 of 52 completed');
+    expect(load('#unknown', '{"completed":["unknown"],"path":"__proto__"}').el('#progress-label').textContent).toBe(`0 of ${topicIds.length} completed`);
     const blocked = load('#fencing-tokens', undefined, true);
     blocked.el('#mark-complete').click();
     expect(blocked.el('#mark-complete').getAttribute('aria-pressed')).toBe('true');
@@ -648,7 +649,7 @@ describe('Weekly missions, skill tracks, and personal records', () => {
     ui.change('#topic-search', 'absent');
     ui.el('[data-mission="range"]').click();
     expect(ui.win.location.hash).toBe('#consensus-quorum');
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     ui.win.eval("testJourney.recordRun('consensus-quorum')");
     expect(ui.el('[data-mission="range"]').textContent).toContain('Claim +100 XP');
     ui.el('[data-mission="range"]').click();
@@ -701,7 +702,7 @@ describe('Weekly missions, skill tracks, and personal records', () => {
     ui.el('[data-skill-topic="data-structures"]').click();
     expect(ui.win.location.hash).toBe('#data-structures');
     expect(ui.el('#learning-path').value).toBe('all');
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     expect(ui.win.document.activeElement?.id).toBe('exp-title');
     ui.el('#mark-complete').click();
     expect(ui.el('.skill-card').textContent).toContain('2 / 9 labs complete');
@@ -736,7 +737,7 @@ describe('Scenario challenges, review practice, and achievement showcase', () =>
     ui.change('#topic-search', 'missing');
     ui.change('#topic-level', 'foundation');
     ui.el('[data-challenge="incident"]').click();
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     expect(ui.win.location.hash).toBe('#rate-limiting');
     expect(state(ui).challenges.incident.steps).toEqual([]);
     expect(ui.el('#challenge-tracker').hidden).toBe(false);
@@ -830,7 +831,7 @@ describe('Scenario challenges, review practice, and achievement showcase', () =>
     expect(ui.win.document.activeElement?.getAttribute('data-review-topic')).toBe('event-loop');
     ui.change('#topic-search', 'absent');
     ui.el('[data-review-topic="event-loop"]').click();
-    expect(ui.shown()).toHaveLength(52);
+    expect(ui.shown()).toHaveLength(topicIds.length);
     expect(ui.win.location.hash).toBe('#event-loop');
     record(ui, ['event-loop']);
     expect(ui.el('#review-count').textContent).toBe('1 lab due');
