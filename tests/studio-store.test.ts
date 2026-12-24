@@ -223,3 +223,77 @@ describe('Studio retention and backup boundaries',()=>{
     expect(store.export('decisions','md')).toContain('## Alternatives');
   });
 });
+
+describe('Lossless studio backup capacity checks', () => {
+  it('round-trips a collection larger than the default run retention', () => {
+    const {store, make} = setup();
+    store.settings({retention:100});
+    for (let i=0; i<100; i++) store.capture('event-loop',{i},{data:i});
+    const ids = store.state.runs.map((r:any)=>r.id);
+    const preview = store.previewImport(store.export('runs'));
+    expect(preview.counts.runs).toBe(100);
+    store.reset();
+    expect(()=>store.import(preview,'replace')).toThrow(/retention/);
+    expect(make().state.runs).toEqual([]);
+    store.settings({retention:100});
+    store.import(preview,'replace');
+    expect(make().state.runs.map((r:any)=>r.id)).toEqual(ids);
+  });
+  it('checks the combined size after ID matching and rolls back every collection on overflow', () => {
+    const {store, make} = setup();
+    const id=store.save('cards',{title:'Keep',back:'Answer'});
+    const cards=Array.from({length:300},(_,i)=>({id:String(i),title:'Q',back:'A'}));
+    const backup=()=>store.previewImport(JSON.stringify({app:'backend-lab-studio',version:1,kind:'all',data:{notes:[{id:'incoming',title:'Incoming'}],cards}}));
+    expect(()=>store.import(backup())).toThrow(/cards.*300/);
+    expect(make().state.notes).toEqual([]);
+    expect(make().state.cards).toHaveLength(1);
+    cards[0].id=id;
+    store.import(backup());
+    expect(make().state.cards).toHaveLength(300);
+    expect(make().state.cards[0].title).toBe('Keep');
+  });
+  it('rejects oversized collections before preview and prevents partial full backups wiping other data',()=>{
+    const {store}=setup();
+    store.save('notes',{title:'Keep'});
+    const full=JSON.parse(store.export());
+    full.data.exams=Array(51).fill({});
+    expect(()=>store.previewImport(JSON.stringify(full))).toThrow(/exams.*50/);
+    full.data={cards:[]};
+    expect(()=>store.import(store.previewImport(JSON.stringify(full)),'replace')).toThrow(/incomplete/i);
+    expect(store.state.notes[0].title).toBe('Keep');
+  });
+});
+
+describe('Backup record integrity', () => {
+  it('merges duplicate exams and legacy notes without IDs only once', () => {
+    const {store} = setup();
+    store.startExam({count:5});
+    store.examAction('submit');
+    const backup = JSON.parse(store.export());
+    backup.data.exams.push(backup.data.exams[0]);
+    backup.data.notes.push({title:'Missing ID'});
+    store.reset();
+    for (let i=0; i<2; i++) {
+      const preview = store.previewImport(JSON.stringify(backup));
+      expect(preview.canReplace).toBe(false);
+      store.import(preview);
+    }
+    expect(store.state.exams).toHaveLength(1);
+    expect(store.state.notes).toMatchObject([{title:'Missing ID'}]);
+  });
+
+  it('prevents replacement if a plan or an active exam would lose content', () => {
+    const {store} = setup();
+    const id = store.save('plans',{title:'Plan'});
+    store.addStep(id,'event-loop');
+    store.startExam({count:5});
+    store.examAction('answer',0);
+    expect(store.previewImport(store.export()).canReplace).toBe(true);
+    const backup = JSON.parse(store.export());
+    backup.data.activeExam.questions = [];
+    expect(store.previewImport(JSON.stringify(backup)).canReplace).toBe(false);
+    const plans = JSON.parse(store.export('plans'));
+    plans.data[0].steps = Array.from({length:101},(_,i)=>({...plans.data[0].steps[0],id:String(i)}));
+    expect(store.previewImport(JSON.stringify(plans)).canReplace).toBe(false);
+  });
+});
