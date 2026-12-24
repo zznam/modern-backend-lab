@@ -14,7 +14,21 @@ export interface OrderItem {
 
 // In-Memory Simulated Database Table with 10,000 indexed records
 export class OrderDatabase {
-  private orders: OrderItem[] = [];
+  private readonly orders: OrderItem[] = [];
+  private readonly byStatus = new Map<string, OrderItem[]>();
+
+  // Append-only, contiguous order numbers keep both indexes sorted without re-sorting.
+  private append(order: OrderItem): void {
+    Object.freeze(order);
+    this.orders.push(order);
+    const group = this.byStatus.get(order.status);
+    if (group) group.push(order);
+    else this.byStatus.set(order.status, [order]);
+  }
+
+  private dataset(status?: string): readonly OrderItem[] {
+    return status ? this.byStatus.get(status) ?? [] : this.orders;
+  }
 
   constructor(private idempotencyStore = new IdempotencyStore()) {
     this.seed(10000);
@@ -25,7 +39,7 @@ export class OrderDatabase {
     const baseTime = Date.now() - count * 1000;
 
     for (let i = 1; i <= count; i++) {
-      this.orders.push({
+      this.append({
         id: `ord_${i.toString().padStart(6, '0')}`,
         orderNumber: i,
         customerName: `Customer ${i}`,
@@ -48,10 +62,7 @@ export class OrderDatabase {
     scanComplexity: string;
   } {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be between 1 and 100');
-    let dataset = this.orders;
-    if (filterStatus) {
-      dataset = dataset.filter((o) => o.status === filterStatus);
-    }
+    const dataset = this.dataset(filterStatus);
 
     if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('offset must be a nonnegative integer');
     const total = dataset.length;
@@ -81,10 +92,7 @@ export class OrderDatabase {
     scanComplexity: string;
   } {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be between 1 and 100');
-    let dataset = this.orders;
-    if (filterStatus) {
-      dataset = dataset.filter((o) => o.status === filterStatus);
-    }
+    const dataset = this.dataset(filterStatus);
 
     let startIndex = 0;
     if (cursor) {
@@ -104,16 +112,17 @@ export class OrderDatabase {
 
     const data = dataset.slice(startIndex, startIndex + limit);
     const lastItem = data[data.length - 1];
-    const nextCursor = lastItem ? Buffer.from(lastItem.id).toString('base64') : null;
+    const hasMore = startIndex + data.length < dataset.length;
+    const nextCursor = hasMore && lastItem ? Buffer.from(lastItem.id).toString('base64') : null;
 
     return {
       data,
       pagination: {
         nextCursor,
         limit,
-        hasMore: startIndex + limit < dataset.length,
+        hasMore,
       },
-      scanComplexity: 'Binary search seeks the first greater key in O(log N) after optional in-memory filtering. A database index avoids scanning earlier rows.',
+      scanComplexity: 'Binary search on the full or status index seeks the first greater key in O(log N), then reads the page in O(limit).',
     };
   }
 
@@ -150,7 +159,7 @@ export class OrderDatabase {
       createdAt: new Date().toISOString(),
     };
 
-    this.orders.push(newOrder);
+    this.append(newOrder);
 
     if (idempotencyKey) {
       this.idempotencyStore.saveResult(idempotencyKey, 201, newOrder);
@@ -164,7 +173,8 @@ export class OrderDatabase {
   }
 
   public getById(id: string): OrderItem | undefined {
-    return this.orders.find((o) => o.id === id);
+    const order = this.orders[Number(id.slice(4)) - 1];
+    return order?.id === id ? order : undefined;
   }
 
   public count(): number {
