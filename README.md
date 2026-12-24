@@ -391,7 +391,7 @@ docker compose up -d
 - **Grafana:** `http://localhost:3001` (user: `admin`, pass: `admin`)
 - **Jaeger UI:** `http://localhost:16686` (provisioned for exploration; the lab currently generates local simulated spans and does not export OTLP)
 
-Compose ports are published on loopback only. Compose credentials are local examples. `/api/v1/ready` reports each adapter's mode and returns 503 when a configured service is unreachable. PostgreSQL schema initialization runs before the server accepts requests. Redis connects before live operations; visiting readiness first is unnecessary.
+Compose ports are published on loopback only. Compose credentials are local examples. `/api/v1/ready` reports each adapter's mode and returns 503 when PostgreSQL is configured but unreachable. Redis is optional: without it the status is `DEGRADED` with 200, rate limits apply per process, and only the live Redis labs fail. Probes within one second share a check, and a check that takes longer than a second counts as a failure. PostgreSQL schema initialization runs before the server accepts requests. Redis connects before live operations; visiting readiness first is unnecessary.
 
 With no URL, each adapter uses the simulator. With `DATABASE_URL` or `REDIS_URL` configured, failed live operations return errors instead of switching to an unrelated in-memory store. PostgreSQL transfers lock both existing accounts in stable order, validate funds, and roll back simulated failures in the live transaction.
 
