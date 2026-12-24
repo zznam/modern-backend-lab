@@ -2,15 +2,45 @@
 (() => {
   const KEY = 'backend-lab-studio-v1';
   const kinds = ['notes', 'cards', 'plans', 'snippets', 'decisions', 'scenarios'];
+  const collections = [...kinds, 'runs', 'exams'];
+  const checkCapacity = (data, retention) => {
+    for (const key of collections) {
+      const limit = key === 'runs' ? retention : key === 'exams' ? 50 : 300;
+      if (data[key] !== undefined && !Array.isArray(data[key])) throw new Error('Invalid collection: ' + key);
+      if (data[key]?.length > limit) {
+        const hint = key === 'runs' && limit < 100 ? ' Increase history retention in Settings first.' : '';
+        throw new Error(`Import would exceed the ${key} limit of ${limit}.${hint} No changes made.`);
+      }
+    }
+  };
   const object = v => v && typeof v === 'object' && !Array.isArray(v);
   const str = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : '';
   const num = (v, lo, hi, fallback = lo) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
   const list = v => Array.isArray(v) ? v : [];
   const choice = (v, values, fallback = values[0]) => values.includes(v) ? v : fallback;
+  const retentionFor = settings => choice(settings?.retention, [25, 50, 100], 50);
+  const hasId = row => typeof row?.id === 'string' && row.id.trim() && row.id.length <= 80;
+  // Older hand-authored imports can lack IDs. Use a stable FNV-1a label so the
+  // same input merges once, while keeping destructive replacement unavailable.
+  function identify(row) {
+    if (hasId(row)) return row;
+    let label = 14695981039346656037n;
+    const text = JSON.stringify(row);
+    for (let i = 0; i < text.length; i++) {
+      label = BigInt.asUintN(64, (label ^ BigInt(text.charCodeAt(i))) * 1099511628211n);
+    }
+    return { ...row, id: 'import-' + label.toString(16) };
+  }
   const day = v => { const d = new Date(`${v}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : ''; };
   const clone = v => JSON.parse(JSON.stringify(v));
   const uid = () => globalThis.crypto?.randomUUID?.() || `s-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const csv = rows => rows.map(row => row.map(value => { let s = String(value ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; }).join(',')).join('\r\n');
+  function checkRecord(current, expected) {
+    if (!expected || JSON.stringify(current) === JSON.stringify(expected)) return;
+    const error = new Error(`This record was ${current ? 'changed' : 'deleted'} in another tab. Review the latest version before continuing.`);
+    error.name = 'RecordConflict';
+    throw error;
+  }
   class StudyStore {
     constructor({ topics, quizzes = [], storage, now = () => Date.now() }) {
       this.topics = topics; this.quizzes = quizzes; this.now = now; this.storage = storage;
@@ -19,8 +49,19 @@
     known(v) { return typeof v === 'string' && Object.hasOwn(this.topics, v); }
     title(key) { return this.topics[key]?.title || key; }
     read() {
-      try { return this.normalize(JSON.parse(this.storage?.getItem(KEY) || '{}')); }
-      catch { this.storageError = 'Storage unavailable or unreadable. Changes stay in this tab until a save succeeds. Export a backup.'; return this.state || this.normalize({}); }
+      let raw;
+      try {
+        raw = this.storage?.getItem(KEY);
+        const state = this.normalize(JSON.parse(raw || '{}'));
+        this.persisted = raw;
+        this.unreadable = undefined;
+        return state;
+      }
+      catch {
+        this.unreadable = raw;
+        this.storageError = 'Storage unavailable or unreadable. Changes stay in this tab until a save succeeds. Export a backup.';
+        return this.state || this.normalize({});
+      }
     }
     params(v) {
       return Object.fromEntries(Object.entries(object(v) ? v : {}).filter(([k, n]) => /^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(k) && !['constructor', 'prototype', '__proto__'].includes(k) && Number.isFinite(n) && Math.abs(n) <= 1000000).slice(0, 30));
@@ -41,7 +82,7 @@
     normalize(raw) {
       const v = object(raw) ? raw : {};
       const p = object(v.settings) ? v.settings : {};
-      const state = { version: 1, settings: { theme: choice(p.theme, ['system', 'dark', 'light']), density: choice(p.density, ['comfortable', 'compact']), text: choice(p.text, ['normal', 'large']), motion: choice(p.motion, ['system', 'reduce']), capture: p.capture !== false, retention: choice(p.retention, [25, 50, 100], 50) }, bookmarks: [...new Set(list(v.bookmarks).filter(k => this.known(k)))], runs: [], exams: [], activeExam: null };
+      const state = { version: 1, settings: { theme: choice(p.theme, ['system', 'dark', 'light']), density: choice(p.density, ['comfortable', 'compact']), text: choice(p.text, ['normal', 'large']), motion: choice(p.motion, ['system', 'reduce']), capture: p.capture !== false, retention: retentionFor(p) }, bookmarks: [...new Set(list(v.bookmarks).filter(k => this.known(k)))], runs: [], exams: [], activeExam: null };
       for (const kind of kinds) {
         const ids = new Set();
         state[kind] = list(v[kind]).filter(object).slice(0, 300).map(e => this.entity(kind, e)).filter(e => { if (!e.title || ids.has(e.id)) return false; ids.add(e.id); return true; });
@@ -61,14 +102,19 @@
       };
       state.activeExam = exam(v.activeExam);
       if (state.activeExam?.finished) state.activeExam = null;
-      state.exams = list(v.exams).slice(0, 50).map(exam).filter(e => e && e.finished);
+      const examIds = new Set();
+      state.exams = list(v.exams).slice(0, 50).map(exam).filter(e => {
+        if (!e?.finished || examIds.has(e.id)) return false;
+        examIds.add(e.id);
+        return true;
+      });
       return state;
     }
     safeResult(v) {
       try { const json = JSON.stringify(v ?? null); return new Blob([json]).size <= 24000 ? JSON.parse(json) : { summary: 'Result exceeded the 24 KB history limit. Use the lab JSON output for the full result.' }; }
       catch { return null; }
     }
-    transact(fn) {
+    transact(fn, { reset = false } = {}) {
       // Read the latest persisted state before each write, so separate tabs do not overwrite unrelated edits.
       if (!this.storageError) this.state = this.read();
       const next = clone(this.state);
@@ -77,15 +123,30 @@
       const serialized = JSON.stringify(normalized);
       if (new Blob([serialized]).size > 3000000) throw new Error('Workspace limit reached (3 MB). Export and remove older records before adding more.');
       this.state = normalized;
-      try { if (!this.storage) throw new Error('Unavailable'); this.storage.setItem(KEY, serialized); this.storageError = ''; }
+      try {
+        if (!this.storage) throw new Error('Unavailable');
+        // A retry after quota failure must not replace another tab's newer workspace.
+        // A failed initial read can safely recover into empty storage. Only an
+        // explicit reset may replace the exact malformed snapshot we observed.
+        const expected = reset && this.unreadable !== undefined ? this.unreadable : this.persisted ?? null;
+        if (this.storage.getItem(KEY) !== expected) {
+          this.storageError = 'Browser storage changed in another tab or could not be read. Changes are only in this tab. Download a backup before reloading.';
+          return result;
+        }
+        this.storage.setItem(KEY, serialized);
+        this.persisted = serialized;
+        this.unreadable = undefined;
+        this.storageError = '';
+      }
       catch { this.storageError = 'Storage unavailable or full. Changes are only in this tab. Download a backup before leaving.'; }
       return result;
     }
-    save(kind, input) {
+    save(kind, input, expected) {
       if (!kinds.includes(kind) || !object(input)) throw new Error('Invalid record');
       const id = input.id || uid();
       this.transact(state => {
         const old = state[kind].find(e => e.id === id);
+        checkRecord(old, expected);
         input = { ...old, ...input };
         if (!str(input.title).trim()) throw new Error('A title or question is required.');
         if (kind === 'cards' && !str(input.back, 4000).trim()) throw new Error('An answer is required.');
@@ -101,7 +162,13 @@
       });
       return id;
     }
-    remove(kind, id) { if (!kinds.includes(kind) && kind !== 'runs') throw new Error('Invalid collection'); this.transact(s => { s[kind] = s[kind].filter(e => e.id !== id); }); }
+    remove(kind, id, expected) {
+      if (!kinds.includes(kind) && kind !== 'runs') throw new Error('Invalid collection');
+      this.transact(s => {
+        checkRecord(s[kind].find(e => e.id === id), expected);
+        s[kind] = s[kind].filter(e => e.id !== id);
+      });
+    }
     toggle(kind, id, field) {
       if (!['pinned', 'archived', 'suspended'].includes(field) || (!kinds.includes(kind) && kind !== 'runs')) throw new Error('Invalid toggle');
       this.transact(s => { const e = s[kind].find(e => e.id === id); if (e) e[field] = !e[field]; });
@@ -184,24 +251,45 @@
     previewImport(text) {
       if (typeof text !== 'string' || new Blob([text]).size > 4000000) throw new Error('Backup must be at most 4 MB.');
       let p; try { p = JSON.parse(text); } catch { throw new Error('Backup is not valid JSON.'); }
-      if (!object(p) || p.app !== 'backend-lab-studio' || p.version !== 1 || !['all', ...kinds, 'runs', 'exams'].includes(p.kind)) throw new Error('Unsupported backup format or version.');
+      if (!object(p) || p.app !== 'backend-lab-studio' || p.version !== 1 || !['all', ...collections].includes(p.kind)) throw new Error('Unsupported backup format or version.');
       if (p.kind === 'all' ? !object(p.data) : !Array.isArray(p.data)) throw new Error('Invalid backup data.');
-      const normalized = this.normalize(p.kind === 'all' ? p.data : { [p.kind]: p.data });
-      return { kind: p.kind, data: normalized, counts: Object.fromEntries([...kinds, 'runs', 'exams'].map(k => [k, normalized[k].length])) };
+      // A runs-only export has no settings. Defer the destination limit until import.
+      const raw = p.kind === 'all' ? p.data : { [p.kind]: p.data, settings: { retention: 100 } };
+      checkCapacity(raw, retentionFor(raw.settings));
+      const identified = { ...raw };
+      for (const k of collections) identified[k] = list(raw[k]).filter(object).map(identify);
+      const normalized = this.normalize(identified);
+      const counts = Object.fromEntries(collections.map(k => [k, normalized[k].length]));
+      const complete = collections.every(k => Array.isArray(raw[k])) && object(raw.settings)
+        && Array.isArray(raw.bookmarks) && raw.bookmarks.length === normalized.bookmarks.length
+        && Object.hasOwn(raw, 'baseline') && raw.baseline === normalized.baseline
+        && (raw.activeExam === null || (hasId(raw.activeExam) && normalized.activeExam !== null));
+      // If normalizing would discard a supplied field or part of a nested collection,
+      // offer the non-destructive merge only. Missing optional fields may use defaults.
+      const preserved = (row, clean) => Object.keys(row).every(key =>
+        Object.hasOwn(clean, key) && JSON.stringify(row[key]) === JSON.stringify(clean[key]));
+      const canReplace = (p.kind !== 'all' || (complete && preserved(raw.settings, normalized.settings)
+        && (!raw.activeExam || preserved(raw.activeExam, normalized.activeExam))))
+        && collections.every(k => (raw[k]?.length ?? 0) === counts[k] && list(raw[k]).every(hasId) && identified[k].every(row =>
+          preserved(row, normalized[k].find(item => item.id === row.id))));
+      return { kind: p.kind, data: normalized, counts, canReplace };
     }
     import(preview, mode = 'merge') {
       if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid import mode');
       // Validate again; caller-supplied previews never bypass the schema.
+      if (mode === 'replace' && !preview.canReplace) throw new Error('Incomplete backup or invalid records. Merge valid records instead.');
+      checkCapacity(preview.data, retentionFor(preview.data.settings));
       const clean = this.normalize(preview.data);
       this.transact(s => {
-        const selected = preview.kind === 'all' ? [...kinds, 'runs', 'exams'] : [preview.kind];
-        if (!selected.every(k => [...kinds, 'runs', 'exams'].includes(k))) throw new Error('Invalid collection');
+        const selected = preview.kind === 'all' ? collections : [preview.kind];
+        if (!selected.every(k => collections.includes(k))) throw new Error('Invalid collection');
         for (const k of selected) s[k] = mode === 'replace' ? clean[k] : [...s[k], ...clean[k].filter(e => !s[k].some(old => old.id === e.id))];
         if (preview.kind === 'all' && mode === 'replace') { s.settings = clean.settings; s.bookmarks = clean.bookmarks; s.activeExam = clean.activeExam; s.baseline = clean.baseline; }
         else if (preview.kind === 'all') s.bookmarks = [...new Set([...s.bookmarks, ...clean.bookmarks])];
+        checkCapacity(s, s.settings.retention);
       });
     }
-    reset() { this.transact(s => { Object.assign(s, this.normalize({})); }); }
+    reset() { this.transact(s => { Object.assign(s, this.normalize({})); }, { reset: true }); }
   }
   globalThis.StudyStore = StudyStore;
   globalThis.STUDIO_STORAGE_KEY = KEY;

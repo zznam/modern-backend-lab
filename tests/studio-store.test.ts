@@ -13,6 +13,73 @@ function setup() {
   return {store:make(), make, data, storage, ctx, advance:(ms:number)=>{now+=ms;},now:()=>now};
 }
 
+describe('Studio cross-tab recovery', () => {
+  it('detects edits made in the same millisecond and does not recreate deleted records', () => {
+    const {store,make}=setup();
+    const id=store.save('notes',{title:'Original'});
+    const draft=store.state.notes[0];
+    const other=make();
+    other.save('notes',{id,title:'Other tab'});
+    expect(()=>store.save('notes',{id,title:'Draft'},draft)).toThrow(/changed/);
+    expect(()=>store.remove('notes',id,draft)).toThrow(/changed/);
+    expect(make().state.notes[0].title).toBe('Other tab');
+    other.remove('notes',id);
+    expect(()=>store.save('notes',{id,title:'Draft'},draft)).toThrow(/deleted/);
+    expect(make().state.notes).toEqual([]);
+  });
+
+  it('preserves unsaved work for export without overwriting newer persisted changes', () => {
+    const {store,storage,make}=setup();
+    const write=storage.setItem;
+    storage.setItem=()=>{ throw new Error('quota'); };
+    store.save('notes',{title:'Local draft'});
+    storage.setItem=write;
+    make().save('notes',{title:'Other tab'});
+    store.save('notes',{title:'More local work'});
+    expect(make().state.notes.map((n:any)=>n.title)).toEqual(['Other tab']);
+    expect(store.export()).toContain('Local draft');
+    expect(store.export()).toContain('More local work');
+    expect(store.storageError).toMatch(/another tab/);
+  });
+
+  it('can recover from a transient initial read failure into empty storage', () => {
+    const {storage,make}=setup();
+    const read=storage.getItem;
+    storage.getItem=()=>{ throw new Error('unavailable'); };
+    const tab=make();
+    tab.save('notes',{title:'Unsaved'});
+    storage.getItem=read;
+    tab.save('notes',{title:'Recovered'});
+    expect(make().state.notes).toHaveLength(2);
+    expect(tab.storageError).toBe('');
+  });
+
+  it('allows explicit reset of unchanged unreadable data but protects newer data', () => {
+    const {data,ctx,make}=setup();
+    data.set(ctx.STUDIO_STORAGE_KEY,'invalid');
+    const first=make(), stale=make();
+    first.save('notes',{title:'Local'});
+    expect(data.get(ctx.STUDIO_STORAGE_KEY)).toBe('invalid');
+    first.reset();
+    expect(make().storageError).toBe('');
+    first.save('notes',{title:'Recovered'});
+    stale.reset();
+    expect(make().state.notes[0].title).toBe('Recovered');
+    expect(stale.storageError).toContain('another tab');
+  });
+
+  it('retries persistence when storage returns and the backing snapshot is unchanged', () => {
+    const {store,storage,make}=setup();
+    const write=storage.setItem;
+    storage.setItem=()=>{ throw new Error('quota'); };
+    store.save('notes',{title:'Draft'});
+    storage.setItem=write;
+    store.save('notes',{title:'Second'});
+    expect(make().state.notes).toHaveLength(2);
+    expect(store.storageError).toBe('');
+  });
+});
+
 describe('Study studio data and workflows',()=>{
   it('covers all 52 current labs using real curriculum material',()=>{
     const {ctx}=setup(); expect(Object.keys(ctx.catalog)).toHaveLength(52);
@@ -154,5 +221,79 @@ describe('Studio retention and backup boundaries',()=>{
     const second=store.save('decisions',{title:'Replacement',status:'proposed',supersedes:first});expect(store.state.decisions.find((e:any)=>e.id===first).status).toBe('accepted');
     store.save('decisions',{id:second,status:'accepted'});expect(store.state.decisions.find((e:any)=>e.id===first).status).toBe('superseded');
     expect(store.export('decisions','md')).toContain('## Alternatives');
+  });
+});
+
+describe('Lossless studio backup capacity checks', () => {
+  it('round-trips a collection larger than the default run retention', () => {
+    const {store, make} = setup();
+    store.settings({retention:100});
+    for (let i=0; i<100; i++) store.capture('event-loop',{i},{data:i});
+    const ids = store.state.runs.map((r:any)=>r.id);
+    const preview = store.previewImport(store.export('runs'));
+    expect(preview.counts.runs).toBe(100);
+    store.reset();
+    expect(()=>store.import(preview,'replace')).toThrow(/retention/);
+    expect(make().state.runs).toEqual([]);
+    store.settings({retention:100});
+    store.import(preview,'replace');
+    expect(make().state.runs.map((r:any)=>r.id)).toEqual(ids);
+  });
+  it('checks the combined size after ID matching and rolls back every collection on overflow', () => {
+    const {store, make} = setup();
+    const id=store.save('cards',{title:'Keep',back:'Answer'});
+    const cards=Array.from({length:300},(_,i)=>({id:String(i),title:'Q',back:'A'}));
+    const backup=()=>store.previewImport(JSON.stringify({app:'backend-lab-studio',version:1,kind:'all',data:{notes:[{id:'incoming',title:'Incoming'}],cards}}));
+    expect(()=>store.import(backup())).toThrow(/cards.*300/);
+    expect(make().state.notes).toEqual([]);
+    expect(make().state.cards).toHaveLength(1);
+    cards[0].id=id;
+    store.import(backup());
+    expect(make().state.cards).toHaveLength(300);
+    expect(make().state.cards[0].title).toBe('Keep');
+  });
+  it('rejects oversized collections before preview and prevents partial full backups wiping other data',()=>{
+    const {store}=setup();
+    store.save('notes',{title:'Keep'});
+    const full=JSON.parse(store.export());
+    full.data.exams=Array(51).fill({});
+    expect(()=>store.previewImport(JSON.stringify(full))).toThrow(/exams.*50/);
+    full.data={cards:[]};
+    expect(()=>store.import(store.previewImport(JSON.stringify(full)),'replace')).toThrow(/incomplete/i);
+    expect(store.state.notes[0].title).toBe('Keep');
+  });
+});
+
+describe('Backup record integrity', () => {
+  it('merges duplicate exams and legacy notes without IDs only once', () => {
+    const {store} = setup();
+    store.startExam({count:5});
+    store.examAction('submit');
+    const backup = JSON.parse(store.export());
+    backup.data.exams.push(backup.data.exams[0]);
+    backup.data.notes.push({title:'Missing ID'});
+    store.reset();
+    for (let i=0; i<2; i++) {
+      const preview = store.previewImport(JSON.stringify(backup));
+      expect(preview.canReplace).toBe(false);
+      store.import(preview);
+    }
+    expect(store.state.exams).toHaveLength(1);
+    expect(store.state.notes).toMatchObject([{title:'Missing ID'}]);
+  });
+
+  it('prevents replacement if a plan or an active exam would lose content', () => {
+    const {store} = setup();
+    const id = store.save('plans',{title:'Plan'});
+    store.addStep(id,'event-loop');
+    store.startExam({count:5});
+    store.examAction('answer',0);
+    expect(store.previewImport(store.export()).canReplace).toBe(true);
+    const backup = JSON.parse(store.export());
+    backup.data.activeExam.questions = [];
+    expect(store.previewImport(JSON.stringify(backup)).canReplace).toBe(false);
+    const plans = JSON.parse(store.export('plans'));
+    plans.data[0].steps = Array.from({length:101},(_,i)=>({...plans.data[0].steps[0],id:String(i)}));
+    expect(store.previewImport(JSON.stringify(plans)).canReplace).toBe(false);
   });
 });
