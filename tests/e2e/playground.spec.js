@@ -262,3 +262,37 @@ test('list the rules of a simulator and point to the step that broke one', async
   await expect(page.getByRole('alert')).toHaveText('This step broke a rule: Savepoints exist only inside a transaction.');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('open a shared timeline over saved work, undo it, and survive a damaged link', async ({ page, browser, baseURL }) => {
+  await page.goto('/playground.html#work-queue');
+  await expect(page.getByRole('button', { name: 'Copy timeline link' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#status')).toContainText('Ran');
+  const shared = await page.locator('#state').textContent();
+  // Without clipboard access the page offers the link for manual copying.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+  await page.getByRole('button', { name: 'Copy timeline link' }).click();
+  await expect(page.locator('#status')).toHaveText('Copy the selected link.');
+  const link = await page.getByLabel('Timeline link to copy').inputValue();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  const context = await browser.newContext({ baseURL });
+  const visitor = await context.newPage();
+  await visitor.goto('/playground.html#work-queue');
+  await visitor.getByRole('button', { name: 'Run operation' }).click();
+  await expect(visitor.locator('#step option')).toHaveCount(2);
+  const own = await visitor.locator('#state').textContent();
+  await visitor.goto('/');
+  await visitor.goto(link);
+  await expect(visitor.locator('#status')).toContainText('Opened a shared timeline');
+  await expect(visitor.locator('#state')).toHaveText(shared);
+  await expect(visitor).toHaveURL(/#work-queue$/);
+  await visitor.getByRole('button', { name: 'Undo' }).click();
+  await expect(visitor.locator('#state')).toHaveText(own);
+
+  await visitor.goto('/');
+  await visitor.goto(link.slice(0, -12));
+  await expect(visitor.locator('#status')).toContainText('incomplete or damaged');
+  await expect(visitor.locator('#state')).toHaveText(own);
+  await context.close();
+});
