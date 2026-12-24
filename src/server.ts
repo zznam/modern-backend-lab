@@ -13,7 +13,7 @@ import { readFileSync } from 'node:fs';
 import { workbenchRouter } from './workbench/router.js';
 import { playgroundRouter } from './playground/router.js';
 import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
-import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, queryInteger, stringInput } from './http-validation.js';
+import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, objectInput, queryInteger, stringInput } from './http-validation.js';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
@@ -51,7 +51,7 @@ import { traceContext } from './platform/trace-context.js';
 import { sendProblem, type ProblemType } from './platform/problem-details.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { buildOpenApiDocument } from './platform/openapi.js';
-import { EXPERIMENTS, TRACKS, findExperiment } from './experiments/registry.js';
+import { EXPERIMENTS, TRACKS, experimentFields, findExperiment } from './experiments/registry.js';
 import { ExperimentRunner } from './experiments/runner.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -218,6 +218,7 @@ app.get('/api/telemetry/trace', (req, res) => {
 // REST API WITH PAGINATION & IDEMPOTENCY
 // ========================================================
 app.get('/api/v1/orders', (req, res) => {
+  knownKeys(req.query, 'order query', ['limit', 'offset', 'cursor', 'status']);
   const { cursor, status } = req.query;
   const limit = queryInteger(req.query.limit, 'limit', 10, 1, 100);
   const offset = queryInteger(req.query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
@@ -235,6 +236,7 @@ app.get('/api/v1/orders', (req, res) => {
 });
 
 app.post('/api/v1/orders', (req, res) => {
+  knownKeys(objectInput(req.body, 'Order'), 'order', ['customerName', 'amount', 'amountMinor', 'currency']);
   const idempotencyKey = req.headers['idempotency-key'];
   if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
   try {
@@ -266,7 +268,8 @@ app.get('/api/v1/orders/:id', (req, res) => {
 app.patch('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
   if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
-  if (!req.body || Object.keys(req.body).length !== 1 || !['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(req.body.status)) {
+  knownKeys(objectInput(req.body, 'Order update'), 'order update', ['status']);
+  if (!['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(req.body.status)) {
     throw new InputError('Provide only status, one of PENDING, PROCESSING, COMPLETED or CANCELLED');
   }
   const result = globalOrderDb.changeStatus(id, req.body.status, req.headers['if-match']);
@@ -312,6 +315,7 @@ app.get('/api/experiments', (req, res) => {
 });
 
 app.get('/api/experiments/history', (req, res) => {
+  knownKeys(req.query, 'history query', ['limit']);
   const limit = queryInteger(req.query.limit, 'limit', 50, 1, config.experiments.historySize);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ runs: experimentRunner.recent(limit), activeRuns: experimentRunner.activeRuns(), cachedResults: experimentRunner.cachedResults() });
@@ -321,6 +325,7 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
   const definition = findExperiment(experimentId);
   // Unknown IDs are refused before admission control, so they never occupy a slot or earn a 429.
   if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
+  knownKeys(params, 'params', experimentFields(definition));
   const correlationId = String(res.getHeader('X-Correlation-ID'));
   const outcome = await experimentRunner.run(definition, params, { correlationId });
   const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>

@@ -4,7 +4,7 @@
  * document without a separate edit.
  */
 import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
-import { EXPERIMENTS, TRACKS } from '../experiments/registry.js';
+import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -67,10 +67,10 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Create an order; replays safely with Idempotency-Key',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
           requestBody: { required: true, content: json({
-            type: 'object', required: ['customerName'], properties: orderFields,
+            type: 'object', additionalProperties: false, required: ['customerName'], properties: orderFields,
             oneOf: [{ required: ['amountMinor'] }, { required: ['amount'] }],
           }) },
-          responses: { 201: orderResponse('Created'), 507: error('Order or idempotency storage is full'), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
+          responses: { 201: orderResponse('Created'), 400: error('Unknown field or malformed request'), 507: error('Order or idempotency storage is full'), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
         },
       },
       '/api/v1/orders/{id}': {
@@ -167,7 +167,14 @@ export function buildOpenApiDocument(version: string) {
           properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, ...orderFields, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
         },
         ExperimentRequest: {
-          type: 'object', required: ['experimentId'],
+          type: 'object', additionalProperties: false, required: ['experimentId'],
+          allOf: [...EXPERIMENTS.values()].map(definition => {
+            const fields = experimentFields(definition);
+            return {
+              if: { properties: { experimentId: { const: definition.id } } },
+              then: { properties: { params: { propertyNames: fields.length ? { enum: fields } : false } } },
+            };
+          }),
           properties: { experimentId: { type: 'string', enum: experimentIds }, params: { type: 'object', properties: controlSchemas } },
         },
         ExperimentResult: {

@@ -177,6 +177,42 @@ describe('experiment execution', () => {
   });
 });
 
+it('accepts minor units and rejects prices with excess precision before reserving a key', async () => {
+  const headers = { 'Idempotency-Key': 'price-retry' };
+  expect((await post('/api/v1/orders', { customerName: 'Sam', amount: 0.001 }, headers)).status).toBe(422);
+  const created = await post('/api/v1/orders', { customerName: 'Sam', amountMinor: 1, currency: 'KWD' }, headers);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ amount: 0.001, currency: 'KWD', amountMinor: 1 });
+});
+
+describe('strict API fields', () => {
+  it.each([
+    ['/api/v1/orders?limt=3', undefined, 'limt', 'limit'],
+    ['/api/experiments/history?count=2', undefined, 'count', 'limit'],
+    ['/api/v1/orders', { customerName: 'Alex', amount: 5, curreny: 'EUR' }, 'curreny', 'currency'],
+    ['/api/experiments/run', { experimentId: 'backpressure', params: { queueCapcity: 2 } }, 'queueCapcity', 'queueCapacity'],
+    ['/api/experiments/run', { experimentId: 'backpressure', params: { pauseMs: 1 } }, 'pauseMs', 'consumerRate'],
+    ['/api/experiments/run', { experimentId: 'event-loop', params: { extra: 0 } }, 'extra', 'none'],
+    ['/api/experiments/run', { experimentId: 'event-loop', param: {} }, 'param', 'params'],
+  ] as const)('names unknown fields for %s', async (path, body, field, accepted) => {
+    const headers = { accept: 'application/problem+json' };
+    const response = body ? await post(path, body, headers) : await fetch(base + path, { headers });
+    expect(response.status).toBe(400);
+    const problem = await response.json() as { detail: string };
+    expect(problem.detail).toContain('"' + field + '"');
+    expect(problem.detail).toContain(accepted);
+  });
+
+  it('preserves named non-numeric controls and rejects extra nested fields', async () => {
+    const env = { currentHourUtc: 14, isCorporateVpn: true, clientIp: '10.0.1.20' };
+    const experimentId = 'abac-authorization';
+    expect((await post('/api/experiments/run', { experimentId, params: { env } })).status).toBe(200);
+    const extra = await post('/api/experiments/run', { experimentId, params: { env: { ...env, hour: 2 } } });
+    expect(extra.status).toBe(400);
+    expect(await extra.json()).toMatchObject({ error: expect.stringContaining('"hour"') });
+  });
+});
+
 describe('order lookup', () => {
   it('makes concurrent changes conditional on the same strong ETag and preserves the creation receipt', async () => {
     const headers = { 'Idempotency-Key': 'conditional-update' };
@@ -233,12 +269,4 @@ describe('WebSocket limits', () => {
     expect(JSON.parse(String((await greeting)[0])).type).toBe('WELCOME');
     const done = once(next, 'close'); next.close(); await done;
   });
-});
-
-it('accepts minor units and rejects prices with excess precision before reserving a key', async () => {
-  const headers = { 'Idempotency-Key': 'price-retry' };
-  expect((await post('/api/v1/orders', { customerName: 'Sam', amount: 0.001 }, headers)).status).toBe(422);
-  const created = await post('/api/v1/orders', { customerName: 'Sam', amountMinor: 1, currency: 'KWD' }, headers);
-  expect(created.status).toBe(201);
-  expect(await created.json()).toMatchObject({ amount: 0.001, currency: 'KWD', amountMinor: 1 });
 });

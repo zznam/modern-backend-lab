@@ -10,6 +10,13 @@ export function objectInput(value: unknown, name: string): Record<string, any> {
   return value as Record<string, any>;
 }
 
+export function knownKeys(value: object, name: string, accepted: readonly string[]): void {
+  const unknown = Object.keys(value).find(key => !accepted.includes(key));
+  if (unknown !== undefined) {
+    throw new InputError(`Unknown ${name} field "${unknown}". Accepted fields: ${accepted.join(', ') || 'none'}`);
+  }
+}
+
 export function integerInput(value: unknown, name: string, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < min || value > max) {
     throw new InputError(`${name} must be an integer between ${min} and ${max}`);
@@ -59,6 +66,7 @@ export function experimentControls() {
 
 export function experimentInput(body: unknown): { experimentId: string; params: Record<string, any> } {
   const input = objectInput(body, 'Request body');
+  knownKeys(input, 'request', ['experimentId', 'params']);
   const experimentId = stringInput(input.experimentId, 'experimentId', 80);
   const params = objectInput(input.params === undefined ? {} : input.params, 'params');
   const bounds = EXPERIMENT_PARAM_BOUNDS;
@@ -84,6 +92,7 @@ export function experimentInput(body: unknown): { experimentId: string; params: 
   for (const [name, fields] of Object.entries(contexts)) {
     if (params[name] === undefined) continue;
     const context = objectInput(params[name], name);
+    knownKeys(context, name, Object.keys(fields));
     for (const [field, type] of Object.entries(fields)) {
       if (typeof context[field] !== type) throw new InputError(`${name}.${field} must be a ${type}`);
       if (type === 'number') integerInput(context[field], `${name}.${field}`, field === 'currentHourUtc' ? 0 : 1, field === 'currentHourUtc' ? 23 : 5);
