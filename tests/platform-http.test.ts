@@ -189,7 +189,7 @@ it('accepts minor units and rejects prices with excess precision before reservin
 describe('order lookup', () => {
   it('makes concurrent changes conditional on the same strong ETag and preserves the creation receipt', async () => {
     const headers = { 'Idempotency-Key': 'conditional-update' };
-    const payload = { customerName: 'Kai', amount: 9 };
+    const payload = { customerName: 'Kai' + '\u0001'.repeat(197), amount: 9 };
     const created = await post('/api/v1/orders', payload, headers);
     const receipt = await created.json() as { id: string };
     const url = base + '/api/v1/orders/' + receipt.id;
@@ -210,6 +210,8 @@ describe('order lookup', () => {
     const current = latest.headers.get('etag')!;
     expect(current).toBe(responses.find(r => r.ok)!.headers.get('etag'));
     expect(current).not.toBe(tag);
+    expect(current).toMatch(/^"/);
+    expect(latest.headers.get('content-encoding')).toBeNull();
     expect((await patch('COMPLETED', current)).status).toBe(200);
     expect(await (await post('/api/v1/orders', payload, headers)).json()).toEqual(receipt);
     expect(await (await fetch(url)).json()).toMatchObject({ status: 'COMPLETED' });
