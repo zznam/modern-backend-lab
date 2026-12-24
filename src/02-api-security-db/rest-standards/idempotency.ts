@@ -24,7 +24,7 @@ export class StorageFullError extends Error {}
 
 export class IdempotencyStore {
   private records = new Map<string, IdempotencyRecord>();
-  private defaultTtlMs = 60 * 1000; // 60 seconds TTL
+  private readonly defaultTtlMs = 60 * 1000; // 60 seconds TTL
 
   constructor(private readonly maxRecords = 10_000) {}
 
@@ -52,12 +52,13 @@ export class IdempotencyStore {
         throw new StorageFullError('Idempotency storage is full. Retry after existing keys expire.');
       }
       // First time seeing this key: Mark as PROCESSING
+      const createdAt = performance.timeOrigin + performance.now();
       this.records.set(key, {
         key,
         requestHash: this.hashPayload(payload),
         status: 'PROCESSING',
-        createdAt: Date.now(),
-        expiresAt: Date.now() + this.defaultTtlMs,
+        createdAt,
+        expiresAt: createdAt + this.defaultTtlMs,
       });
       return { action: 'PROCEED' };
     }
@@ -83,7 +84,7 @@ export class IdempotencyStore {
   }
 
   private evictExpired(): void {
-    const now = Date.now();
+    const now = performance.timeOrigin + performance.now();
     for (const [key, record] of this.records.entries()) {
       // Fixed TTL, insertion order, and no refresh on replay keep expirations ordered.
       if (record.expiresAt > now) break;
