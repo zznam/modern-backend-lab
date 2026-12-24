@@ -178,6 +178,27 @@ describe('experiment execution', () => {
   });
 });
 
+it('checks precision on the original price token before floating-point rounding', async () => {
+  const create = (price: string) => fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: `{"customerName":"A",${price}}`,
+  });
+  for (const price of ['"amount":9999999999999.991', '"amount":1.0000000000000001', '"amountMinor":999999999999999.01']) {
+    expect((await create(price)).status).toBe(422);
+  }
+  for (const price of ['"amount":9999999999999.9900', '"amount":29e-2', '"amountMinor":10.00']) {
+    expect((await create(price)).status).toBe(201);
+  }
+});
+
+it('accepts minor units and rejects prices with excess precision before reserving a key', async () => {
+  const headers = { 'Idempotency-Key': 'price-retry' };
+  expect((await post('/api/v1/orders', { customerName: 'Sam', amount: 0.001 }, headers)).status).toBe(422);
+  const created = await post('/api/v1/orders', { customerName: 'Sam', amountMinor: 1, currency: 'KWD' }, headers);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ amount: 0.001, currency: 'KWD', amountMinor: 1 });
+});
+
 describe('order lookup', () => {
   it('reads one order and revalidates it with ETags', async () => {
     const response = await fetch(base + '/api/v1/orders/ord_000042');
