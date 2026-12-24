@@ -305,6 +305,7 @@ app.post('/api/v1/orders', (req, res) => {
     if (result.idempotentReplay) {
       res.setHeader('X-Cache', 'IDEMPOTENT-HIT');
     }
+    res.setHeader('Cache-Control', 'private, no-cache, no-transform');
     res.setHeader('ETag', orderTag(result.order));
     res.status(result.statusCode).json(result.order);
   } catch (err: any) {
@@ -320,7 +321,8 @@ app.get('/api/v1/orders/:id', (req, res) => {
   if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
   const order = globalOrderDb.getById(id);
   if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
-  res.setHeader('Cache-Control', 'private, no-cache');
+  // Keep the strong validator usable for If-Match regardless of compression settings.
+  res.setHeader('Cache-Control', 'private, no-cache, no-transform');
   res.setHeader('ETag', orderTag(order));
   res.json(order);
 });
@@ -338,6 +340,7 @@ app.patch('/api/v1/orders/:id', (req, res) => {
     case 'stale': return sendProblem(req, res, 412, 'precondition-failed', 'Read the latest order and retry with its ETag');
     case 'forbidden': return sendProblem(req, res, 409, 'conflict', 'Order status transition is not allowed');
     case 'updated':
+      res.setHeader('Cache-Control', 'private, no-cache, no-transform');
       res.setHeader('ETag', orderTag(result.order));
       return res.json(result.order);
   }
