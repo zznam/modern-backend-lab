@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express, { type RequestHandler } from 'express';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
@@ -214,6 +214,31 @@ describe('experiment runner', () => {
     expect(await runner.run(pure, { a: 5, b: 5 }, context)).toEqual({ kind: 'busy' });
     release();
     expect(await slow).toMatchObject({ kind: 'ok', cache: 'BYPASS' });
+  });
+
+  it.each(['return', 'throw', 'serialize'])('rejects a synchronous deadline overrun during %s without caching it', async stage => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    try {
+      const runner = new ExperimentRunner({ maxConcurrent: 1, timeoutMs: 20, cacheEntries: 10, historySize: 10 });
+      const late = definition({ run: () => {
+        if (stage === 'serialize') return { toJSON: () => { clock.mockReturnValue(121); return 1; } };
+        clock.mockReturnValue(120);
+        if (stage === 'throw') throw new Error('late failure');
+        return 1;
+      } });
+      expect(await runner.run(late, {}, context)).toEqual({ kind: 'timeout', timeoutMs: 20 });
+      expect(runner.cachedResults()).toBe(0);
+      expect(runner.recent(2)).toMatchObject([{ outcome: 'timeout', cache: null }]);
+      expect(await runner.run(definition({ run: () => 2 }), {}, context)).toMatchObject({ kind: 'ok', cache: 'MISS' });
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('treats a literal timeout string as valid data', async () => {
+    const runner = new ExperimentRunner({ maxConcurrent: 1, timeoutMs: 1000, cacheEntries: 10, historySize: 10 });
+    const run = definition({ run: () => 'timeout' });
+    expect(await runner.run(run, {}, context)).toMatchObject({ kind: 'ok', body: { data: 'timeout' } });
   });
 
   it('times out slow runs but keeps their slot until the work finishes', async () => {
