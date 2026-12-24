@@ -1,6 +1,7 @@
 /**
  * RESTful API Standards, Pagination (Cursor vs Offset), Filtering, Versioning & Modeling
  */
+import { createHash } from 'node:crypto';
 import { IdempotencyStore } from './idempotency.js';
 
 export interface OrderItem {
@@ -12,12 +13,35 @@ export interface OrderItem {
   createdAt: string;
 }
 
+type Status = OrderItem['status'];
+const transitions: Record<Status, readonly Status[]> = {
+  PENDING: ['PROCESSING', 'CANCELLED'],
+  PROCESSING: ['COMPLETED', 'CANCELLED'],
+  COMPLETED: [],
+  CANCELLED: [],
+};
+
+export function orderTag(order: OrderItem): string {
+  return `"${createHash('sha256').update(JSON.stringify(order)).digest('base64url')}"`;
+}
+
+function firstGreater(dataset: readonly OrderItem[], orderNumber: number): number {
+  let low = 0;
+  let high = dataset.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (dataset[mid].orderNumber <= orderNumber) low = mid + 1;
+    else high = mid;
+  }
+  return low;
+}
+
 // In-Memory Simulated Database Table with 10,000 indexed records
 export class OrderDatabase {
   private readonly orders: OrderItem[] = [];
   private readonly byStatus = new Map<string, OrderItem[]>();
 
-  // Append-only, contiguous order numbers keep both indexes sorted without re-sorting.
+  // New orders append to both indexes in ascending order.
   private append(order: OrderItem): void {
     Object.freeze(order);
     this.orders.push(order);
@@ -100,14 +124,7 @@ export class OrderDatabase {
       if (!/^ord_\d+$/.test(decodedCursor)) throw new Error('Invalid cursor');
       const orderNumber = Number(decodedCursor.slice(4));
       // Seek the first greater key even if the cursor row is missing or excluded by a filter.
-      let low = 0;
-      let high = dataset.length;
-      while (low < high) {
-        const mid = Math.floor((low + high) / 2);
-        if (dataset[mid].orderNumber <= orderNumber) low = mid + 1;
-        else high = mid;
-      }
-      startIndex = low;
+      startIndex = firstGreater(dataset, orderNumber);
     }
 
     const data = dataset.slice(startIndex, startIndex + limit);
@@ -170,6 +187,27 @@ export class OrderDatabase {
       order: newOrder,
       idempotentReplay: false,
     };
+  }
+
+  // Check and replace synchronously. The frozen creation snapshot remains valid for POST retries.
+  public changeStatus(id: string, status: Status, ifMatch: string | undefined):
+    | { kind: 'updated'; order: OrderItem }
+    | { kind: 'missing' | 'required' | 'stale' | 'forbidden' } {
+    const current = this.getById(id);
+    if (!current) return { kind: 'missing' };
+    if (ifMatch === undefined) return { kind: 'required' };
+    const tag = orderTag(current);
+    if (!ifMatch.split(',').some(value => value.trim() === tag)) return { kind: 'stale' };
+    if (!transitions[current.status].includes(status)) return { kind: 'forbidden' };
+
+    const order = Object.freeze({ ...current, status });
+    const previous = this.byStatus.get(current.status)!;
+    const next = this.byStatus.get(status) ?? [];
+    previous.splice(firstGreater(previous, order.orderNumber) - 1, 1);
+    next.splice(firstGreater(next, order.orderNumber), 0, order);
+    this.byStatus.set(status, next);
+    this.orders[order.orderNumber - 1] = order;
+    return { kind: 'updated', order };
   }
 
   public getById(id: string): OrderItem | undefined {
