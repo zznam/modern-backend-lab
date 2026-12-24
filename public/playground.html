@@ -45,7 +45,13 @@
           </fieldset>
         </form>
         <section class="panel timeline" aria-labelledby="timeline-title">
-          <h2 id="timeline-title">Timeline</h2>
+          <div class="timeline-heading">
+            <h2 id="timeline-title">Timeline</h2>
+            <div class="actions">
+              <button type="button" id="undo" disabled>Undo</button>
+              <button type="button" id="redo" disabled>Redo</button>
+            </div>
+          </div>
           <label for="step">Inspect a step</label><select id="step"></select>
           <p id="observation"></p>
           <div class="actions">

@@ -62,7 +62,7 @@ Open **Systems playground** from the dashboard or visit `/playground.html`. Its 
 | Message delivery | Transactional outbox, consumer group | Replay a delivery after a relay crash or hand a partition to a new consumer after a rebalance. |
 | Operating systems | Buddy allocator, disk elevator | Follow a split block through coalescing or compare disk-head travel for the same request queue. |
 
-Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Each tab keeps its own command history when you reload. Simulations run in memory and use a deterministic starting state.
+Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Undo and Redo revisit the last 20 edits, including imports, branches and resets. Reloading or changing simulators clears the undo history. Each tab keeps its current commands when you reload. Simulations run in memory and use a deterministic starting state.
 
 Use **Export timeline** to download all executed steps and their inputs as JSON. To try a different decision, inspect an earlier step and choose **Export through this step**. Import that file in another tab to continue from the selected state while keeping the original run. A failed import preserves the current timeline.
 
