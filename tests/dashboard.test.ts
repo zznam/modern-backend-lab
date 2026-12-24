@@ -78,7 +78,7 @@ describe('Dashboard learning interactions', () => {
     ui.change('#topic-level', 'advanced');
     expect(ui.shown()).toHaveLength(Object.keys(curriculum.advanced).length);
     ui.change('#topic-search', 'raft');
-    expect(ui.shown()).toEqual(['consensus-quorum']);
+    expect(ui.shown()).toEqual(['raft-simulation', 'consensus-quorum']);
     ui.change('#topic-search', 'no-such-concept');
     expect(ui.shown()).toEqual([]);
     expect(ui.el('#no-topics').hidden).toBe(false);
