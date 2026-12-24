@@ -3,6 +3,7 @@
  * the experiment registry and the numeric control bounds. A new experiment or bound appears in the
  * document without a separate edit.
  */
+import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
 import { EXPERIMENTS, TRACKS } from '../experiments/registry.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
 
@@ -26,6 +27,12 @@ export function buildOpenApiDocument(version: string) {
     name, in: 'query', required: false, schema: { type: 'integer', minimum, maximum },
     description: `Used by: ${[...EXPERIMENTS.values()].filter(e => e.deterministic && e.controls.includes(name)).map(e => e.id).join(', ')}`,
   })).filter(parameter => !parameter.description.endsWith(': '));
+  const orderFields = {
+    customerName: { type: 'string', minLength: 1, maxLength: 200 },
+    amountMinor: { type: 'integer', minimum: 1, maximum: maxAmountMinor },
+    currency: { type: 'string', enum: orderCurrencies, default: 'USD' },
+    amount: { type: 'number', deprecated: true, exclusiveMinimum: 0, description: 'Major units, exact to the currency precision' },
+  };
   const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
 
   return {
@@ -55,7 +62,10 @@ export function buildOpenApiDocument(version: string) {
         post: {
           summary: 'Create an order; replays safely with Idempotency-Key',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
-          requestBody: { required: true, content: json({ type: 'object', required: ['customerName', 'amount'], properties: { customerName: { type: 'string' }, amount: { type: 'number' } } }) },
+          requestBody: { required: true, content: json({
+            type: 'object', required: ['customerName'], properties: orderFields,
+            oneOf: [{ required: ['amountMinor'] }, { required: ['amount'] }],
+          }) },
           responses: { 201: ok('Created', { $ref: '#/components/schemas/Order' }), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
         },
       },
@@ -135,7 +145,7 @@ export function buildOpenApiDocument(version: string) {
         OrderStatus: { type: 'string', enum: ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] },
         Order: {
           type: 'object',
-          properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, customerName: { type: 'string' }, amount: { type: 'number' }, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
+          properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, ...orderFields, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
         },
         ExperimentRequest: {
           type: 'object', required: ['experimentId'],

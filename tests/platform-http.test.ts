@@ -206,3 +206,11 @@ describe('WebSocket limits', () => {
     const done = once(next, 'close'); next.close(); await done;
   });
 });
+
+it('accepts minor units and rejects prices with excess precision before reserving a key', async () => {
+  const headers = { 'Idempotency-Key': 'price-retry' };
+  expect((await post('/api/v1/orders', { customerName: 'Sam', amount: 0.001 }, headers)).status).toBe(422);
+  const created = await post('/api/v1/orders', { customerName: 'Sam', amountMinor: 1, currency: 'KWD' }, headers);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ amount: 0.001, currency: 'KWD', amountMinor: 1 });
+});

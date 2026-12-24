@@ -2,8 +2,11 @@
  * RESTful API Standards, Pagination (Cursor vs Offset), Filtering, Versioning & Modeling
  */
 import { IdempotencyStore } from './idempotency.js';
+import { orderPrice, type Currency, type PriceInput } from './order-money.js';
 
 export interface OrderItem {
+  amountMinor: number;
+  currency: Currency;
   id: string;
   orderNumber: number;
   customerName: string;
@@ -43,7 +46,7 @@ export class OrderDatabase {
         id: `ord_${i.toString().padStart(6, '0')}`,
         orderNumber: i,
         customerName: `Customer ${i}`,
-        amount: Math.round((10 + (i % 500) * 1.5) * 100) / 100,
+        ...orderPrice({ amountMinor: 1000 + (i % 500) * 150 }),
         status: statuses[i % statuses.length],
         createdAt: new Date(baseTime + i * 1000).toISOString(),
       });
@@ -127,16 +130,15 @@ export class OrderDatabase {
   }
 
   public createOrder(
-    payload: { customerName: string; amount: number },
+    payload: { customerName: string } & PriceInput,
     idempotencyKey?: string
   ): { statusCode: number; order: OrderItem; idempotentReplay: boolean } {
-    if (!payload || typeof payload.customerName !== 'string' || !payload.customerName.trim() || payload.customerName.length > 200
-      || typeof payload.amount !== 'number' || !Number.isFinite(payload.amount) || payload.amount <= 0) {
-      throw new Error('422 Unprocessable: customerName and a finite positive amount are required');
+    if (!payload || typeof payload.customerName !== 'string' || !payload.customerName.trim() || payload.customerName.length > 200) {
+      throw new Error('422 Unprocessable: customerName must contain 1 to 200 characters');
     }
-    payload = { customerName: payload.customerName.trim(), amount: payload.amount };
+    const normalized = { customerName: payload.customerName.trim(), ...orderPrice(payload) };
     if (idempotencyKey) {
-      const check = this.idempotencyStore.acquireOrCheck(idempotencyKey, payload);
+      const check = this.idempotencyStore.acquireOrCheck(idempotencyKey, normalized);
       if (check.action === 'CONFLICT_IN_FLIGHT') {
         throw new Error('409 Conflict: An order request with this idempotency key is already currently processing.');
       }
@@ -153,8 +155,7 @@ export class OrderDatabase {
     const newOrder: OrderItem = {
       id: newId,
       orderNumber: this.orders.length + 1,
-      customerName: payload.customerName,
-      amount: payload.amount,
+      ...normalized,
       status: 'PENDING',
       createdAt: new Date().toISOString(),
     };
