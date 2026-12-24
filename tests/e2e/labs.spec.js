@@ -85,3 +85,28 @@ for (const action of ['cancel', 'timeout']) {
     await expect(page.locator('#journey-xp')).toHaveText('20 XP');
   });
 }
+
+test('copy lab settings and reopen the exact controls without running the lab', async ({ page, context }) => {
+  await page.goto('/?unrelated=discard#lsm-compaction');
+  await page.evaluate(() => { Object.defineProperty(navigator, 'clipboard', { value: undefined }); });
+  await page.locator('#param-memtableLimit').fill('2');
+  await page.locator('#param-compaction').selectOption('0');
+  await page.locator('#copy-settings').click();
+  const url = await page.locator('#manual-link').inputValue();
+  expect(new URL(url).search).toBe('');
+  const reader = await context.newPage();
+  await reader.goto(url);
+  await expect(reader.locator('#param-memtableLimit')).toHaveValue('2');
+  await expect(reader.locator('#param-compaction')).toHaveValue('0');
+  await expect(reader.locator('#exec-status')).toHaveText('Idle (Ready)');
+  await reader.goto('/#lsm-compaction?memtableLimit=4&compaction=1');
+  await expect(reader.locator('#param-memtableLimit')).toHaveValue('4');
+  await reader.goto('/#lsm-compaction');
+  await expect(reader.locator('#param-memtableLimit')).toHaveValue('3');
+  await page.locator('#copy-link').click();
+  expect(new URL(await page.locator('#manual-link').inputValue()).hash).toBe('#lsm-compaction');
+  await page.goto('/?unrelated=discard#worker-threads');
+  await page.locator('#param-limit').fill('5e3');
+  await page.locator('#copy-settings').click();
+  await expect(page.locator('#manual-link')).toHaveValue(/#worker-threads\?limit=5000$/);
+});

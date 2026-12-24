@@ -52,14 +52,14 @@ it('publishes artifact discovery metadata with directly usable tool IDs and exam
 });
 
 describe('Systems playground HTTP contract', () => {
-  it('publishes 216 distinct operations and replays every guided example', async () => {
+  it('publishes 225 distinct operations and replays every guided example', async () => {
     type Entry = { id: string; initialState: unknown; actions: { id: string }[]; example: { action: string }[] };
     const catalog = await fetch(base + '/api/playground');
     const { labs, maxSteps } = await catalog.json() as { labs: Entry[]; maxSteps: number };
     expect(maxSteps).toBe(60);
-    expect(labs).toHaveLength(24);
+    expect(labs).toHaveLength(25);
     const ids = labs.flatMap(lab => lab.actions.map(action => lab.id + '/' + action.id));
-    expect(new Set(ids).size).toBe(216);
+    expect(new Set(ids).size).toBe(225);
     for (const lab of labs) {
       expect(lab.actions).toHaveLength(9);
       expect(lab.example.length).toBeGreaterThan(1);
@@ -124,6 +124,23 @@ describe('Engineering workbench HTTP contract', () => {
         inputs: Object.fromEntries(tool.inputs.map(f => [f.key, f.default])) });
       expect(Number.isFinite(result.value)).toBe(true);
     }
+  });
+
+  it('compares inputs with the same model, bounds and units as individual calculations', async () => {
+    const path = '/api/workbench/bandwidth-delay-product/compare';
+    const body = { inputs: { rate: 1000, rtt: 40 }, field: 'rtt', values: [40, 0, 80] };
+    const response = await post(path, body);
+    expect(await response.json()).toMatchObject({ reference: 5000000, unit: 'bytes', rows: [
+      { input: 40, value: 5000000, delta: 0 }, { input: 0, value: 0, delta: -5000000 },
+      { input: 80, value: 10000000, delta: 5000000 },
+    ] });
+    for (const patch of [{ values: [1] }, { values: Array(13).fill(1) }, { field: 'other' },
+      { values: [1, null] }, { values: [1, -1] }, { extra: 1 }, { inputs: { rate: -1 } }]) {
+      expect((await post(path, { ...body, ...patch })).status).toBe(400);
+    }
+    const invalid = await post('/api/workbench/partition-remap/compare', { inputs: {}, field: 'before', values: [3, 4.5] });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('Value 2') });
   });
 
   it('rejects out-of-range, fractional integer, mistyped, and unknown inputs', async () => {

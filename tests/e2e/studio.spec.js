@@ -62,9 +62,26 @@ test('backs up and previews restores, respects preferences, and avoids narrow-la
   await page.screenshot({path:`/tmp/backend-studio-${test.info().project.name}.png`,fullPage:true});
 });
 
-test('rejects invalid pending scenarios atomically and keeps zero-valued controls',async({page})=>{
-  await page.goto('/');await page.evaluate(()=>localStorage.setItem('backend-lab-pending-scenario',JSON.stringify({topic:'lsm-compaction',params:{memtableLimit:2,compaction:0}})));await page.reload();await expect(page.locator('#param-compaction')).toHaveValue('0');await expect(page.locator('#param-memtableLimit')).toHaveValue('2');
-  await page.evaluate(()=>localStorage.setItem('backend-lab-pending-scenario',JSON.stringify({topic:'lsm-compaction',params:{memtableLimit:999,compaction:0}})));await page.reload();await expect(page.locator('#param-memtableLimit')).toHaveValue('3');await expect(page.locator('#param-compaction')).toHaveValue('1');await expect(page.locator('#studio-capture-feedback')).toContainText('Defaults restored');
+test('loads Studio settings atomically, preserves zero and ignores stale handoffs', async ({ page }) => {
+  await open(page, 'scenarios');
+  await page.evaluate(() => {
+    localStorage.setItem('backend-lab-pending-scenario', JSON.stringify({topic:'consistent-hashing',params:{keyCount:100}}));
+    localStorage.setItem('backend-lab-studio-v1', JSON.stringify({scenarios: [
+      { id:'valid', title:'Zero', topic:'lsm-compaction', params:{memtableLimit:2,compaction:0} },
+      { id:'invalid', title:'Outside bounds', topic:'lsm-compaction', params:{memtableLimit:999,compaction:0} },
+    ]}));
+  });
+  await page.reload();
+  await card(page,'Zero').getByRole('button',{name:'Load in lab'}).click();
+  await expect(page.locator('#param-compaction')).toHaveValue('0');
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('2');
+  await open(page,'scenarios');
+  await card(page,'Outside bounds').getByRole('button',{name:'Load in lab'}).click();
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('3');
+  await expect(page.locator('#param-compaction')).toHaveValue('1');
+  await expect(page.locator('#link-feedback')).toContainText('Defaults restored');
+  await page.reload();
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('3');
 });
 
 test('does not record failed or canceled runs and supports capture opt-out',async({page})=>{
@@ -124,4 +141,28 @@ test('keeps both drafts when two tabs edit the same note', async ({ page, contex
   await page.reload();
   await expect(card(page, 'First draft')).toBeVisible();
   await expect(card(page, 'Second draft')).toBeVisible();
+});
+
+test('review flagged and unanswered questions before confirming submission', async ({ page }) => {
+  await open(page,'exams');
+  await page.getByRole('button',{name:'Start exam'}).click();
+  await page.locator('[data-action="answer"]').first().click();
+  await page.getByRole('button',{name:'Flag for review'}).click();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  const submit = page.getByRole('button',{name:'Submit exam',exact:true});
+  await submit.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('1 of 10 answered');
+  await expect(dialog).not.toContainText('Correct answer');
+  await dialog.getByText('Flagged for review (1)').click();
+  await dialog.getByRole('button',{name:/^Question 1 ·/}).click();
+  await expect(page.locator('.question-nav [aria-current]')).toHaveAttribute('data-id','0');
+  await page.getByRole('button',{name:'Clear answer'}).click();
+  await submit.click();
+  await dialog.getByText('Unanswered (10)').click();
+  await dialog.getByRole('button',{name:/^Question 3 ·/}).click();
+  await expect(page.locator('.question-nav [aria-current]')).toHaveAttribute('data-id','2');
+  await submit.click();
+  await dialog.getByRole('button',{name:'Confirm',exact:true}).click();
+  await expect(page.locator('#studio-content')).toContainText('0 / 10 correct');
 });

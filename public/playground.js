@@ -13,6 +13,25 @@ let steps = [];
 let position = 0;
 let request;
 let needsRestore = false;
+// Keep only commands and the inspected step, never copies of potentially large state snapshots.
+const past = [];
+const future = [];
+function checkpoint() {
+  if (needsRestore) return;
+  past.push({ commands, position });
+  if (past.length > 20) past.shift();
+  future.length = 0;
+}
+function travel(from, to, label) {
+  const target = from.at(-1);
+  if (!target || request || needsRestore) return;
+  run(target.commands, label, () => {
+    // Commit the move only after the server validates and replays the target.
+    to.push({ commands, position });
+    from.pop();
+    return target.position;
+  });
+}
 
 function directory() {
   const query = get('search').value.toLowerCase().trim();
@@ -63,6 +82,8 @@ function fields() {
 
 function controls() {
   const busy = !!request;
+  get('undo').disabled = busy || needsRestore || !past.length;
+  get('redo').disabled = busy || needsRestore || !future.length;
   get('editor').disabled = busy || needsRestore || position !== steps.length || steps.length >= maxSteps;
   get('example').disabled = busy || needsRestore;
   get('import').disabled = busy;
@@ -116,7 +137,7 @@ function save() {
     get('save-note').textContent = 'Tab storage is unavailable. This timeline is kept in memory.';
   }
 }
-async function run(commandSource, verb = 'Ran') {
+async function run(commandSource, verb = 'Ran', commit = checkpoint) {
   const controller = new AbortController();
   request = controller;
   controls();
@@ -131,9 +152,10 @@ async function run(commandSource, verb = 'Ran') {
     const result = await response.json();
     if (controller.signal.aborted) return;
     if (!response.ok) throw new Error(result.error || 'Replay failed. Try again.');
+    const restoredPosition = commit();
     commands = next;
     steps = result.steps;
-    position = steps.length;
+    position = restoredPosition ?? steps.length;
     needsRestore = false;
     save();
     timeline();
@@ -163,6 +185,7 @@ function restore() {
 function navigate(focus) {
   request?.abort();
   request = undefined;
+  past.length = future.length = 0;
   lab = labs.find(item => item.id === location.hash.slice(1));
   get('directory').hidden = !!lab;
   get('lab').hidden = !lab;
@@ -235,6 +258,7 @@ get('timeline-file').addEventListener('change', () => {
 get('step').addEventListener('change', () => { position = Number(get('step').value); inspect(); });
 get('rewind').addEventListener('click', () => {
   if (!confirm('Discard later steps and continue from this point?')) return;
+  checkpoint();
   commands = commands.slice(0, position);
   steps = steps.slice(0, position);
   save(); timeline();
@@ -242,10 +266,13 @@ get('rewind').addEventListener('click', () => {
 });
 get('restart').addEventListener('click', () => {
   if (!confirm('Clear this simulator’s timeline and start over?')) return;
+  checkpoint();
   commands = []; steps = []; position = 0; needsRestore = false;
   save(); timeline();
   get('status').textContent = 'Started a new timeline.';
 });
+get('undo').addEventListener('click', () => travel(past, future, 'Undid edit. Restored'));
+get('redo').addEventListener('click', () => travel(future, past, 'Redid edit. Restored'));
 get('retry').addEventListener('click', restore);
 get('search').addEventListener('input', directory);
 document.querySelector('.skip').addEventListener('click', event => { event.preventDefault(); get('main').focus(); });

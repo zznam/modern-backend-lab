@@ -49,7 +49,7 @@ The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, an
 
 ## Systems playground
 
-Open **Systems playground** from the dashboard or visit `/playground.html`. Its 24 simulators offer **216 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
+Open **Systems playground** from the dashboard or visit `/playground.html`. Its 25 simulators offer **225 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
 
 | Area | Simulators | Example decisions |
 | --- | --- | --- |
@@ -57,12 +57,12 @@ Open **Systems playground** from the dashboard or visit `/playground.html`. Its 
 | Data management | Ledger transactions, index builder and query planner, schema rollout, versioned object bucket | Roll back to a savepoint, finish an index build, verify a backfill before switching reads, or restore an object version. |
 | Service operations | Staged deployment, incident command, feature flag release, service discovery | Shift canary traffic, assign an incident task, evaluate a targeting rule, or route around an unavailable zone. |
 | Storage internals | Point-in-time recovery, slotted page, LSM tree, buffer pool | Restore to a log position, compact a fragmented page, follow a deletion through compaction, or try to evict a pinned frame. |
-| Traffic management | HTTP cache revalidation, connection pool | Compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
+| Traffic management | HTTP cache revalidation, connection pool, circuit breaker recovery | Test a half-open probe, compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
 | Control planes | Cluster scheduler, alert evaluator | Place a workload within node capacity or follow an alert from its first threshold breach to notification. |
 | Message delivery | Transactional outbox, consumer group | Replay a delivery after a relay crash or hand a partition to a new consumer after a rebalance. |
 | Operating systems | Buddy allocator, disk elevator | Follow a split block through coalescing or compare disk-head travel for the same request queue. |
 
-Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Each tab keeps its own command history when you reload. Simulations run in memory and use a deterministic starting state.
+Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Undo and Redo revisit the last 20 edits, including imports, branches and resets. Reloading or changing simulators clears the undo history. Each tab keeps its current commands when you reload. Simulations run in memory and use a deterministic starting state.
 
 Use **Export timeline** to download all executed steps and their inputs as JSON. To try a different decision, inspect an earlier step and choose **Export through this step**. Import that file in another tab to continue from the selected state while keeping the original run. A failed import preserves the current timeline.
 
@@ -88,6 +88,8 @@ Open **Engineering workbench** from the dashboard or visit `/workbench.html` to 
 | Media delivery | 18 | Plan encoding and packaging, estimate playback stalls, or size a live rewind window. |
 
 For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
+
+Open **Compare input values** below a result to vary one field across 2–12 values. For example, compare round trips of `10, 20, 40, 80` ms and choose **Use** to apply a row. The changes are relative to the current worksheet. The API accepts `POST /api/workbench/:id/compare` with `{"inputs":{"rate":1000,"rtt":40},"field":"rtt","values":[10,20,40,80]}` for the bandwidth-delay product.
 
 API clients can discover field names, units, bounds, and defaults with `GET /api/workbench`. Post a JSON object to the calculator's endpoint to override individual defaults. The response includes the effective inputs, numeric result, label, and unit.
 
@@ -255,6 +257,8 @@ Open **Learning journey** in the header (or `/#journey`) for:
 - **Achievements:** ten milestones with earned/locked filters and visible requirements. New milestones reward a three-day best streak, a weekly claim, exploring all difficulty levels, and five advanced completions. Completion-based badges reflect current progress, including undo; historical streak and claim badges remain earned.
 - **Quest hub:** six tabs add [56 documented gamification features](docs/GAMIFICATION.md), with 13 campaigns covering all 52 labs, 12 knowledge checks, daily featured labs, focus sprints, eight claimable milestones, and seven cosmetic rewards. Personalize a profile, earn coins, organize favorites and a practice queue, rate confidence, write searchable reflections, and inspect mastery, weekly goals, and monthly activity. The lab toolbar opens the current topic's notebook and shows active campaign/sprint progress. Successful runs advance the queue; failed or abandoned requests never advance quests.
 
+**Copy settings link** shares the selected lab’s numeric controls in the URL fragment. For example, `/#lsm-compaction?memtableLimit=2&compaction=0` opens with compaction disabled. Recipients can review settings before selecting Run. Invalid or repeated settings restore the lab defaults. **Copy topic link** always opens the default example.
+
 Journey and quest progress share the existing browser-local learning record. Earlier completions automatically count toward XP; historical runs and dates are not invented. The original journey stores topic IDs, activity dates, preferences, and reward claims. Quest data also includes your optional alias, notes, confidence, queue, and cosmetics. No learning history or reflections are sent to a server. The separate Study studio stores successful experiment results locally when history capture is enabled. A blocked or full local store falls back to session-only progress. Date-based goals refresh when the tab regains focus and once a minute while visible.
 
 Use **Quest hub → Progress** to download a JSON backup or merge a supported backup of up to 200 KB. Backups include both journey progress and private reflections; keep them somewhere you trust. Resetting the quest hub requires a second confirmation and clears its profile, notes, and rewards while retaining the original journey's runs, completions, and bonuses. Rewards are derived from distinct learning actions and cannot be duplicated by repeat clicks or importing the same backup twice. These are personal learning records, not verified proficiency scores or a competitive leaderboard.
@@ -262,6 +266,8 @@ Use **Quest hub → Progress** to download a JSON backup or merge a supported ba
 ### Study studio — 120 additional MVP capabilities
 
 Open **Study studio** in the header or visit `/studio.html`. The workspace adds persistent experiment history and comparisons, reusable scenarios, an evidence notebook, scheduled flashcards, dated learning plans, resumable practice exams, a searchable reference library, a code shelf, structured architecture decisions, and local analytics and preferences. See the [120-capability acceptance inventory](docs/study-studio-features.md) for the exact scope and test coverage.
+
+In **Practice exams**, choose **Submit exam** to review unanswered and flagged questions before confirming. Select a question to go back to it, or clear an answer to leave it unanswered. Timed exams keep counting down during review.
 
 Successful runs are captured locally by default. Studio → Settings lets you disable capture or choose 25, 50, or 100 retained runs, including pins. Saved scenarios load settings into the original lab for review and never auto-run. Full backups and collection exports are available; imports show a preview and offer merge or replacement. Studio data uses its own browser-local record and never leaves the browser. Resetting it retains the original learning journey and quest progress.
 

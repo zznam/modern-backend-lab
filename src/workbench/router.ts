@@ -39,6 +39,12 @@ function readValues(calculator: Calculator, supplied: unknown): Record<string, n
   }));
 }
 
+function calculate(calculator: Calculator, inputs: Record<string, number>) {
+  const value = calculator.calculate(inputs);
+  if (!Number.isFinite(value)) throw new InputError('These inputs have no finite result for this model');
+  return value;
+}
+
 export const workbenchRouter = Router();
 
 workbenchRouter.get('/', (_req, res) => {
@@ -50,7 +56,35 @@ workbenchRouter.post('/:id', (req, res) => {
   const calculator = byId.get(req.params.id);
   if (!calculator) return res.status(404).json({ error: 'Unknown calculator' });
   const inputs = readValues(calculator, req.body);
-  const value = calculator.calculate(inputs);
-  if (!Number.isFinite(value)) throw new InputError('These inputs have no finite result for this model');
+  const value = calculate(calculator, inputs);
   res.json({ id: calculator.id, inputs, ...calculator.output, value });
+});
+
+workbenchRouter.post('/:id/compare', (req, res) => {
+  const calculator = byId.get(req.params.id);
+  if (!calculator) return res.status(404).json({ error: 'Unknown calculator' });
+  const body = objectInput(req.body, 'Comparison');
+  if (Object.keys(body).some(key => !['inputs', 'field', 'values'].includes(key))) {
+    throw new InputError('Unexpected comparison property');
+  }
+  const field = calculator.inputs.find(input => input.key === body.field);
+  if (!field) throw new InputError('Select a calculator input to vary');
+  if (!Array.isArray(body.values) || body.values.length < 2 || body.values.length > 12) {
+    throw new InputError('Compare 2 to 12 values');
+  }
+  const inputs = readValues(calculator, body.inputs);
+  const reference = calculate(calculator, inputs);
+  const rows = body.values.map((input: unknown, index: number) => {
+    try {
+      const variant = readValues(calculator, { ...inputs, [field.key]: input });
+      const value = calculate(calculator, variant);
+      const delta = value - reference;
+      if (!Number.isFinite(delta)) throw new InputError('Difference exceeds numeric range');
+      return { input, value, delta };
+    } catch (error) {
+      if (error instanceof InputError) throw new InputError(`Value ${index + 1}: ${error.message}`);
+      throw error;
+    }
+  });
+  res.json({ id: calculator.id, inputs, field: field.key, ...calculator.output, reference, rows });
 });
