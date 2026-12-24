@@ -30,6 +30,18 @@ export const httpRequestDurationSeconds = new client.Histogram({
   registers: [metricsRegistry],
 });
 
+export const ordersStored = new client.Gauge({
+  name: 'orders_stored',
+  help: 'Orders in this process, including seeded records',
+  registers: [metricsRegistry],
+});
+
+export const orderIdempotencyRecords = new client.Gauge({
+  name: 'order_idempotency_records',
+  help: 'Unexpired order idempotency records in this process',
+  registers: [metricsRegistry],
+});
+
 // 3. Gauge: Database Pool Active Connections
 export const dbPoolActiveConnections = new client.Gauge({
   name: 'db_connection_pool_active',
@@ -91,17 +103,5 @@ export const wsEventsTotal = new client.Counter({
 export const eventLoopLagMs = new client.Gauge({
   name: 'event_loop_lag_ms',
   help: 'Recent p99 event-loop delay in milliseconds, as seen by the load shedder',
-  registers: [metricsRegistry],
-});
-
-export const ordersStored = new client.Gauge({
-  name: 'orders_stored',
-  help: 'Orders in this process, including seeded records',
-  registers: [metricsRegistry],
-});
-
-export const orderIdempotencyRecords = new client.Gauge({
-  name: 'order_idempotency_records',
-  help: 'Unexpired order idempotency records in this process',
   registers: [metricsRegistry],
 });
