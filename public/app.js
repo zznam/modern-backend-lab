@@ -481,24 +481,95 @@ document.getElementById('prerequisites').addEventListener('click', event => {
   const link = event.target.closest('[data-topic]');
   if (link) selectExperiment(link.dataset.topic);
 });
-document.getElementById('copy-link').addEventListener('click', async () => {
+function clearSharedSettings() {
+  document.getElementById('manual-link').hidden = true;
+  document.getElementById('link-feedback').textContent = '';
+  if (location.hash.includes('?')) history.replaceState(null, '', '#' + currentExpKey);
+}
+
+async function copyLabLink(includeSettings) {
   const feedback = document.getElementById('link-feedback');
+  const manual = document.getElementById('manual-link');
+  manual.hidden = true;
+  const url = new URL(location.origin);
+  url.pathname = location.pathname;
+  url.hash = currentExpKey;
+  if (includeSettings) {
+    const controls = [...controlsContainer.querySelectorAll('input, select')];
+    if (controls.some(input => !input.reportValidity())) return;
+    url.hash += '?' + new URLSearchParams(EXPERIMENTS_CONFIG[currentExpKey].getParams());
+  }
+  const version = selectionVersion;
   try {
-    await navigator.clipboard.writeText(location.href);
-    feedback.textContent = 'Link copied';
-  } catch { feedback.textContent = 'Copy the topic URL from the address bar.'; }
-});
+    await navigator.clipboard.writeText(url.href);
+    if (version === selectionVersion) feedback.textContent = includeSettings ? 'Settings link copied' : 'Link copied';
+  } catch {
+    if (version !== selectionVersion) return;
+    manual.value = url.href;
+    manual.hidden = false;
+    manual.focus();
+    manual.select();
+    feedback.textContent = 'Link selected. Use your device’s copy command.';
+  }
+}
+document.getElementById('copy-link').addEventListener('click', () => copyLabLink(false));
+document.getElementById('copy-settings').addEventListener('click', () => copyLabLink(true));
 
 function hashTopic() {
-  try { return decodeURIComponent(location.hash.slice(1)); } catch { return ''; }
+  try { return decodeURIComponent(location.hash.slice(1).split('?')[0]); } catch { return ''; }
 }
-window.addEventListener('hashchange', () => {
+
+// The dashboard and Studio use the same numeric controls, including older DOM aliases.
+const controlAliases = {
+  'cache-stampede': { concurrency: 'param-stampede-concurrency' },
+  'consistent-hashing': { keyCount: 'param-hash-keys' },
+  'load-stress-benchmark': { totalRequests: 'param-stress-reqs', concurrency: 'param-stress-concurrency' },
+};
+function applySettings(entries) {
+  const supported = EXPERIMENTS_CONFIG[currentExpKey].getParams?.() || {};
+  const seen = new Set();
+  for (const [key, raw] of entries) {
+    if (!Object.hasOwn(supported, key) || seen.has(key)) throw new Error('Unknown or repeated setting.');
+    seen.add(key);
+    const control = document.getElementById(controlAliases[currentExpKey]?.[key] || 'param-' + key);
+    if (!control || !/^\d+$/.test(String(raw)) || !Number.isSafeInteger(Number(raw))) throw new Error('Invalid numeric setting.');
+    control.value = String(Number(raw));
+  }
+  if (currentExpKey === 'consensus-quorum') {
+    document.getElementById('param-availableNodes').max = Number(document.getElementById('param-clusterSize').value) - 1;
+  }
+  if ([...controlsContainer.querySelectorAll('input, select')].some(input => input.value === '' || !input.validity.valid)) {
+    throw new Error('A value is outside the current lab limits.');
+  }
+  updateScenarioSelection();
+}
+
+function loadLinkedSettings() {
+  const separator = location.hash.indexOf('?');
+  if (separator < 0 || hashTopic() !== currentExpKey) return;
+  try {
+    const query = location.hash.slice(separator + 1);
+    if (!query || query.length > 2048) throw new Error('Invalid settings link.');
+    applySettings(new URLSearchParams(query));
+    resetRunDisplay('Shared settings loaded. Review the values before running the experiment.');
+    document.getElementById('link-feedback').textContent = 'Shared settings loaded.';
+  } catch {
+    selectExperiment(currentExpKey, false);
+    clearSharedSettings();
+    document.getElementById('link-feedback').textContent = 'Invalid settings link. Defaults restored.';
+  }
+}
+
+window.addEventListener('hashchange', event => {
   const key = hashTopic();
   if (key === 'journey') {
     if (document.getElementById('journey-view').hidden) showJourney();
-  }
-  else if (navItems.some(item => item.dataset.exp === key) && (key !== currentExpKey || !document.getElementById('journey-view').hidden)) selectExperiment(key);
-  else if (!key) selectExperiment(currentExpKey);
+  } else if (navItems.some(item => item.dataset.exp === key)) {
+    if (location.hash.includes('?') || event.oldURL?.split('#')[1]?.includes('?') || key !== currentExpKey || !document.getElementById('journey-view').hidden) {
+      selectExperiment(key, false);
+      loadLinkedSettings();
+    }
+  } else if (!key) selectExperiment(currentExpKey);
 });
 
 // Global keyboard shortcuts: / or Cmd/Ctrl+K to focus search, Esc to clear,
@@ -596,7 +667,7 @@ function selectExperiment(key, updateHash = true) {
   });
   currentExpKey = key;
   const cfg = EXPERIMENTS_CONFIG[key];
-  if (updateHash && hashTopic() !== key) location.hash = key;
+  if (updateHash && location.hash !== '#' + key) location.hash = key;
   document.title = `${cfg.title} | Backend Lab`;
 
   expCategoryEl.textContent = cfg.category;
@@ -608,11 +679,14 @@ function selectExperiment(key, updateHash = true) {
     ? '<span>Builds on:</span> ' + cfg.prerequisites.map(topic => `<button class="topic-link" data-topic="${topic}">${escapeHtml(EXPERIMENTS_CONFIG[topic].title)}</button>`).join('')
     : '<span>No prerequisites · start here</span>';
   document.getElementById('link-feedback').textContent = '';
+  document.getElementById('manual-link').hidden = true;
+  document.getElementById('copy-settings').hidden = !cfg.getParams;
   document.getElementById('quest-lab-feedback').textContent = '';
   controlsContainer.innerHTML = cfg.controlsHtml || '<span style="color:var(--text-dim);font-size:13px;">No custom parameters required for this experiment.</span>';
   if (cfg.controlsHtml) {
     controlsContainer.insertAdjacentHTML('beforeend', '<button type="button" class="reset-params-btn" id="reset-params-btn" title="Reset parameters to initial defaults">Reset parameters</button>');
     document.getElementById('reset-params-btn')?.addEventListener('click', () => {
+      clearSharedSettings();
       selectExperiment(key, false);
     });
   }
@@ -694,12 +768,14 @@ scenarioContainer.addEventListener('click', event => {
   if (!button) return;
   const scenario = EXPERIMENTS_CONFIG[currentExpKey].scenarios[Number(button.dataset.scenario)];
   for (const [key, value] of Object.entries(scenario.params)) document.getElementById(`param-${key}`).value = String(value);
+  clearSharedSettings();
   resetRunDisplay('Scenario settings applied. Predict the outcome, then run the experiment.');
   updateScenarioSelection();
 });
 
 ['input', 'change'].forEach(type => controlsContainer.addEventListener(type, event => {
   if (!event.target.matches('input, select')) return;
+  clearSharedSettings();
   resetRunDisplay('Settings changed. Run the experiment to see results for these settings.');
   updateScenarioSelection();
 }));
@@ -1069,7 +1145,8 @@ pathSelect.value = Object.hasOwn(LEARNING_PATHS, savedLearning.path) ? savedLear
 const linkedTopic = hashTopic();
 const initialTopic = navItems.some(item => item.dataset.exp === linkedTopic) ? linkedTopic
   : navItems.some(item => item.dataset.exp === savedLearning.lastTopic) ? savedLearning.lastTopic : 'event-loop';
-selectExperiment(initialTopic, linkedTopic !== 'journey');
+selectExperiment(initialTopic, linkedTopic !== 'journey' && linkedTopic !== initialTopic);
+loadLinkedSettings();
 if (linkedTopic === 'journey') showJourney(false);
 // Refresh date-based quests after returning to a tab or crossing midnight.
 window.addEventListener('focus', () => journey.render());

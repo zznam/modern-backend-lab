@@ -822,3 +822,6 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--acce
 .search-box-wrapper { position: relative; width: 100%; display: flex; align-items: center; }
 .search-kbd { position: absolute; right: 10px; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: 4px; padding: 2px 6px; font-size: 11px; font-family: var(--font-mono); color: var(--text-dim); pointer-events: none; }
 
+
+#manual-link { width: min(180px, 100%); }
+#manual-link[hidden], #copy-settings[hidden] { display: none; }
