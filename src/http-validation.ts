@@ -64,11 +64,13 @@ export function experimentControls() {
   );
 }
 
-export function experimentInput(body: unknown): { experimentId: string; params: Record<string, any> } {
+export function experimentInput(body: unknown, fieldsFor: (id: string) => readonly string[] | undefined): { experimentId: string; params: Record<string, any> } {
   const input = objectInput(body, 'Request body');
   knownKeys(input, 'request', ['experimentId', 'params']);
   const experimentId = stringInput(input.experimentId, 'experimentId', 80);
   const params = objectInput(input.params === undefined ? {} : input.params, 'params');
+  const accepted = fieldsFor(experimentId);
+  if (accepted) knownKeys(params, 'params', accepted);
   const bounds = EXPERIMENT_PARAM_BOUNDS;
   for (const [key, range] of Object.entries(bounds)) {
     if (params[key] !== undefined) integerInput(params[key], key, ...range);

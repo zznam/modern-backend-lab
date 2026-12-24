@@ -1,0 +1,52 @@
+# Availability and network policy for the API pods.
+---
+# Voluntary disruptions (node drains, cluster upgrades) may remove at most one replica at a time.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: modern-backend-lab-pdb
+  labels:
+    app: modern-backend-lab
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: modern-backend-lab
+---
+# Default deny, then allow only what the API needs: HTTP from the ingress controller and the
+# Prometheus scraper, and egress to DNS, PostgreSQL, Redis and the OTLP collector.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: modern-backend-lab-netpol
+  labels:
+    app: modern-backend-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: modern-backend-lab
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitoring
+      ports:
+        - protocol: TCP
+          port: 4000
+  egress:
+    - ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 4318
