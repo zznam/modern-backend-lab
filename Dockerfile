@@ -20,7 +20,11 @@ WORKDIR /app
 
 # dumb-init for PID 1 signals; bash, procps, iproute2 for live-troubleshoot.sh
 # apk upgrade applies Alpine security fixes published after the base image was built.
-RUN apk upgrade --no-cache && apk add --no-cache dumb-init bash procps iproute2
+# The server only needs `node`: npm, npx, Yarn and Corepack are removed, along with the CVEs their
+# bundled dependencies carry (npm's cross-spawn, for one) and the ability to install code at runtime.
+RUN apk upgrade --no-cache && apk add --no-cache dumb-init bash procps iproute2 \
+  && rm -rf /usr/local/lib/node_modules /opt/yarn-* \
+     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
 
 ENV NODE_ENV=production
 ENV PORT=4000
