@@ -117,7 +117,7 @@
       return `<details class="review-list"><summary>${label} (${ids.length})</summary><div>${rows.join('')}</div></details>`;
     };
     const review = abandon ? '<p>This attempt will be recorded as abandoned.</p>' :
-      `<p>${Object.keys(e.answers).length} of ${e.questions.length} answered. Unanswered questions count as incorrect.</p>
+      `<p>${Object.keys(e.answers).length} of ${e.questions.length} answered · ${unanswered.length} unanswered. Unanswered questions count as incorrect.</p>
       ${jumpList('Unanswered', unanswered)}${jumpList('Flagged for review', e.flagged)}`;
     dialog(abandon ? 'Abandon this exam?' : 'Submit this exam?',
       `<div id="exam-confirm">${review}<div class="actions">

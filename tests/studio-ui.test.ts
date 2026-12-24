@@ -51,6 +51,17 @@ describe('Study studio DOM workflows',()=>{
     const resumed=setup('exams',JSON.stringify(u.state()));expect(resumed.el('#studio-content').textContent).toContain('1 answered');resumed.click('submit-exam');resumed.click('confirm-submit');
     expect(resumed.state().activeExam).toBeNull();expect(resumed.state().exams).toHaveLength(1);resumed.click('exam-report');expect(resumed.el('#dialog-content').textContent).toContain('Correct answer:');
   });
+  it('shows zero unanswered before scoring a fully answered exam',()=>{
+    const u=setup('exams');
+    u.submit('exam');
+    for(let i=0;i<u.state().activeExam.questions.length;i++){
+      u.el(`[data-action="exam-nav"][aria-label][data-id="${i}"]`).click();
+      u.click('answer');
+    }
+    u.click('submit-exam');
+    expect(u.el('#dialog-content').textContent).toContain('· 0 unanswered');
+    expect(u.state().exams).toEqual([]);
+  });
   it('rejects malformed scenario input visibly',()=>{
     const u=setup('scenarios');u.click('new');u.fill('title','Invalid');u.fill('topic','event-loop');u.fill('params','not json');u.submit();expect(u.el('#dialog-error').textContent).toContain('valid JSON');
   });
