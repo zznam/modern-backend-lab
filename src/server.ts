@@ -41,6 +41,7 @@ import {
   getPrometheusMetricsText,
 } from './04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
+import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { StorageFullError } from './02-api-security-db/rest-standards/idempotency.js';
 import { OrderDatabase, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
@@ -206,6 +207,7 @@ if (config.compression.enabled) app.use(compression({ thresholdBytes: config.com
 app.use(securityHeaders({ hsts: config.hsts }));
 app.use(loadShedder);
 app.use(rateLimiter);
+app.post('/api/v1/orders', express.json({ limit: '64kb', reviver: reviveOrderNumber }));
 app.use(express.json({ limit: '64kb' }));
 app.use(express.static(path.join(projectRoot, 'public')));
 app.use('/api/workbench', workbenchRouter);
