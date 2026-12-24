@@ -327,7 +327,7 @@ describe('WebSocket guard', () => {
 
   it('terminates a client that stops answering heartbeats', async () => {
     const events: string[] = [];
-    const { url, guard } = await wsServer({ maxConnections: 10, heartbeatMs: 100, messagesPerSecond: 10, messageBurst: 10, onEvent: e => events.push(e) });
+    const { url, guard } = await wsServer({ maxConnections: 10, heartbeatMs: 500, messagesPerSecond: 10, messageBurst: 10, onEvent: e => events.push(e) });
     const responsive = new WebSocket(url);
     const silent = new WebSocket(url, { autoPong: false });
     await Promise.all([once(responsive, 'open'), once(silent, 'open')]);

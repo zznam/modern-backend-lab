@@ -9,6 +9,7 @@ import { Redis } from 'ioredis';
 import crypto from 'node:crypto';
 import { RedisEngineSimulator } from '../polyglot-storage/polyglot-manager.js';
 import { AcidSimulator } from '../rdbms-acid/acid-transactions.js';
+import { runIsolationAnomalies, type LevelResult } from '../rdbms-acid/isolation-anomalies.js';
 
 export interface AdapterHealthStatus {
   service: 'PostgreSQL' | 'Redis';
@@ -120,6 +121,13 @@ export class DualModePostgresAdapter {
       ].filter(Boolean),
       rowCount: 2,
     };
+  }
+
+  /** What each isolation level really allows, or null when no database is configured. */
+  public async isolationAnomalies(): Promise<LevelResult[] | null> {
+    if (this.pool) return runIsolationAnomalies(this.pool);
+    if (this.databaseUrl) throw new Error('PostgreSQL is configured but unavailable');
+    return null;
   }
 
   public async executeAtomicTransfer(

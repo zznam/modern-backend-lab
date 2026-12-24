@@ -18,6 +18,7 @@ import { runDnsResolutionDemo } from '../01-runtime-systems/networking/dns-resol
 import { getTls13HandshakeFlow, simulateECDHEKeyExchange } from '../01-runtime-systems/networking/tls-handshake.js';
 import { LoadBalancer, compareL4VsL7Architecture } from '../01-runtime-systems/networking/proxy-load-balancer.js';
 import { getProtocolsComparison } from '../01-runtime-systems/protocols/protocol-showdown.js';
+import { runMultiplexingLab } from '../01-runtime-systems/protocols/http-multiplexing.js';
 import { getConcurrencyModelMatrix, getIoMultiplexingEvolution, getHostOsSystemReport } from '../01-runtime-systems/os-fundamentals/process-vs-thread.js';
 import { parsePosixMode, calculateUmask } from '../01-runtime-systems/os-fundamentals/posix-filesystem.js';
 
@@ -26,6 +27,7 @@ import { compareProtobufVsJsonBenchmark } from '../02-api-security-db/graphql-gr
 import { AbacPolicyEngine } from '../02-api-security-db/auth-security/access-control.js';
 import { OwaspSecurityLab } from '../02-api-security-db/owasp-security/owasp-lab.js';
 import { AcidSimulator } from '../02-api-security-db/rdbms-acid/acid-transactions.js';
+import { describeIsolation } from '../02-api-security-db/rdbms-acid/isolation-anomalies.js';
 import { LockingBenchmark } from '../02-api-security-db/rdbms-acid/locking-strategies.js';
 import { getIndexTypesComparison, analyzeExecutionPlan, calculateOptimalConnectionPool } from '../02-api-security-db/db-tuning/index-tuning.js';
 import { getPolyglotPersistenceMatrix, globalRedisSimulator, InvertedIndexSearchEngine } from '../02-api-security-db/polyglot-storage/polyglot-manager.js';
@@ -71,6 +73,9 @@ import { runStreamWatermarkLab } from '../05-advanced-systems/stream-watermarks.
 
 export interface ExperimentContext {
   correlationId: string;
+  /** The W3C trace of the request that started this run. Background jobs have none. */
+  traceId?: string;
+  traceExported?: boolean;
 }
 
 export interface ExperimentDefinition {
@@ -152,7 +157,7 @@ const definitions: ExperimentDefinition[] = [
       ipHashSelection: lb.selectNode('IP_HASH', p.clientIp || '203.0.113.45'),
     };
   }, ['clientIp']),
-  live(1, 'protocols', 'Protocol showdown', [], () => getProtocolsComparison()),
+  live(1, 'protocols', 'Protocol showdown', [], async () => ({ ...await runMultiplexingLab(), comparison: getProtocolsComparison() })),
   live(1, 'os-fundamentals', 'OS context switching & I/O multiplexing', ['mode', 'createdMode', 'umask'], p => ({
     hostReport: getHostOsSystemReport(),
     concurrencyModels: getConcurrencyModelMatrix(),
@@ -221,13 +226,18 @@ const definitions: ExperimentDefinition[] = [
     const dualModeTransfer = globalPostgresAdapter.getMode() === 'IN_MEMORY_FALLBACK'
       ? { ...await new AcidSimulator().executeAtomicTransfer('acc_alice', 'acc_bob', 100), mode: 'IN_MEMORY_FALLBACK' }
       : await globalPostgresAdapter.executeAtomicTransfer('acc_alice', 'acc_bob', 100);
+    const levels = await globalPostgresAdapter.isolationAnomalies();
     return {
+      ...(levels ? describeIsolation(levels) : {
+        isolationMode: 'SIMULATED',
+        isolationNote: 'These anomalies are described, not observed. Set DATABASE_URL to run them against PostgreSQL.',
+        dirtyRead: simulation.simulateDirtyReadAnomaly(),
+        nonRepeatableRead: simulation.simulateNonRepeatableReadAnomaly(),
+        phantomRead: simulation.simulatePhantomReadAnomaly(),
+      }),
       dualModeTransfer,
       normalTransfer: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100),
       crashRollback: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100, 1),
-      dirtyRead: simulation.simulateDirtyReadAnomaly(),
-      nonRepeatableRead: simulation.simulateNonRepeatableReadAnomaly(),
-      phantomRead: simulation.simulatePhantomReadAnomaly(),
     };
   }),
   live(2, 'locking-benchmark', 'Lost updates vs pessimistic vs optimistic locking', ['concurrency'], async p => ({
@@ -326,15 +336,21 @@ const definitions: ExperimentDefinition[] = [
 
   // Track 4: DevOps, Reliability & Observability
   live(4, 'observability', 'Logs, metrics & traces', [], (_p, context) => ({
-    trace: DistributedTracer.simulateDistributedOrderTrace(), metricsEndpoint: '/metrics',
-    correlationId: context.correlationId, logging: 'Structured Pino logs use the request correlation ID.',
+    // The real one: this request's own trace, exported when an OTLP endpoint is configured.
+    requestTrace: {
+      traceId: context.traceId ?? null, correlationId: context.correlationId, exported: context.traceExported ?? false,
+      note: context.traceId ? 'The traceparent response header carries this trace ID.' : 'This run did not come from a single request.',
+    },
+    simulatedTrace: { note: 'An invented order across four services, to show a waterfall.', ...DistributedTracer.simulateDistributedOrderTrace() },
+    metricsEndpoint: '/metrics', sloEndpoint: '/api/v1/slo', alertRules: 'infra/prometheus/alerts.yml',
+    logging: 'Structured Pino logs use the request correlation ID.',
   })),
   live(4, 'devops-k8s', 'Containers & Kubernetes', [], () => ({
     container: { runtime: 'Node.js 22', user: 'node', entrypoint: 'node dist/server.js' },
     probes: { liveness: '/api/v1/health', readiness: '/api/v1/ready' },
     scaling: { replicas: 3, maxReplicas: 10 },
     deployment: 'Example manifests require real credentials and cluster setup. The CI canary stage is a simulation.',
-    tracing: 'Trace spans are simulated locally; this lab does not export OTLP to Jaeger.',
+    tracing: 'The server exports real spans over OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set. docker compose sends them to Jaeger.',
   })),
   live(4, 'rate-limiting', 'Token bucket vs sliding window', [], () => {
     const tb = new TokenBucketRateLimiter(5, 1);

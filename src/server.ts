@@ -401,8 +401,8 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
   if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
   const correlationId = String(res.getHeader('X-Correlation-ID'));
   const spanStart = nowUnixNano();
-  const outcome = await experimentRunner.run(definition, params, { correlationId });
   const trace = res.locals.trace;
+  const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter) });
   if (traceExporter && trace) {
     traceExporter.record({
       traceId: trace.traceId, spanId: DistributedTracer.generateSpanId(), parentSpanId: trace.spanId,

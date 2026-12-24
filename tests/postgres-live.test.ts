@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import pg from 'pg';
+import { runIsolationAnomalies } from '../src/02-api-security-db/rdbms-acid/isolation-anomalies.js';
 import { DualModePostgresAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 
 // Point this at a disposable database: these tests reset the seeded lab accounts.
@@ -44,5 +46,46 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Live PostgreSQL transaction gua
   });
   it('does not hide a SQL error behind a fallback result', async () => {
     await expect(db.query('SELECT * FROM table_that_does_not_exist')).rejects.toThrow();
+  });
+});
+
+describe.skipIf(!process.env.TEST_DATABASE_URL)('Isolation anomalies on live PostgreSQL', () => {
+  let pool: pg.Pool;
+  beforeAll(() => { pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 6 }); });
+  afterAll(async () => { await pool?.end(); });
+  const leftovers = async () => (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'isolation_lab_%'")).rows;
+
+  it('observes what each level allows, and a retry succeeds after a serialization failure', async () => {
+    expect(await runIsolationAnomalies(pool)).toEqual([
+      { level: 'READ UNCOMMITTED', dirtyRead: false },
+      { level: 'READ COMMITTED', dirtyRead: false, nonRepeatableRead: true, phantomRead: true, writeSkew: { allowed: true, errorCode: null, retry: null, doctorsOnCall: 0 } },
+      { level: 'REPEATABLE READ', dirtyRead: false, nonRepeatableRead: false, phantomRead: false, writeSkew: { allowed: true, errorCode: null, retry: null, doctorsOnCall: 0 } },
+      { level: 'SERIALIZABLE', dirtyRead: false, nonRepeatableRead: false, phantomRead: false,
+        writeSkew: { allowed: false, errorCode: '40001', retry: 'committed: Bob stays on call, because Alice has left', doctorsOnCall: 1 } },
+    ]);
+    expect(await leftovers()).toEqual([]);
+  });
+  it('keeps concurrent runs apart', async () => {
+    const runs = await Promise.all([1, 2, 3].map(() => runIsolationAnomalies(pool)));
+    expect(runs[1]).toEqual(runs[0]);
+    expect(runs[2]).toEqual(runs[0]);
+    expect(await leftovers()).toEqual([]);
+  });
+  it('drops its table and returns both connections after a failure', async () => {
+    let queries = 0;
+    const failing = new Proxy(pool, { get(target, key) {
+      if (key !== 'connect') { const value = Reflect.get(target, key); return typeof value === 'function' ? value.bind(target) : value; }
+      return async () => {
+        const client = await target.connect();
+        const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+        const release = client.release.bind(client);
+        client.query = ((...args: unknown[]) => ++queries === 12 ? Promise.reject(new Error('connection reset')) : query(...args)) as typeof client.query;
+        client.release = (error?: Error | boolean) => { client.query = query as typeof client.query; release(error); };
+        return client;
+      };
+    } });
+    await expect(runIsolationAnomalies(failing)).rejects.toThrow('connection reset');
+    expect(await leftovers()).toEqual([]);
+    expect(pool.idleCount).toBe(pool.totalCount);
   });
 });
