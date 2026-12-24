@@ -105,6 +105,8 @@ function controls() {
   get('export-step').hidden = position === steps.length;
   get('export-step').disabled = busy || needsRestore;
   get('retry').hidden = !needsRestore || busy;
+  get('challenge-start').disabled = busy || needsRestore;
+  get('challenge-check').disabled = busy || needsRestore || !steps.length;
 }
 function stateAt(index) { return index ? steps[index - 1].state : lab.initialState; }
 function inspect() {
@@ -189,6 +191,33 @@ async function replayCommands(list, signal) {
   if (!response.ok) throw new Error(result.error || 'Replay failed. Try again.');
   return result;
 }
+function hints(shown) {
+  const { hints: all } = lab.challenge;
+  get('challenge-hints').replaceChildren(...all.slice(0, shown).map(text => node('li', text)));
+  get('challenge-hint').hidden = shown >= all.length;
+}
+async function checkSolution() {
+  const opened = lab;
+  const checked = commands;
+  get('challenge-check').disabled = true;
+  get('challenge-result').textContent = 'Checking…';
+  let message;
+  try {
+    const response = await fetch('/api/playground/' + lab.id + '/challenge', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(15000), body: JSON.stringify({ commands }),
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'The check failed. Try again.');
+    const used = `${result.steps} of ${result.maxSteps} steps`;
+    message = result.solved ? `Solved with ${used}.`
+      : result.reached ? `You reached the goal, but used ${used}. Try a shorter way.` : `Not solved yet. You used ${used}.`;
+  } catch (error) {
+    message = error.name === 'TimeoutError' ? 'The check timed out. Try again.' : error.message;
+  }
+  // The learner may have moved on while the server was checking.
+  if (lab === opened && commands === checked) get('challenge-result').textContent = message;
+  if (lab) controls();
+}
 async function run(commandSource, verb = 'Ran', commit = checkpoint) {
   const controller = new AbortController();
   request = controller;
@@ -206,6 +235,7 @@ async function run(commandSource, verb = 'Ran', commit = checkpoint) {
     needsRestore = false;
     save();
     timeline();
+    get('challenge-result').textContent = '';
     get('manual-link').hidden = true;
     get('status').textContent = `${verb} ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`
       + (steps.length === maxSteps ? ' Timeline limit reached. Continue from an earlier step or start over.' : '');
@@ -286,6 +316,10 @@ function navigate(focus) {
     get('save-note').textContent = 'This tab keeps your timeline when you reload.';
     get('operation').replaceChildren(...lab.actions.map(a => new Option(a.title, a.id)));
     get('invariants').replaceChildren(...lab.invariants.map(name => node('li', name)));
+    get('challenge-title').textContent = lab.challenge.title;
+    get('challenge-goal').textContent = `${lab.challenge.goal} Step limit after the setup: ${lab.challenge.maxSteps}.`;
+    get('challenge-result').textContent = '';
+    hints(0);
     get('manual-link').hidden = true;
     fields(); timeline();
     if (shared === null) restore(); else openShared(shared);
@@ -309,6 +343,11 @@ get('operation').addEventListener('change', fields);
 get('example').addEventListener('click', () => {
   if (!commands.length || confirm('Replace this timeline with the guided example?')) run(lab.example);
 });
+get('challenge-start').addEventListener('click', () => {
+  if (!commands.length || confirm('Replace this timeline with the challenge setup?')) run(lab.challenge.start, 'Set up the challenge with');
+});
+get('challenge-check').addEventListener('click', checkSolution);
+get('challenge-hint').addEventListener('click', () => hints(get('challenge-hints').childElementCount + 1));
 function exportTimeline(selectedSteps, filename) {
   const timeline = { version: 1, simulator: lab.id, commands: selectedSteps.map(({ action, args }) => ({ action, args })) };
   const file = new Blob([JSON.stringify(timeline, null, 2)], { type: 'application/json' });

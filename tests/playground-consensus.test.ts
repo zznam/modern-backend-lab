@@ -59,7 +59,9 @@ describe('replicated log simulator', () => {
     // The first attempt reuses a term in which n2 has already voted, so it takes two.
     elect('n3'); elect('n3'); act('propose', { node: 'n3', value: 'newer' }); act('crash', { node: 'n3' });
     act('restart', { node: 'n1' }); elect('n1'); elect('n1');
-    act('time-out', { node: 'n1' }); pass('n1', 'n2'); pass('n2', 'n1');
+    act('time-out', { node: 'n1' });
+    pass('n1', 'n2'); pass('n2', 'n1'); // refused: n2 lacks the entry before
+    pass('n1', 'n2'); pass('n2', 'n1');
     expect(state.nodes[1].log.map(entry => entry.value)).toEqual(['old']); // stored by n1 and n2, a majority
     expect(state.committed).toEqual([]);
   });
