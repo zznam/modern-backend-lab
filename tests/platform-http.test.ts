@@ -213,7 +213,7 @@ describe('order lookup', () => {
     const response = await fetch(base + '/api/v1/orders/ord_000042');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: 'ord_000042', orderNumber: 42 });
-    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    expect(response.headers.get('cache-control')).toBe('private, no-cache, no-transform');
     const etag = response.headers.get('etag')!;
     expect((await fetch(base + '/api/v1/orders/ord_000042', { headers: { 'if-none-match': etag, 'cache-control': 'max-age=0' } })).status).toBe(304);
     expect((await fetch(base + '/api/v1/orders/ord_999999')).status).toBe(404);
