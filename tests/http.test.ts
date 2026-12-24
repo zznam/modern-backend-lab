@@ -52,14 +52,14 @@ it('publishes artifact discovery metadata with directly usable tool IDs and exam
 });
 
 describe('Systems playground HTTP contract', () => {
-  it('publishes 216 distinct operations and replays every guided example', async () => {
+  it('publishes 225 distinct operations and replays every guided example', async () => {
     type Entry = { id: string; initialState: unknown; actions: { id: string }[]; example: { action: string }[] };
     const catalog = await fetch(base + '/api/playground');
     const { labs, maxSteps } = await catalog.json() as { labs: Entry[]; maxSteps: number };
     expect(maxSteps).toBe(60);
-    expect(labs).toHaveLength(24);
+    expect(labs).toHaveLength(25);
     const ids = labs.flatMap(lab => lab.actions.map(action => lab.id + '/' + action.id));
-    expect(new Set(ids).size).toBe(216);
+    expect(new Set(ids).size).toBe(225);
     for (const lab of labs) {
       expect(lab.actions).toHaveLength(9);
       expect(lab.example.length).toBeGreaterThan(1);

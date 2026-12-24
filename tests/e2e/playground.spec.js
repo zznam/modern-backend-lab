@@ -4,9 +4,9 @@ import { expect, test } from './fixtures.js';
 test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
-  await expect(page.locator('#matches')).toHaveText('24 of 24 simulators');
+  await expect(page.locator('#matches')).toHaveText('25 of 25 simulators');
   await page.getByLabel('Find a simulator or operation').fill('quarantine a job');
-  await expect(page.locator('#matches')).toHaveText('1 of 24 simulators');
+  await expect(page.locator('#matches')).toHaveText('1 of 25 simulators');
   await page.getByRole('link', { name: /Leased work queue/ }).click();
   const select = page.getByLabel('Operation', { exact: true });
   const submit = page.getByRole('button', { name: 'Run operation' });
@@ -195,6 +195,7 @@ for (const [id, expected] of [
   ['buddy-allocator', { allocations: expect.arrayContaining([
     expect.objectContaining({ name: 'queue', start: 0 }), expect.objectContaining({ name: 'dma', start: 32, fixed: true }),
   ]) }],
+  ['circuit-breaker', { phase: 'closed', timedOut: 1, failed: 1, succeeded: 1, blocked: 2, fallbacks: 2 }],
   ['disk-elevator', { queue: [], totalTravel: 136 }],
 ]) {
   test(`open the ${id} simulator and verify the guided outcome`, async ({ page }) => {

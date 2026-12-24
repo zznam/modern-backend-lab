@@ -1,3 +1,4 @@
+import { circuitBreaker } from './circuit-breaker.js';
 import { Router } from 'express';
 import { objectInput } from '../http-validation.js';
 import { buddyAllocator } from './buddy-allocator.js';
@@ -16,7 +17,7 @@ import { transactionalOutbox } from './transactional-outbox.js';
 
 const labs = [
   ...streamLabs, ...dataLabs, ...operationsLabs, ...recoveryLabs, ...trafficLabs, ...controlPlaneLabs,
-  lsmTree, bufferPool, transactionalOutbox, consumerGroup, buddyAllocator, diskElevator,
+  lsmTree, bufferPool, transactionalOutbox, consumerGroup, buddyAllocator, diskElevator, circuitBreaker,
 ];
 const catalog = labs.map(({ start, initial, ...metadata }) => ({ ...metadata, initialState: initial() }));
 const byId = new Map(labs.map(lab => [lab.id, lab]));
