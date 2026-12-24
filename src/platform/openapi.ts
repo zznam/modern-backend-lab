@@ -16,6 +16,14 @@ const error = (description: string) => ({
 });
 const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
 
+const experimentResult = {
+  ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }),
+  headers: {
+    'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } },
+    ETag: { schema: { type: 'string' } },
+  },
+};
+
 export function buildOpenApiDocument(version: string) {
   const experimentIds = [...EXPERIMENTS.keys()];
   const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
@@ -26,7 +34,6 @@ export function buildOpenApiDocument(version: string) {
     name, in: 'query', required: false, schema: { type: 'integer', minimum, maximum },
     description: `Used by: ${[...EXPERIMENTS.values()].filter(e => e.deterministic && e.controls.includes(name)).map(e => e.id).join(', ')}`,
   })).filter(parameter => !parameter.description.endsWith(': '));
-  const experimentResult = { ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), headers: { 'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } }, ETag: { schema: { type: 'string' } } } };
   const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
 
   return {
