@@ -49,10 +49,10 @@
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
-    "@types/bcryptjs": "^2.4.6",
+    "@types/bcryptjs": "^3.0.0",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
-    "@types/node": "^22.13.0",
+    "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "autocannon": "^9.0.0",
