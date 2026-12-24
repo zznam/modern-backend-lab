@@ -13,12 +13,23 @@ import { createHash } from 'node:crypto';
 import { LRUCache, RingBuffer } from '../01-runtime-systems/data-structures/data-structures.js';
 import type { ExperimentContext, ExperimentDefinition } from './registry.js';
 
-export type CacheStatus = 'HIT' | 'MISS' | 'BYPASS';
+export type CacheStatus = 'HIT' | 'COALESCED' | 'MISS' | 'BYPASS';
 
 export interface ExperimentBody {
   experimentId: string;
   executionDurationMs: number;
   data: unknown;
+}
+
+interface ModelResult {
+  body: ExperimentBody;
+  etag: string;
+}
+
+interface Computation {
+  promise: Promise<ModelResult>;
+  waiters: number;
+  settled: boolean;
 }
 
 export type RunOutcome =
@@ -60,7 +71,8 @@ export function etagFor(experimentId: string, data: unknown): string {
 
 export class ExperimentRunner {
   private active = 0;
-  private readonly cache: LRUCache<string, { body: ExperimentBody; etag: string }>;
+  private readonly cache: LRUCache<string, ModelResult>;
+  private readonly running = new Map<string, Computation>();
   private readonly history: RingBuffer<HistoryEntry>;
   private readonly slotListeners = new Set<() => void>();
 
@@ -110,11 +122,11 @@ export class ExperimentRunner {
       return { kind: 'ok', ...cached, cache: 'HIT' };
     }
 
-    if (this.active >= this.options.maxConcurrent) {
+    const pending = key ? this.running.get(key) : undefined;
+    if (!pending && this.active >= this.options.maxConcurrent) {
       record('busy', null, null);
       return { kind: 'busy' };
     }
-    this.active++;
     // Start the timer before invoking the lab. Synchronous work can delay the timer
     // callback, so verify elapsed time again before accepting or caching a result.
     const expired = Symbol('deadline');
@@ -127,30 +139,49 @@ export class ExperimentRunner {
     const deadline = new Promise<typeof expired>(resolve => {
       timer = setTimeout(() => resolve(expired), this.options.timeoutMs);
     });
-    const computation = (async () => definition.run(params, context))();
-    // The slot follows the computation, not the response.
-    computation.then(() => {}, () => {}).finally(() => {
-      this.active--;
-      for (const listener of this.slotListeners) listener();
-    });
-
+    const computation = pending ?? this.compute(definition, params, context, started, key);
+    computation.waiters++;
     try {
-      const result = await Promise.race([computation, deadline]);
+      const result = await Promise.race([computation.promise, deadline]);
       if (result === expired || overdue()) return timeout();
-      const computeMs = round(performance.now() - started);
-      const body: ExperimentBody = { experimentId: definition.id, executionDurationMs: computeMs, data: result };
-      const etag = etagFor(definition.id, result);
-      if (overdue()) return timeout();
-      if (key) this.cache.put(key, { body, etag });
-      record('ok', key ? 'MISS' : 'BYPASS', computeMs / 1000);
-      return { kind: 'ok', body, etag, cache: key ? 'MISS' : 'BYPASS' };
+      // Only an on-time waiter may publish the result, even if the initiator timed out.
+      if (key && !this.cache.get(key)) this.cache.put(key, result);
+      const cache = pending ? 'COALESCED' : key ? 'MISS' : 'BYPASS';
+      record('ok', cache, pending ? null : result.body.executionDurationMs / 1000);
+      return { kind: 'ok', ...result, cache };
     } catch (error) {
       if (overdue()) return timeout();
       record('error', null, null);
       return { kind: 'error', error };
     } finally {
       clearTimeout(timer);
+      computation.waiters--;
+      if (key && computation.settled && !computation.waiters && this.running.get(key) === computation) {
+        this.running.delete(key);
+      }
     }
+  }
+
+  private compute(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext,
+    started: number, key: string | null): Computation {
+    this.active++;
+    const promise = (async () => {
+      const data = await definition.run(params, context);
+      const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
+      return { body, etag: etagFor(definition.id, data) };
+    })();
+    const computation: Computation = { promise, waiters: 0, settled: false };
+    if (key) this.running.set(key, computation);
+    const release = (succeeded: boolean) => {
+      this.active--;
+      computation.settled = true;
+      // Keep a successful result joinable until the waiters can publish it.
+      // If all callers timed out or the work failed, allow a fresh retry.
+      if (key && (!succeeded || !computation.waiters)) this.running.delete(key);
+      for (const listener of this.slotListeners) listener();
+    };
+    promise.then(() => release(true), () => release(false));
+    return computation;
   }
 }
 

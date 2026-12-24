@@ -16,6 +16,14 @@ const error = (description: string) => ({
 });
 const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
 
+const experimentResult = {
+  ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }),
+  headers: {
+    'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } },
+    ETag: { schema: { type: 'string' } },
+  },
+};
+
 export function buildOpenApiDocument(version: string) {
   const experimentIds = [...EXPERIMENTS.keys()];
   const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
@@ -80,7 +88,7 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Run an experiment',
           requestBody: { required: true, content: json({ $ref: '#/components/schemas/ExperimentRequest' }) },
           responses: {
-            200: { ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), headers: { 'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'BYPASS'] } }, ETag: { schema: { type: 'string' } } } },
+            200: experimentResult,
             400: error('Invalid input'), 404: error('Unknown experiment'), 500: error('Experiment failed'), 504: error('Experiment exceeded its deadline'), ...admission,
           },
         },
@@ -116,7 +124,7 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Cacheable result of a deterministic experiment',
           description: 'Only deterministic experiments are available here, because GET must not change state. Responses are immutable for a given set of controls.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', enum: deterministicIds } }, ...controlQueryParameters],
-          responses: { 200: ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
+          responses: { 200: experimentResult, 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
         },
       },
       '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
