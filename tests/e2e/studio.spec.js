@@ -106,3 +106,22 @@ test('automatically finishes an expired exam after reload',async({page})=>{
   await open(page,'exams');await page.getByRole('combobox',{name:'Time limit',exact:true}).selectOption('5');await page.getByRole('button',{name:'Start exam'}).click();
   await page.evaluate(()=>{const key='backend-lab-studio-v1';const data=JSON.parse(localStorage.getItem(key));data.activeExam.deadline=Date.now()-1000;localStorage.setItem(key,JSON.stringify(data));});await page.reload();await expect(page.locator('#studio-content')).toContainText('timeout');await expect(page.locator('#studio-content')).toContainText('0 /');
 });
+
+test('keeps both drafts when two tabs edit the same note', async ({ page, context }) => {
+  await open(page, 'notes');
+  await create(page, 'Shared note');
+  const other = await context.newPage();
+  await open(other, 'notes');
+  for (const tab of [page, other]) {
+    await card(tab, 'Shared note').getByRole('button', { name: 'Edit', exact: true }).click();
+    await tab.getByRole('dialog').getByLabel('Title', { exact: true }).fill(tab === page ? 'First draft' : 'Second draft');
+  }
+  await other.getByRole('button', { name: 'Save record' }).click();
+  await expect(other.getByRole('dialog')).not.toBeVisible();
+  await page.getByRole('button', { name: 'Save record' }).click();
+  await expect(page.getByRole('dialog')).toContainText('changed');
+  await page.getByRole('button', { name: 'Save as new' }).click();
+  await page.reload();
+  await expect(card(page, 'First draft')).toBeVisible();
+  await expect(card(page, 'Second draft')).toBeVisible();
+});

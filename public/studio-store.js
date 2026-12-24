@@ -11,6 +11,12 @@
   const clone = v => JSON.parse(JSON.stringify(v));
   const uid = () => globalThis.crypto?.randomUUID?.() || `s-${Date.now()}-${Math.random().toString(36).slice(2)}`;
   const csv = rows => rows.map(row => row.map(value => { let s = String(value ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replaceAll('"', '""')}"`; }).join(',')).join('\r\n');
+  function checkRecord(current, expected) {
+    if (!expected || JSON.stringify(current) === JSON.stringify(expected)) return;
+    const error = new Error(`This record was ${current ? 'changed' : 'deleted'} in another tab. Review the latest version before continuing.`);
+    error.name = 'RecordConflict';
+    throw error;
+  }
   class StudyStore {
     constructor({ topics, quizzes = [], storage, now = () => Date.now() }) {
       this.topics = topics; this.quizzes = quizzes; this.now = now; this.storage = storage;
@@ -19,7 +25,12 @@
     known(v) { return typeof v === 'string' && Object.hasOwn(this.topics, v); }
     title(key) { return this.topics[key]?.title || key; }
     read() {
-      try { return this.normalize(JSON.parse(this.storage?.getItem(KEY) || '{}')); }
+      try {
+        const raw = this.storage?.getItem(KEY);
+        const state = this.normalize(JSON.parse(raw || '{}'));
+        this.persisted = raw;
+        return state;
+      }
       catch { this.storageError = 'Storage unavailable or unreadable. Changes stay in this tab until a save succeeds. Export a backup.'; return this.state || this.normalize({}); }
     }
     params(v) {
@@ -77,15 +88,26 @@
       const serialized = JSON.stringify(normalized);
       if (new Blob([serialized]).size > 3000000) throw new Error('Workspace limit reached (3 MB). Export and remove older records before adding more.');
       this.state = normalized;
-      try { if (!this.storage) throw new Error('Unavailable'); this.storage.setItem(KEY, serialized); this.storageError = ''; }
+      try {
+        if (!this.storage) throw new Error('Unavailable');
+        // A retry after quota failure must not replace another tab's newer workspace.
+        if (this.storage.getItem(KEY) !== this.persisted) {
+          this.storageError = 'Browser storage changed in another tab or could not be read. Changes are only in this tab. Download a backup before reloading.';
+          return result;
+        }
+        this.storage.setItem(KEY, serialized);
+        this.persisted = serialized;
+        this.storageError = '';
+      }
       catch { this.storageError = 'Storage unavailable or full. Changes are only in this tab. Download a backup before leaving.'; }
       return result;
     }
-    save(kind, input) {
+    save(kind, input, expected) {
       if (!kinds.includes(kind) || !object(input)) throw new Error('Invalid record');
       const id = input.id || uid();
       this.transact(state => {
         const old = state[kind].find(e => e.id === id);
+        checkRecord(old, expected);
         input = { ...old, ...input };
         if (!str(input.title).trim()) throw new Error('A title or question is required.');
         if (kind === 'cards' && !str(input.back, 4000).trim()) throw new Error('An answer is required.');
@@ -101,7 +123,13 @@
       });
       return id;
     }
-    remove(kind, id) { if (!kinds.includes(kind) && kind !== 'runs') throw new Error('Invalid collection'); this.transact(s => { s[kind] = s[kind].filter(e => e.id !== id); }); }
+    remove(kind, id, expected) {
+      if (!kinds.includes(kind) && kind !== 'runs') throw new Error('Invalid collection');
+      this.transact(s => {
+        checkRecord(s[kind].find(e => e.id === id), expected);
+        s[kind] = s[kind].filter(e => e.id !== id);
+      });
+    }
     toggle(kind, id, field) {
       if (!['pinned', 'archived', 'suspended'].includes(field) || (!kinds.includes(kind) && kind !== 'runs')) throw new Error('Invalid toggle');
       this.transact(s => { const e = s[kind].find(e => e.id === id); if (e) e[field] = !e[field]; });
