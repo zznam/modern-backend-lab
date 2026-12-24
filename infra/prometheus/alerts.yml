@@ -1,0 +1,111 @@
+# Alerting rules for the lab API. `promtool test rules alerts.test.yml` checks each alert fires on
+# the failure it describes and stays quiet otherwise; CI runs it.
+groups:
+  - name: backend-lab-slo
+    rules:
+      # Availability SLO of 99.9% on API requests; probes are excluded. Multiwindow burn-rate rules
+      # from the Google SRE workbook: the long window proves the burn is significant, the short
+      # window makes the alert clear soon after the errors stop.
+      - record: backend_lab:api_error_ratio:rate5m
+        expr: |
+          sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched", status_code=~"5.."}[5m]))
+          / sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched"}[5m]))
+      - record: backend_lab:api_error_ratio:rate30m
+        expr: |
+          sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched", status_code=~"5.."}[30m]))
+          / sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched"}[30m]))
+      - record: backend_lab:api_error_ratio:rate1h
+        expr: |
+          sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched", status_code=~"5.."}[1h]))
+          / sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched"}[1h]))
+      - record: backend_lab:api_error_ratio:rate6h
+        expr: |
+          sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched", status_code=~"5.."}[6h]))
+          / sum(rate(http_requests_total{route!~"/api/v1/(health|ready)|/metrics|static|unmatched"}[6h]))
+
+      - alert: BackendLabErrorBudgetFastBurn
+        expr: backend_lab:api_error_ratio:rate1h > (14.4 * 0.001) and backend_lab:api_error_ratio:rate5m > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: API is spending its 30-day error budget at least 14.4 times too fast
+          description: At this rate 2% of the monthly budget is gone every hour. Check /api/v1/slo, recent deploys and the request_failed logs.
+
+      - alert: BackendLabErrorBudgetSlowBurn
+        expr: backend_lab:api_error_ratio:rate6h > (6 * 0.001) and backend_lab:api_error_ratio:rate30m > (6 * 0.001)
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: API error budget is burning at least 6 times too fast over six hours
+
+  - name: backend-lab-saturation
+    rules:
+      - alert: BackendLabDown
+        expr: up{job="backend-lab"} == 0
+        for: 1m
+        labels:
+          severity: page
+        annotations:
+          summary: Prometheus cannot scrape {{ $labels.instance }}
+
+      - alert: BackendLabLoadShedding
+        expr: sum by (instance) (increase(http_requests_rejected_total{reason="overloaded"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: '{{ $labels.instance }} has been shedding load for five minutes'
+          description: Event-loop delay exceeds the shedding threshold. Scale out, or look for CPU-bound work on the main thread.
+
+      - alert: BackendLabEventLoopLag
+        expr: max by (instance) (event_loop_lag_ms) > 200
+        for: 2m
+        labels:
+          severity: ticket
+        annotations:
+          summary: '{{ $labels.instance }} event-loop p99 delay is {{ $value }} ms'
+
+      - alert: BackendLabRateLimitSurge
+        expr: sum(rate(http_requests_rejected_total{reason="rate_limited"}[5m])) > 5
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: More than 5 requests per second are being rate limited
+          description: A client may be misbehaving or a legitimate integration may need a higher limit.
+
+      - alert: BackendLabExperimentTimeouts
+        expr: sum(increase(experiment_runs_total{outcome="timeout"}[15m])) > 3
+        labels:
+          severity: ticket
+        annotations:
+          summary: Experiments are exceeding their deadline
+
+      - alert: BackendLabJobQueueBacklog
+        expr: max by (instance) (experiment_jobs_queued) > 15
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: '{{ $labels.instance }} has a persistent experiment job backlog'
+
+  - name: backend-lab-dependencies
+    rules:
+      - alert: BackendLabRateLimitStoreUnavailable
+        expr: sum(increase(rate_limit_store_fallback_total[5m])) > 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Redis is unavailable to the rate limiter; each replica is limiting on its own
+          description: Limits still apply, but per replica, so the effective cluster-wide limit is multiplied by the replica count.
+
+      - alert: BackendLabTraceExportFailing
+        expr: sum(increase(otel_spans_total{result=~"failed|dropped"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Spans are being dropped or rejected by the OTLP collector
