@@ -62,9 +62,26 @@ test('backs up and previews restores, respects preferences, and avoids narrow-la
   await page.screenshot({path:`/tmp/backend-studio-${test.info().project.name}.png`,fullPage:true});
 });
 
-test('rejects invalid pending scenarios atomically and keeps zero-valued controls',async({page})=>{
-  await page.goto('/');await page.evaluate(()=>localStorage.setItem('backend-lab-pending-scenario',JSON.stringify({topic:'lsm-compaction',params:{memtableLimit:2,compaction:0}})));await page.reload();await expect(page.locator('#param-compaction')).toHaveValue('0');await expect(page.locator('#param-memtableLimit')).toHaveValue('2');
-  await page.evaluate(()=>localStorage.setItem('backend-lab-pending-scenario',JSON.stringify({topic:'lsm-compaction',params:{memtableLimit:999,compaction:0}})));await page.reload();await expect(page.locator('#param-memtableLimit')).toHaveValue('3');await expect(page.locator('#param-compaction')).toHaveValue('1');await expect(page.locator('#studio-capture-feedback')).toContainText('Defaults restored');
+test('loads Studio settings atomically, preserves zero and ignores stale handoffs', async ({ page }) => {
+  await open(page, 'scenarios');
+  await page.evaluate(() => {
+    localStorage.setItem('backend-lab-pending-scenario', JSON.stringify({topic:'consistent-hashing',params:{keyCount:100}}));
+    localStorage.setItem('backend-lab-studio-v1', JSON.stringify({scenarios: [
+      { id:'valid', title:'Zero', topic:'lsm-compaction', params:{memtableLimit:2,compaction:0} },
+      { id:'invalid', title:'Outside bounds', topic:'lsm-compaction', params:{memtableLimit:999,compaction:0} },
+    ]}));
+  });
+  await page.reload();
+  await card(page,'Zero').getByRole('button',{name:'Load in lab'}).click();
+  await expect(page.locator('#param-compaction')).toHaveValue('0');
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('2');
+  await open(page,'scenarios');
+  await card(page,'Outside bounds').getByRole('button',{name:'Load in lab'}).click();
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('3');
+  await expect(page.locator('#param-compaction')).toHaveValue('1');
+  await expect(page.locator('#link-feedback')).toContainText('Defaults restored');
+  await page.reload();
+  await expect(page.locator('#param-memtableLimit')).toHaveValue('3');
 });
 
 test('does not record failed or canceled runs and supports capture opt-out',async({page})=>{

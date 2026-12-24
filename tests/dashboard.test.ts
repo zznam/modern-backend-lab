@@ -883,3 +883,28 @@ describe('Scenario challenges, review practice, and achievement showcase', () =>
     expect(ui.el('#journey-storage').textContent).toContain('only for this session');
   });
 });
+
+describe('Shared lab settings', () => {
+  it.each([
+    ['lsm-compaction?memtableLimit=2&compaction=0','compaction','0'],
+    ['consistent-hashing?keyCount=2000','hash-keys','2000'],
+    ['consensus-quorum?clusterSize=9&availableNodes=8','availableNodes','8'],
+  ])('loads %s without executing', (hash, field, value) => {
+    const ui = load('#' + hash);
+    expect(ui.el('#param-' + field).value).toBe(value);
+    expect(ui.el('#link-feedback').textContent).toContain('loaded');
+    expect(ui.fetch).not.toHaveBeenCalled();
+    ui.el('#reset-params-btn').click();
+    expect(ui.win.location.hash).not.toContain('?');
+  });
+
+  it.each(['clusterSize=3&availableNodes=3', 'clusterSize=7&unknown=2',
+    'clusterSize=7&clusterSize=5', 'clusterSize=4', 'availableNodes=', 'availableNodes=0x2'])(
+    'does not apply partial settings from %s', query => {
+      const ui = load('#consensus-quorum?' + query);
+      expect(ui.el('#param-clusterSize').value).toBe('5');
+      expect(ui.el('#param-availableNodes').value).toBe('3');
+      expect(ui.el('#link-feedback').textContent).toContain('Invalid');
+      expect(ui.fetch).not.toHaveBeenCalled();
+    });
+});

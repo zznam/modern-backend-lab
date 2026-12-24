@@ -126,9 +126,10 @@
   }
   function showImport() { preview=null; dialog('Import workspace data', '<form data-form="import" class="stack"><label>JSON backup file<input type="file" name="file" accept="application/json,.json" required></label><button type="submit">Preview import</button></form>'); }
   function applyScenario(e) {
-    try { if (!storage) throw new Error(); storage.setItem('backend-lab-pending-scenario', JSON.stringify({ topic:e.topic, params:e.params })); }
-    catch { throw new Error('Browser storage is required to transfer settings to the lab. Enable storage or copy the parameters manually.'); }
-    location.href=`/#${encodeURIComponent(e.topic)}`;
+    // Transfer only the numeric controls, scoped to the new page and independent of storage.
+    if (!store.known(e.topic)) throw new Error('Choose an available lab for this scenario.');
+    const query = new URLSearchParams(e.params).toString();
+    location.href = '/#' + encodeURIComponent(e.topic) + (query ? '?' + query : '');
   }
   async function act(action,id,el) {
     const e = store.state[view]?.find?.(e=>e.id===id);
