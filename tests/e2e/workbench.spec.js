@@ -108,3 +108,23 @@ test('browse and calculate in all three new workbench areas', async ({ page }) =
     await page.getByRole('link', { name: 'All calculators' }).click();
   }
 });
+
+test('compare multiple values, recover from a bad sample and apply one row', async ({ page }) => {
+  await page.goto('/workbench.html#bandwidth-delay-product');
+  await page.getByText('Compare input values', { exact: true }).click();
+  await page.locator('#vary').selectOption('rtt');
+  const samples = page.locator('#samples');
+  const submit = page.getByRole('button', { name: 'Compare values' });
+  await samples.fill('0, -1, 80');
+  await submit.click();
+  await expect(page.locator('#compare-status')).toContainText('Value 2');
+  await samples.fill('0, 20, 80');
+  await submit.click();
+  await expect(page.locator('#compare-results tbody tr')).toHaveCount(3);
+  await expect(page.locator('#compare-results')).toContainText('-2,500,000 bytes');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Use 20 ms' }).click();
+  await expect(page.locator('#result .value')).toHaveText('2,500,000');
+  await expect(page.locator('#compare-results tbody tr')).toHaveCount(0);
+  await expect(page.locator('#field-rtt')).toHaveValue('20');
+});

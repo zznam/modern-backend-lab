@@ -126,6 +126,23 @@ describe('Engineering workbench HTTP contract', () => {
     }
   });
 
+  it('compares inputs with the same model, bounds and units as individual calculations', async () => {
+    const path = '/api/workbench/bandwidth-delay-product/compare';
+    const body = { inputs: { rate: 1000, rtt: 40 }, field: 'rtt', values: [40, 0, 80] };
+    const response = await post(path, body);
+    expect(await response.json()).toMatchObject({ reference: 5000000, unit: 'bytes', rows: [
+      { input: 40, value: 5000000, delta: 0 }, { input: 0, value: 0, delta: -5000000 },
+      { input: 80, value: 10000000, delta: 5000000 },
+    ] });
+    for (const patch of [{ values: [1] }, { values: Array(13).fill(1) }, { field: 'other' },
+      { values: [1, null] }, { values: [1, -1] }, { extra: 1 }, { inputs: { rate: -1 } }]) {
+      expect((await post(path, { ...body, ...patch })).status).toBe(400);
+    }
+    const invalid = await post('/api/workbench/partition-remap/compare', { inputs: {}, field: 'before', values: [3, 4.5] });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('Value 2') });
+  });
+
   it('rejects out-of-range, fractional integer, mistyped, and unknown inputs', async () => {
     const tool = catalog.find(c => c.inputs.some(f => f.integer))!;
     const field = tool.inputs.find(f => f.integer)!;
