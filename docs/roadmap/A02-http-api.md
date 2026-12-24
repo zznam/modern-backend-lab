@@ -2,7 +2,7 @@
 
 The contract every client sees: routing, validation, errors, orders, Server-Sent Events and WebSocket.
 
-**Watch out:** A02-01 unblocks four other areas. Finish and merge it before anything else here. Wait for [PR 40](https://github.com/zznam/modern-backend-lab/pull/40) before A02-04, A02-05 and A02-06: it rewrites the order store.
+**Watch out:** A02-01 unblocks four other areas. Finish and merge it before anything else here. Orders are frozen records with a status index, so an update must replace the record in both places.
 
 Read the [roadmap index](README.md) first. It explains how to claim this area, which files it owns, and what "done" means.
 
@@ -11,9 +11,9 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A02-01](#a02-01) | Split the server into route modules | M | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
 | [A02-02](#a02-02) | Answer 405 for unsupported methods | S | [A02-01](#a02-01) | todo |
 | [A02-03](#a02-03) | Reject unknown parameters | S | [A02-01](#a02-01) | todo |
-| [A02-04](#a02-04) | Store order amounts as whole cents | M | [PR 40](https://github.com/zznam/modern-backend-lab/pull/40) | todo |
+| [A02-04](#a02-04) | Store order amounts as whole cents | M | None | todo |
 | [A02-05](#a02-05) | Change order status safely | M | [A02-04](#a02-04) | todo |
-| [A02-06](#a02-06) | Bound the order store | S | [PR 40](https://github.com/zznam/modern-backend-lab/pull/40) | todo |
+| [A02-06](#a02-06) | Bound the order store | S | None | todo |
 | [A02-07](#a02-07) | Test the API against its own OpenAPI document | M | [A02-01](#a02-01) | todo |
 | [A02-08](#a02-08) | Make the event stream survive slow clients and restarts | M | [A02-01](#a02-01) | todo |
 | [A02-09](#a02-09) | Publish what each error means | S | [A02-01](#a02-01) | todo |
@@ -56,7 +56,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 **Change order status safely**
 
 - **Now:** Orders cannot change after creation, although four statuses exist.
-- **Change:** Add `PATCH /api/v1/orders/:id` for status. Allow `PENDING` to `PROCESSING` or `CANCELLED`, and `PROCESSING` to `COMPLETED` or `CANCELLED`. Require `If-Match` with the order's ETag: 428 without it, 412 when it is stale. Update the status index that PR 40 adds.
+- **Change:** Add `PATCH /api/v1/orders/:id` for status. Allow `PENDING` to `PROCESSING` or `CANCELLED`, and `PROCESSING` to `COMPLETED` or `CANCELLED`. Require `If-Match` with the order's ETag: 428 without it, 412 when it is stale. Keep the status index correct.
 - **Done when:** Two concurrent updates with the same ETag give one 200 and one 412. Every forbidden transition returns 409.
 
 ### A02-06

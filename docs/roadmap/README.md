@@ -108,9 +108,11 @@ These pull requests were open on 2026-12-25. Do not redo them, and wait for them
 | PR | Covers | Affects |
 | --- | --- | --- |
 | [37](https://github.com/zznam/modern-backend-lab/pull/37) | Compression, tracing, job queue, live SLO, shared rate limits, Kubernetes and CI hardening | A01 to A06 |
-| [38](https://github.com/zznam/modern-backend-lab/pull/38) | Data loss during Study Studio backup restores | A09, `public/studio-*.js` |
-| [40](https://github.com/zznam/modern-backend-lab/pull/40) | Indexed order queries, and cursor pagination ending on the last page | A02 and A03, `rest-controller.ts` |
-| [42](https://github.com/zznam/modern-backend-lab/pull/42) | Study Studio stale edits and storage retries | A09, `public/studio-*.js` |
+| [43](https://github.com/zznam/modern-backend-lab/pull/43) | Circuit breaker simulator | A08-08 |
+| [44](https://github.com/zznam/modern-backend-lab/pull/44) | Undo and redo for playground timelines | A08-05 |
+| [45](https://github.com/zznam/modern-backend-lab/pull/45) | Comparing several calculator values | A08-09 |
+| [46](https://github.com/zznam/modern-backend-lab/pull/46) | Links that carry a lab's settings | A09, `public/app.js` |
+| [47](https://github.com/zznam/modern-backend-lab/pull/47) | Reviewing questions before submitting a practice exam | A09, `public/studio-*.js` |
 
 ## Fix these first
 

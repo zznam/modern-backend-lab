@@ -1,6 +1,6 @@
 # A08: Playground and workbench
 
-24 simulators with nine operations each, and 159 calculators. All state is in memory and deterministic.
+Simulators with nine operations each, and 159 calculators. All state is in memory and deterministic.
 
 **Watch out:** `defineLab` in `src/playground/model.ts` is the shared base. Keep saved timelines working: exported files must still import after your change.
 
@@ -12,11 +12,11 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A08-02](#a08-02) | Test simulators with random commands | M | None | todo |
 | [A08-03](#a08-03) | Check invariants at every step | M | [A08-02](#a08-02) | todo |
 | [A08-04](#a08-04) | Share a timeline as a link | S | None | todo |
-| [A08-05](#a08-05) | Compare two decisions side by side | M | None | todo |
+| [A08-05](#a08-05) | Compare two decisions side by side | M | [PR 44](https://github.com/zznam/modern-backend-lab/pull/44) | todo |
 | [A08-06](#a08-06) | Add challenges with a goal | L | [A08-03](#a08-03) | todo |
 | [A08-07](#a08-07) | Add a replicated log simulator | L | [A08-03](#a08-03) | todo |
-| [A08-08](#a08-08) | Add an API gateway simulator | M | [A08-03](#a08-03) | todo |
-| [A08-09](#a08-09) | Plot how an input changes a result | M | None | todo |
+| [A08-08](#a08-08) | Add an API gateway simulator | M | [A08-03](#a08-03), [PR 43](https://github.com/zznam/modern-backend-lab/pull/43) | todo |
+| [A08-09](#a08-09) | Plot how an input changes a result | M | [PR 45](https://github.com/zznam/modern-backend-lab/pull/45) | todo |
 | [A08-10](#a08-10) | Feed one calculator into another | M | None | todo |
 
 ### A08-01
@@ -32,7 +32,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 **Test simulators with random commands**
 
 - **Now:** Simulators are tested with hand-written sequences. Unusual orders of operations are untested.
-- **Change:** Generate seeded random command sequences from each operation's field definitions, and replay them against all 24 simulators. Print the seed and the shortest failing sequence. Fix what this finds, one simulator per commit.
+- **Change:** Generate seeded random command sequences from each operation's field definitions, and replay them against every simulator. Print the seed and the shortest failing sequence. Fix what this finds, one simulator per commit.
 - **Done when:** 500 sequences per simulator finish in CI in under 30 seconds. Every rejection is an `InputError`; none is an unexpected exception. The same seed always gives the same final state.
 
 ### A08-03
@@ -55,7 +55,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 **Compare two decisions side by side**
 
-- **Now:** Trying another decision discards the later steps, so the two outcomes cannot be compared.
+- **Now:** [PR 44](https://github.com/zznam/modern-backend-lab/pull/44) lets a learner undo a different decision, but the two outcomes still cannot be seen together.
 - **Change:** Add **Branch from this step**, which keeps the original timeline. Show both side by side and highlight the parts of the state that differ. Allow two branches at a time.
 - **Done when:** Browser tests on desktop and mobile branch a run, compare it, switch between branches and reload without losing either.
 
@@ -79,7 +79,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 **Add an API gateway simulator**
 
-- **Now:** Rate limits, circuit breakers, timeouts and retries each have a lab. Nothing shows how they interact.
+- **Now:** Rate limits, retries and, with [PR 43](https://github.com/zznam/modern-backend-lab/pull/43), circuit breaker recovery are shown separately. Nothing shows how they interact.
 - **Change:** Add `api-gateway` with nine operations over a logical clock, including sending a request, slowing or failing the upstream, and changing each policy. Show which policy decided each response.
 - **Done when:** The guided example shows retries tripping the breaker. Invariants: attempts never exceed the retry limit, and an open breaker sends nothing upstream.
 
@@ -87,8 +87,8 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 **Plot how an input changes a result**
 
-- **Now:** A calculator returns one number. Finding where a result turns sharply takes many manual runs.
-- **Change:** Add `POST /api/workbench/:id/sweep` for one input over at most 100 points, and a chart with a table alternative. Mark points that have no finite result.
+- **Now:** [PR 45](https://github.com/zznam/modern-backend-lab/pull/45) compares 2 to 12 chosen values in a table. It does not show the shape of the curve, or where a result turns sharply.
+- **Change:** Extend that comparison API to an even range of at most 100 points, and add a chart with a table alternative. Mark points that have no finite result.
 - **Done when:** Sweep values equal single runs. The chart can be used from the keyboard, and its table gives screen readers the same data.
 
 ### A08-10

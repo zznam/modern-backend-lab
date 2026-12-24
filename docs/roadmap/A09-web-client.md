@@ -2,7 +2,7 @@
 
 The dashboard, quests and Study Studio: plain JavaScript in `public/`, with no build step.
 
-**Watch out:** progress is stored in the visitor's browser, so never change a storage key or format without a migration. Wait for PRs [38](https://github.com/zznam/modern-backend-lab/pull/38) and [42](https://github.com/zznam/modern-backend-lab/pull/42) before you edit `studio-*.js`. A07-01 owns the topic navigation until it merges.
+**Watch out:** progress is stored in the visitor's browser, so never change a storage key or format without a migration. PRs [46](https://github.com/zznam/modern-backend-lab/pull/46) and [47](https://github.com/zznam/modern-backend-lab/pull/47) are changing the dashboard and Study Studio. A07-01 owns the topic navigation until it merges.
 
 Read the [roadmap index](README.md) first. It explains how to claim this area, which files it owns, and what "done" means.
 
