@@ -13,6 +13,73 @@ function setup() {
   return {store:make(), make, data, storage, ctx, advance:(ms:number)=>{now+=ms;},now:()=>now};
 }
 
+describe('Studio cross-tab recovery', () => {
+  it('detects edits made in the same millisecond and does not recreate deleted records', () => {
+    const {store,make}=setup();
+    const id=store.save('notes',{title:'Original'});
+    const draft=store.state.notes[0];
+    const other=make();
+    other.save('notes',{id,title:'Other tab'});
+    expect(()=>store.save('notes',{id,title:'Draft'},draft)).toThrow(/changed/);
+    expect(()=>store.remove('notes',id,draft)).toThrow(/changed/);
+    expect(make().state.notes[0].title).toBe('Other tab');
+    other.remove('notes',id);
+    expect(()=>store.save('notes',{id,title:'Draft'},draft)).toThrow(/deleted/);
+    expect(make().state.notes).toEqual([]);
+  });
+
+  it('preserves unsaved work for export without overwriting newer persisted changes', () => {
+    const {store,storage,make}=setup();
+    const write=storage.setItem;
+    storage.setItem=()=>{ throw new Error('quota'); };
+    store.save('notes',{title:'Local draft'});
+    storage.setItem=write;
+    make().save('notes',{title:'Other tab'});
+    store.save('notes',{title:'More local work'});
+    expect(make().state.notes.map((n:any)=>n.title)).toEqual(['Other tab']);
+    expect(store.export()).toContain('Local draft');
+    expect(store.export()).toContain('More local work');
+    expect(store.storageError).toMatch(/another tab/);
+  });
+
+  it('can recover from a transient initial read failure into empty storage', () => {
+    const {storage,make}=setup();
+    const read=storage.getItem;
+    storage.getItem=()=>{ throw new Error('unavailable'); };
+    const tab=make();
+    tab.save('notes',{title:'Unsaved'});
+    storage.getItem=read;
+    tab.save('notes',{title:'Recovered'});
+    expect(make().state.notes).toHaveLength(2);
+    expect(tab.storageError).toBe('');
+  });
+
+  it('allows explicit reset of unchanged unreadable data but protects newer data', () => {
+    const {data,ctx,make}=setup();
+    data.set(ctx.STUDIO_STORAGE_KEY,'invalid');
+    const first=make(), stale=make();
+    first.save('notes',{title:'Local'});
+    expect(data.get(ctx.STUDIO_STORAGE_KEY)).toBe('invalid');
+    first.reset();
+    expect(make().storageError).toBe('');
+    first.save('notes',{title:'Recovered'});
+    stale.reset();
+    expect(make().state.notes[0].title).toBe('Recovered');
+    expect(stale.storageError).toContain('another tab');
+  });
+
+  it('retries persistence when storage returns and the backing snapshot is unchanged', () => {
+    const {store,storage,make}=setup();
+    const write=storage.setItem;
+    storage.setItem=()=>{ throw new Error('quota'); };
+    store.save('notes',{title:'Draft'});
+    storage.setItem=write;
+    store.save('notes',{title:'Second'});
+    expect(make().state.notes).toHaveLength(2);
+    expect(store.storageError).toBe('');
+  });
+});
+
 describe('Study studio data and workflows',()=>{
   it('covers all 52 current labs using real curriculum material',()=>{
     const {ctx}=setup(); expect(Object.keys(ctx.catalog)).toHaveLength(52);

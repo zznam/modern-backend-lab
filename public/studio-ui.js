@@ -7,6 +7,8 @@
   const names = { overview: 'Overview', runs: 'Experiment history', scenarios: 'Saved scenarios', notes: 'Research notebook', cards: 'Flashcards', plans: 'Learning plans', exams: 'Practice exams', library: 'Reference library', snippets: 'Code shelf', decisions: 'Decision records', insights: 'Insights', settings: 'Settings & backup' };
   const editable = ['scenarios', 'notes', 'cards', 'plans', 'snippets', 'decisions'];
   let view = 'overview', filters = {}, review = null, revealed = false, preview = null;
+  // Hold the record shown when the dialog opened, even if a storage event refreshes the list.
+  let originalRecord;
   const button = (action, label, id = '', extra = '') => `<button type="button" data-action="${action}" data-id="${esc(id)}" ${extra}>${esc(label)}</button>`;
   const option = (value, label, selected) => `<option value="${esc(value)}" ${value === selected ? 'selected' : ''}>${esc(label)}</option>`;
   const topics = (selected = '', empty = 'All labs') => option('', empty, selected) + Object.entries(STUDIO_TOPICS).map(([k, t]) => option(k, t.title, selected)).join('');
@@ -70,6 +72,7 @@
     return `<article class="card"><div class="card-meta"><span>${e.topic ? esc(store.title(e.topic)) : 'Personal workspace'}</span><span>${e.pinned?'Pinned ':''}${e.archived?'Archived':''}</span></div><h2>${esc(e.title)}</h2>${body}<div>${e.tags.map(t=>`<span class="pill">${esc(t)}</span>`).join('')}</div><div class="actions">${actions.join('')}${e.topic?labLink(e.topic):''}</div></article>`;
   }
   function editor(kind, record = {}) {
+    originalRecord = record.id ? record : undefined;
     const e = record; let body = '';
     if (kind === 'notes') body = field('body','Research note',e.body,'textarea');
     if (kind === 'snippets') body = `<label>Language<select name="language">${['text','javascript','typescript','sql','go','bash','json'].map(v=>option(v,v,e.language)).join('')}</select></label>${field('description','Purpose',e.description)}${field('body','Code (stored as text; never executed)',e.body,'textarea')}`;
@@ -77,7 +80,7 @@
     if (kind === 'scenarios') body = field('params','Numeric parameters (JSON)',JSON.stringify(e.params || {},null,2),'textarea','required') + field('prediction','Expected outcome',e.prediction,'textarea');
     if (kind === 'plans') body = field('description','Goal',e.description,'textarea') + field('due','Target date',e.due,'date');
     if (kind === 'decisions') body = `<label>Status<select name="status">${['proposed','accepted','rejected','superseded'].map(v=>option(v,v,e.status)).join('')}</select></label><label>Evidence run<select name="runId">${option('','No linked run',e.runId)}${store.state.runs.map(r=>option(r.id,`${r.label || r.title} · ${date(r.at)}`,e.runId)).join('')}</select></label>${field('context','Problem and constraints',e.context,'textarea')}${field('options','Alternatives and tradeoffs',e.options,'textarea')}${field('outcome','Decision',e.outcome,'textarea')}${field('consequences','Consequences and follow-up',e.consequences,'textarea')}`;
-    dialog(`${e.id?'Edit':'Create'} ${names[kind].toLowerCase()}`, `<form data-form="record" data-kind="${kind}" data-id="${esc(e.id || '')}" data-supersedes="${esc(e.supersedes || '')}" data-run="${esc(e.runId || '')}" class="form-grid">${field('title',kind==='cards'?'Question':'Title',e.title,'text','required')}<label>Linked lab<select name="topic" ${kind==='scenarios'?'required':''}>${topics(e.topic,'No linked lab')}</select></label>${field('tags','Tags (comma separated)',(e.tags || []).join(', '))}${body}<div class="actions full"><button class="primary" type="submit">Save record</button>${button('close','Cancel')}</div></form>`);
+    dialog(`${e.id?'Edit':'Create'} ${names[kind].toLowerCase()}`, `<form data-form="record" data-kind="${kind}" data-id="${esc(e.id || '')}" data-supersedes="${esc(e.supersedes || '')}" data-run="${esc(e.runId || '')}" class="form-grid">${field('title',kind==='cards'?'Question':'Title',e.title,'text','required')}<label>Linked lab<select name="topic" ${kind==='scenarios'?'required':''}>${topics(e.topic,'No linked lab')}</select></label>${field('tags','Tags (comma separated)',(e.tags || []).join(', '))}${body}<div class="actions full"><button class="primary" type="submit">Save record</button><button type="submit" data-save-copy hidden>Save as new</button>${button('close','Cancel')}</div></form>`);
   }
   function readRecord(e) {
     let text = e.body || e.back || e.description || e.prediction || '';
@@ -134,15 +137,15 @@
     if (action==='new') { editor(view); return; }
     if (action==='edit') { editor(view,e); return; }
     if (action==='view') { readRecord(e); return; }
-    if (action==='delete') { dialog('Delete this record?',`<p>This removes the record from this browser. Export a backup first if you want to keep a copy.</p><div class="actions">${button('confirm-delete','Delete record',id,'class="danger"')}${button('close','Keep record')}</div>`); return; }
-    if (action==='confirm-delete') { store.remove(view,id); $('#studio-dialog').close(); message('Record deleted.'); }
+    if (action==='delete') { originalRecord=e; dialog('Delete this record?',`<p>This removes the record from this browser. Export a backup first if you want to keep a copy.</p><div class="actions">${button('confirm-delete','Delete record',id,'class="danger"')}${button('close','Keep record')}</div>`); return; }
+    if (action==='confirm-delete') { store.remove(view,id,originalRecord); $('#studio-dialog').close(); message('Record deleted.'); }
     else if (action==='pin'||action==='archive'||action==='suspend') store.toggle(view,id,{pin:'pinned',archive:'archived',suspend:'suspended'}[action]);
     else if (action==='duplicate') { store.duplicate(view,id); message('Copy created.'); }
     else if (['export','markdown','csv','backup'].includes(action)) { const kind=action==='backup'?'all':view, format=action==='markdown'?'md':action==='csv'?'csv':'json'; download(store.export(kind,format),`backend-lab-${kind}.${format}`,format==='json'?'application/json':'text/plain'); message('Export downloaded.'); return; }
     else if (action==='import') { showImport(); return; }
     else if (action==='import-merge'||action==='import-replace') { if (!preview) return; store.import(preview,action==='import-merge'?'merge':'replace'); preview=null; $('#studio-dialog').close(); message('Backup imported.'); }
     else if (action==='reset') { dialog('Reset all studio data?',`<p>This removes saved runs, notes, cards, plans, exams, scenarios, code, decisions, and settings. It cannot be undone without a backup.</p>${button('confirm-reset','Yes, reset study studio','','class="danger"')}${button('close','Keep my data')}`); return; }
-    else if (action==='confirm-reset') { store.reset(); $('#studio-dialog').close(); message('Study studio reset.'); }
+    else if (action==='confirm-reset') { store.reset(); $('#studio-dialog').close(); message(store.storageError ? 'Reset only in this tab. Browser storage was unchanged.' : 'Study studio reset.'); }
     else if (action==='inspect-run') { dialog(e.label||e.title,`<p>${esc(date(e.at))} · ${e.duration} ms</p><h3>Parameters</h3><pre>${esc(JSON.stringify(e.params,null,2))}</pre><h3>Result</h3><pre>${esc(JSON.stringify(e.result,null,2))}</pre>`); return; }
     else if (action==='label-run') { dialog('Label experiment',`<form data-form="run-label" data-id="${esc(id)}" class="stack">${field('label','Label',e.label)}<button type="submit">Save label</button></form>`); return; }
     else if (action==='baseline') { store.baseline(id); message('Baseline selected. Compare another run from the same lab.'); }
@@ -186,7 +189,16 @@
         data.tags=data.tags.split(',').map(t=>t.trim()).filter(Boolean); data.id=form.dataset.id||undefined;
         if (form.dataset.run && !data.runId) data.runId=form.dataset.run;
         if (form.dataset.supersedes) data.supersedes=form.dataset.supersedes;
-        store.save(kind,data);
+        if (event.submitter?.hasAttribute('data-save-copy')) {
+          // Keep plan steps but start a fresh record without any supersession side effects.
+          store.save(kind,{...data,id:undefined,supersedes:'',steps:originalRecord?.steps});
+        } else {
+          try { store.save(kind,data,originalRecord); }
+          catch (error) {
+            if (error.name === 'RecordConflict') form.querySelector('[data-save-copy]').hidden=false;
+            throw error;
+          }
+        }
         $('#studio-dialog').close(); message(`Saved to ${names[kind].toLowerCase()}.`);
       } else if (type==='step') { store.addStep(form.dataset.id,data.topic,data.due); render(); planDialog(form.dataset.id); return; }
       else if (type==='run-label') { store.labelRun(form.dataset.id,data.label); $('#studio-dialog').close(); }
@@ -204,7 +216,16 @@
   $('#studio-dialog').addEventListener('close',()=>{preview=null;render();});
   function route() { const hash=location.hash.slice(1); view=Object.hasOwn(names,hash)?hash:'overview'; filters={}; review=null; revealed=false; message(''); if ($('#studio-dialog').open) $('#studio-dialog').close(); render(); $('#studio-title').focus(); }
   window.addEventListener('hashchange',route);
-  window.addEventListener('storage',event=>{if(event.key===STUDIO_STORAGE_KEY){store.state=store.read();if(!$('#studio-dialog').open) render();else message('Data changed in another tab. Saving keeps unrelated records.');}});
+  window.addEventListener('storage',event=>{
+    if (event.key!==STUDIO_STORAGE_KEY && event.key!==null) return;
+    if (store.storageError) {
+      message('Storage changed elsewhere. Export this tab’s unsaved work before reloading.');
+      return;
+    }
+    store.state=store.read();
+    if (!$('#studio-dialog').open) render();
+    else message('Data changed in another tab. Saving keeps unrelated records.');
+  });
   document.addEventListener('keydown',event=>{const editing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);if(event.key==='/'&&!editing&&!$('#studio-dialog').open){event.preventDefault();$('#workspace-search')?.focus();}if(event.altKey&&event.key.toLowerCase()==='n'&&!editing&&editable.includes(view)&&!$('#studio-dialog').open){event.preventDefault();editor(view);}});
   setInterval(()=>{const e=store.state.activeExam;if(!e?.deadline)return;if(Date.now()>=e.deadline){store.examAction('tick');if($('#studio-dialog').open)$('#studio-dialog').close();render();message('Time is up. Your saved answers were submitted.');}else if($('#exam-clock'))$('#exam-clock').textContent=`${Math.ceil((e.deadline-Date.now())/1000)} seconds remaining`;},1000);
   route();
