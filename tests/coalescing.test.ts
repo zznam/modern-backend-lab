@@ -50,3 +50,16 @@ describe('concurrent deterministic runs', () => {
     }
   });
 });
+
+it('shares the result with queued work admitted when the slot becomes available', async () => {
+  const runner = new ExperimentRunner(options);
+  const run = vi.fn(() => 23);
+  const lab = model(run);
+  let queued: ReturnType<typeof runner.run> | undefined;
+  runner.onSlotReleased(() => {
+    queued ??= runner.run(lab, {}, { correlationId: 'queued' });
+  });
+  await runner.run(lab, {}, { correlationId: 'direct' });
+  expect(await queued).toMatchObject({ kind: 'ok', body: { data: 23 } });
+  expect(run).toHaveBeenCalledTimes(1);
+});

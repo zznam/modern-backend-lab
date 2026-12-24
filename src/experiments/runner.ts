@@ -68,6 +68,7 @@ export class ExperimentRunner {
   private readonly cache: LRUCache<string, ModelResult>;
   private readonly running = new Map<string, Promise<ModelResult>>();
   private readonly history: RingBuffer<HistoryEntry>;
+  private readonly slotListeners = new Set<() => void>();
 
   constructor(private readonly options: RunnerOptions) {
     this.cache = new LRUCache(options.cacheEntries);
@@ -76,6 +77,15 @@ export class ExperimentRunner {
 
   activeRuns(): number {
     return this.active;
+  }
+
+  hasCapacity(): boolean {
+    return this.active < this.options.maxConcurrent;
+  }
+
+  /** Called whenever a computation settles and frees its slot. */
+  onSlotReleased(listener: () => void): void {
+    this.slotListeners.add(listener);
   }
 
   cachedResults(): number {
@@ -151,11 +161,15 @@ export class ExperimentRunner {
     })();
     if (key) this.running.set(key, computation);
     // Both the slot and the shared promise live until the work actually settles.
-    const release = () => {
+    const release = (succeeded: boolean) => {
       this.active--;
-      if (key) this.running.delete(key);
+      // A queued duplicate can join the successful promise before the first
+      // caller publishes it to the cache. Failures must be retryable immediately.
+      if (key && !succeeded) this.running.delete(key);
+      for (const listener of this.slotListeners) listener();
+      if (key && succeeded) this.running.delete(key);
     };
-    computation.then(release, release);
+    computation.then(() => release(true), () => release(false));
     return computation;
   }
 }

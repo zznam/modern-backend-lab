@@ -20,7 +20,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // Observability
-import { ContextLogger, traceStorage } from './04-devops-reliability/observability/logger.js';
+import { baseLogger, ContextLogger, traceStorage } from './04-devops-reliability/observability/logger.js';
 import {
   metricsRegistry,
   httpRequestsTotal,
@@ -31,6 +31,11 @@ import {
   wsConnectionsActive,
   wsEventsTotal,
   eventLoopLagMs,
+  otelSpansTotal,
+  rateLimitStoreFallbackTotal,
+  experimentJobsQueued,
+  eventStreamSubscribers,
+  sloBurnRate,
   getPrometheusMetricsText,
 } from './04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
@@ -48,8 +53,14 @@ import { traceContext } from './platform/trace-context.js';
 import { sendProblem, type ProblemType } from './platform/problem-details.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { buildOpenApiDocument } from './platform/openapi.js';
+import { compression } from './platform/compression.js';
+import { OtlpTraceExporter, SpanKind, SpanStatus, nowUnixNano } from './platform/otlp-exporter.js';
+import { SloTracker } from './platform/slo-tracker.js';
+import { EventStreamHub } from './platform/event-stream.js';
+import { RedisBucketStore } from './platform/redis-bucket-store.js';
 import { EXPERIMENTS, TRACKS, findExperiment } from './experiments/registry.js';
 import { ExperimentRunner } from './experiments/runner.js';
+import { ExperimentJobQueue, IdempotencyConflictError } from './experiments/jobs.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -67,6 +78,19 @@ server.keepAliveTimeout = config.http.keepAliveTimeoutMs;
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 app.disable('x-powered-by');
 if (config.trustProxyHops > 0) app.set('trust proxy', config.trustProxyHops);
+
+function packageVersion(): string {
+  try { return JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version ?? '0.0.0'; } catch { return '0.0.0'; }
+}
+
+const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
+  ...config.tracing,
+  endpoint: config.tracing.endpoint,
+  serviceVersion: packageVersion(),
+  onResult: (result, count) => otelSpansTotal.inc({ result }, count),
+}) : null;
+const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000);
+const eventHub = new EventStreamHub(config.events);
 
 const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
 const isApi = (req: Request) => req.path.startsWith('/api/');
@@ -86,14 +110,27 @@ const rateLimiter = createRateLimiter({
   maxClients: config.rateLimit.maxClients,
   skip: req => !config.rateLimit.enabled || isProbe(req) || !isApi(req),
   onReject: () => httpRequestsRejectedTotal.inc({ reason: 'rate_limited' }),
+  store: config.rateLimit.store === 'redis' ? new RedisBucketStore(globalRedisAdapter) : undefined,
+  onStoreFallback: () => rateLimitStoreFallbackTotal.inc(),
 });
 const experimentRunner = new ExperimentRunner({
   ...config.experiments,
   onFinish: (entry, computeSeconds) => {
     experimentRunsTotal.inc({ experiment: entry.experimentId, outcome: entry.outcome, cache: entry.cache ?? 'NONE' });
     if (computeSeconds !== null) experimentDurationSeconds.observe({ experiment: entry.experimentId }, computeSeconds);
+    eventHub.publish('run', entry);
   },
 });
+const jobQueue = new ExperimentJobQueue(experimentRunner, {
+  ...config.jobs,
+  onChange: job => {
+    experimentJobsQueued.set(jobQueue?.queuedCount() ?? 0);
+    // Results can be large; subscribers fetch them from the job URL.
+    const { result: _result, ...summary } = job;
+    eventHub.publish('job', { ...summary, url: `/api/experiments/jobs/${job.id}` });
+  },
+});
+globalShutdownCoordinator.onDrainStart(() => eventHub.closeAll());
 const wsGuard = createWebSocketGuard(wss, {
   ...config.websocket,
   onEvent: event => {
@@ -121,15 +158,39 @@ app.use((req, res, next) => {
   }
   globalShutdownCoordinator.trackRequestStart();
 
+  const startNano = nowUnixNano();
   let completed = false;
   const onComplete = () => {
     if (completed) return;
     completed = true;
     globalShutdownCoordinator.trackRequestEnd();
     const duration = (performance.now() - start) / 1000;
-    const route = req.route?.path || (res.statusCode === 404 ? 'unmatched' : 'static');
-    httpRequestsTotal.inc({ method: req.method, route, status_code: res.writableFinished ? res.statusCode : 499 });
+    // Route templates, not raw paths, keep metric and span cardinality bounded.
+    const route = req.route ? req.baseUrl + req.route.path : res.statusCode === 404 ? 'unmatched' : 'static';
+    const status = res.writableFinished ? res.statusCode : 499;
+    httpRequestsTotal.inc({ method: req.method, route, status_code: status });
     httpRequestDurationSeconds.observe({ method: req.method, route }, duration);
+    if (isApi(req) && !isProbe(req)) sloTracker.record(status);
+
+    const trace = res.locals.trace;
+    if (traceExporter && trace) {
+      traceExporter.record({
+        traceId: trace.traceId, spanId: trace.spanId, parentSpanId: trace.parentSpanId,
+        name: `${req.method} ${route}`, kind: SpanKind.SERVER, startTimeUnixNano: startNano, endTimeUnixNano: nowUnixNano(),
+        attributes: { 'http.request.method': req.method, 'http.route': route, 'url.path': req.path, 'http.response.status_code': status, 'correlation.id': correlationId },
+        status: status >= 500 ? SpanStatus.ERROR : SpanStatus.UNSET,
+      });
+    }
+    if (config.accessLog.enabled) {
+      const durationMs = Math.round(duration * 100000) / 100;
+      const entry = {
+        method: req.method, path: req.path, route, status, durationMs, correlationId, traceId: trace?.traceId,
+        clientIp: req.ip, userAgent: req.headers['user-agent'],
+      };
+      if (status >= 500) baseLogger.error(entry, 'request failed');
+      else if (durationMs >= config.accessLog.slowRequestMs) baseLogger.warn(entry, 'slow request');
+      else baseLogger.info(entry, 'request completed');
+    }
   };
   res.once('finish', onComplete);
   res.once('close', onComplete);
@@ -137,6 +198,7 @@ app.use((req, res, next) => {
   traceStorage.run({ correlationId }, () => next());
 });
 
+if (config.compression.enabled) app.use(compression({ thresholdBytes: config.compression.thresholdBytes }));
 app.use(securityHeaders({ hsts: config.hsts }));
 app.use(loadShedder);
 app.use(rateLimiter);
@@ -174,7 +236,9 @@ app.get('/api/v1/ready', async (req, res) => {
       maxEventLoopLagMs: config.loadShedding.maxEventLoopLagMs,
       sheddingEnabled: config.loadShedding.enabled,
       activeExperiments: experimentRunner.activeRuns(),
+      queuedJobs: jobQueue.queuedCount(),
       openWebSockets: wsGuard.openConnections(),
+      eventSubscribers: eventHub.subscriberCount(),
     },
     deployment: {
       id: process.env.VERCEL_DEPLOYMENT_ID || null,
@@ -187,8 +251,15 @@ app.get('/api/v1/ready', async (req, res) => {
   });
 });
 
+app.get('/api/v1/slo', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...sloTracker.snapshot(), tracing: traceExporter ? { endpoint: 'configured', ...traceExporter.getStats() } : { endpoint: null } });
+});
+
 app.get('/metrics', async (req, res) => {
   eventLoopLagMs.set(lagSampler.lagMs());
+  eventStreamSubscribers.set(eventHub.subscriberCount());
+  for (const window of sloTracker.snapshot().windows) sloBurnRate.set({ window: window.window }, window.burnRate);
   res.setHeader('Content-Type', metricsRegistry.contentType);
   res.send(await getPrometheusMetricsText());
 });
@@ -196,9 +267,7 @@ app.get('/metrics', async (req, res) => {
 let openApiDocument: ReturnType<typeof buildOpenApiDocument> | undefined;
 app.get('/api/openapi.json', (req, res) => {
   if (!openApiDocument) {
-    let version = '0.0.0';
-    try { version = JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version ?? version; } catch { /* keep default */ }
-    openApiDocument = buildOpenApiDocument(version);
+    openApiDocument = buildOpenApiDocument(packageVersion());
   }
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.json(openApiDocument);
@@ -296,7 +365,17 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
   // Unknown IDs are refused before admission control, so they never occupy a slot or earn a 429.
   if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
   const correlationId = String(res.getHeader('X-Correlation-ID'));
+  const spanStart = nowUnixNano();
   const outcome = await experimentRunner.run(definition, params, { correlationId });
+  const trace = res.locals.trace;
+  if (traceExporter && trace) {
+    traceExporter.record({
+      traceId: trace.traceId, spanId: DistributedTracer.generateSpanId(), parentSpanId: trace.spanId,
+      name: `experiment ${definition.id}`, kind: SpanKind.INTERNAL, startTimeUnixNano: spanStart, endTimeUnixNano: nowUnixNano(),
+      attributes: { 'experiment.id': definition.id, 'experiment.outcome': outcome.kind, 'experiment.cache': outcome.kind === 'ok' ? outcome.cache : undefined },
+      status: outcome.kind === 'ok' ? SpanStatus.OK : outcome.kind === 'busy' ? SpanStatus.UNSET : SpanStatus.ERROR,
+    });
+  }
   const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>
     sendProblem(req, res, status, type, detail, extensions);
   switch (outcome.kind) {
@@ -320,6 +399,43 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
 app.post('/api/experiments/run', async (req, res) => {
   const { experimentId, params } = experimentInput(req.body);
   await respondWithRun(req, res, experimentId, params, false);
+});
+
+// Live feed of experiment runs and job state changes, resumable with Last-Event-ID.
+app.get('/api/experiments/events', eventHub.handle);
+
+// Queued alternative to /run: 202 Accepted now, the result at the job URL once a slot frees.
+app.post('/api/experiments/jobs', (req, res) => {
+  const { experimentId, params } = experimentInput(req.body);
+  const definition = findExperiment(experimentId);
+  if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
+  const idempotencyKey = req.headers['idempotency-key'];
+  if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
+  let submitted;
+  try {
+    submitted = jobQueue.submit(definition, params, String(res.getHeader('X-Correlation-ID')), idempotencyKey as string | undefined);
+  } catch (err) {
+    if (err instanceof IdempotencyConflictError) return sendProblem(req, res, 422, 'unprocessable', err.message);
+    throw err;
+  }
+  if (!submitted) {
+    httpRequestsRejectedTotal.inc({ reason: 'job_queue_full' });
+    res.setHeader('Retry-After', '5');
+    return sendProblem(req, res, 429, 'concurrency-limit', `The job queue is full (${config.jobs.maxQueued} waiting). Try again shortly.`);
+  }
+  const location = `/api/experiments/jobs/${submitted.job.id}`;
+  res.setHeader('Location', location);
+  res.setHeader('Retry-After', '1');
+  if (!submitted.created) res.setHeader('X-Idempotent-Replay', 'true');
+  res.status(202).json({ job: submitted.job, url: location });
+});
+
+app.get('/api/experiments/jobs/:id', (req, res) => {
+  const job = /^[0-9a-f-]{36}$/.test(req.params.id) ? jobQueue.get(req.params.id) : undefined;
+  if (!job) return sendProblem(req, res, 404, 'not-found', 'No such job; finished jobs expire');
+  res.setHeader('Cache-Control', 'no-store');
+  if (job.status === 'queued' || job.status === 'running') res.setHeader('Retry-After', '1');
+  res.json({ job });
 });
 
 // Deterministic results are pure functions of their controls, so they are safe to serve over GET
@@ -382,6 +498,7 @@ globalShutdownCoordinator.registerHook('HTTP and WebSocket teardown', async () =
     server.closeAllConnections();
   });
 });
+if (traceExporter) globalShutdownCoordinator.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
 globalShutdownCoordinator.registerHook('PostgreSQL pool teardown', () => globalPostgresAdapter.close());
 globalShutdownCoordinator.registerHook('Redis client teardown', () => globalRedisAdapter.close());
 

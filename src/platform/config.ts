@@ -16,12 +16,23 @@ export interface RuntimeConfig {
   readonly env: string;
   /** Express `trust proxy` hop count, so the rate limiter keys on the real client address. */
   readonly trustProxyHops: number;
-  readonly rateLimit: { readonly enabled: boolean; readonly burst: number; readonly refillPerSecond: number; readonly maxClients: number };
+  readonly rateLimit: {
+    readonly enabled: boolean; readonly burst: number; readonly refillPerSecond: number; readonly maxClients: number;
+    /** `redis` shares one budget per client across every replica; `memory` limits each process separately. */
+    readonly store: 'memory' | 'redis';
+  };
   readonly loadShedding: { readonly enabled: boolean; readonly maxEventLoopLagMs: number };
   readonly http: { readonly headersTimeoutMs: number; readonly requestTimeoutMs: number; readonly keepAliveTimeoutMs: number };
   readonly experiments: { readonly maxConcurrent: number; readonly timeoutMs: number; readonly cacheEntries: number; readonly historySize: number };
   readonly websocket: { readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
   readonly hsts: boolean;
+  readonly compression: { readonly enabled: boolean; readonly thresholdBytes: number };
+  readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
+  /** OTLP/HTTP trace export; `endpoint` is null when no collector is configured. */
+  readonly tracing: { readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
+  readonly slo: { readonly targetBasisPoints: number };
+  readonly jobs: { readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number };
+  readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -50,6 +61,23 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     return fallback;
   };
 
+  const url = (names: string[], suffix = ''): string | null => {
+    for (const name of names) {
+      const raw = env[name]?.trim();
+      if (!raw) continue;
+      try {
+        const parsed = new URL(raw);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+        // The generic OTLP endpoint is a base URL; the signal path is appended to it.
+        return name === 'OTEL_EXPORTER_OTLP_ENDPOINT' ? raw.replace(/\/+$/, '') + suffix : raw;
+      } catch {
+        problems.push(`${name} must be an http(s) URL (received "${raw}")`);
+        return null;
+      }
+    }
+    return null;
+  };
+
   const host = env.HOST?.trim() || '127.0.0.1';
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) problems.push(`HOST must be a hostname or IP address (received "${host}")`);
 
@@ -66,6 +94,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       burst: int('RATE_LIMIT_BURST', 120, 1, 100000),
       refillPerSecond: int('RATE_LIMIT_REFILL_PER_SECOND', 20, 1, 100000),
       maxClients: int('RATE_LIMIT_MAX_CLIENTS', 10000, 1, 1000000),
+      store: 'memory',
     },
     loadShedding: {
       enabled: bool('LOAD_SHEDDING_ENABLED', !isTest),
@@ -89,7 +118,47 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       messageBurst: int('WS_MESSAGE_BURST', 40, 1, 10000),
     },
     hsts: bool('HSTS_ENABLED', isProduction),
+    compression: {
+      enabled: bool('COMPRESSION_ENABLED', true),
+      thresholdBytes: int('COMPRESSION_THRESHOLD_BYTES', 1024, 0, 10 * 1024 * 1024),
+    },
+    // Tests issue thousands of requests; one log line each would bury failures.
+    accessLog: {
+      enabled: bool('ACCESS_LOG_ENABLED', !isTest),
+      slowRequestMs: int('SLOW_REQUEST_MS', 1000, 1, 600000),
+    },
+    tracing: {
+      endpoint: url(['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'JAEGER_ENDPOINT'], '/v1/traces'),
+      serviceName: env.OTEL_SERVICE_NAME?.trim() || 'modern-backend-lab',
+      maxQueue: int('OTEL_BSP_MAX_QUEUE_SIZE', 2048, 1, 100000),
+      batchSize: int('OTEL_BSP_MAX_EXPORT_BATCH_SIZE', 512, 1, 100000),
+      flushIntervalMs: int('OTEL_BSP_SCHEDULE_DELAY', 5000, 10, 600000),
+    },
+    slo: { targetBasisPoints: int('SLO_TARGET_BASIS_POINTS', 9990, 9000, 9999) },
+    jobs: {
+      maxQueued: int('EXPERIMENT_JOBS_MAX_QUEUED', 20, 0, 10000),
+      maxStored: int('EXPERIMENT_JOBS_MAX_STORED', 500, 1, 100000),
+      ttlMs: int('EXPERIMENT_JOBS_TTL_MS', 15 * 60 * 1000, 1000, 24 * 60 * 60 * 1000),
+    },
+    events: {
+      maxSubscribers: int('EVENT_STREAM_MAX_SUBSCRIBERS', 100, 1, 100000),
+      heartbeatMs: int('EVENT_STREAM_HEARTBEAT_MS', 15000, 100, 600000),
+    },
   };
+
+  const store = env.RATE_LIMIT_STORE?.trim().toLowerCase() || (env.REDIS_URL ? 'redis' : 'memory');
+  if (store !== 'memory' && store !== 'redis') problems.push(`RATE_LIMIT_STORE must be memory or redis (received "${env.RATE_LIMIT_STORE}")`);
+  else if (store === 'redis' && !env.REDIS_URL) problems.push('RATE_LIMIT_STORE=redis requires REDIS_URL');
+  else (config.rateLimit as { store: string }).store = store;
+  // A JWT secret copied from a manifest template or tutorial is public: anyone could mint tokens with it.
+  const jwtSecret = env.JWT_SECRET;
+  if (isProduction && jwtSecret !== undefined && (jwtSecret.length < 32 || /replace|change.?me|example|placeholder|super-secret/i.test(jwtSecret))) {
+    problems.push('JWT_SECRET must be at least 32 random characters in production, not a placeholder (generate one with `openssl rand -hex 32`)');
+  }
+  if (config.jobs.maxStored <=config.jobs.maxQueued + config.experiments.maxConcurrent) {
+    problems.push('EXPERIMENT_JOBS_MAX_STORED must exceed EXPERIMENT_JOBS_MAX_QUEUED plus EXPERIMENTS_MAX_CONCURRENT, or unfinished jobs could not be stored');
+  }
+    if (config.tracing.batchSize > config.tracing.maxQueue) problems.push('OTEL_BSP_MAX_EXPORT_BATCH_SIZE must not exceed OTEL_BSP_MAX_QUEUE_SIZE');
 
   // Node rejects a headers timeout longer than the request timeout, so catch it here with a clear message.
   if (config.http.headersTimeoutMs > config.http.requestTimeoutMs) {
