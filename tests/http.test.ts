@@ -72,7 +72,7 @@ describe('Systems playground HTTP contract', () => {
     const catalog = await fetch(base + '/api/playground');
     const { labs, maxSteps } = await catalog.json() as { labs: Entry[]; maxSteps: number };
     expect(maxSteps).toBe(60);
-    expect(labs).toHaveLength(25);
+    expect(labs).toHaveLength(27);
     const ids = labs.flatMap(lab => lab.actions.map(action => lab.id + '/' + action.id));
     expect(new Set(ids).size).toBe(225);
     for (const lab of labs) {
