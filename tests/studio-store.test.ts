@@ -176,7 +176,7 @@ describe('Lossless studio backup capacity checks', () => {
     const {store, make} = setup();
     const id=store.save('cards',{title:'Keep',back:'Answer'});
     const cards=Array.from({length:300},(_,i)=>({id:String(i),title:'Q',back:'A'}));
-    const backup=()=>store.previewImport(JSON.stringify({app:'backend-lab-studio',version:1,kind:'all',data:{notes:[{title:'Incoming'}],cards}}));
+    const backup=()=>store.previewImport(JSON.stringify({app:'backend-lab-studio',version:1,kind:'all',data:{notes:[{id:'incoming',title:'Incoming'}],cards}}));
     expect(()=>store.import(backup())).toThrow(/cards.*300/);
     expect(make().state.notes).toEqual([]);
     expect(make().state.cards).toHaveLength(1);
@@ -194,5 +194,39 @@ describe('Lossless studio backup capacity checks', () => {
     full.data={cards:[]};
     expect(()=>store.import(store.previewImport(JSON.stringify(full)),'replace')).toThrow(/incomplete/i);
     expect(store.state.notes[0].title).toBe('Keep');
+  });
+});
+
+describe('Backup record integrity', () => {
+  it('merges duplicate exams and legacy notes without IDs only once', () => {
+    const {store} = setup();
+    store.startExam({count:5});
+    store.examAction('submit');
+    const backup = JSON.parse(store.export());
+    backup.data.exams.push(backup.data.exams[0]);
+    backup.data.notes.push({title:'Missing ID'});
+    store.reset();
+    for (let i=0; i<2; i++) {
+      const preview = store.previewImport(JSON.stringify(backup));
+      expect(preview.canReplace).toBe(false);
+      store.import(preview);
+    }
+    expect(store.state.exams).toHaveLength(1);
+    expect(store.state.notes).toMatchObject([{title:'Missing ID'}]);
+  });
+
+  it('prevents replacement if a plan or an active exam would lose content', () => {
+    const {store} = setup();
+    const id = store.save('plans',{title:'Plan'});
+    store.addStep(id,'event-loop');
+    store.startExam({count:5});
+    store.examAction('answer',0);
+    expect(store.previewImport(store.export()).canReplace).toBe(true);
+    const backup = JSON.parse(store.export());
+    backup.data.activeExam.questions = [];
+    expect(store.previewImport(JSON.stringify(backup)).canReplace).toBe(false);
+    const plans = JSON.parse(store.export('plans'));
+    plans.data[0].steps = Array.from({length:101},(_,i)=>({...plans.data[0].steps[0],id:String(i)}));
+    expect(store.previewImport(JSON.stringify(plans)).canReplace).toBe(false);
   });
 });

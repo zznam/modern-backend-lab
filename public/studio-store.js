@@ -18,6 +18,19 @@
   const num = (v, lo, hi, fallback = lo) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
   const list = v => Array.isArray(v) ? v : [];
   const choice = (v, values, fallback = values[0]) => values.includes(v) ? v : fallback;
+  const retentionFor = settings => choice(settings?.retention, [25, 50, 100], 50);
+  const hasId = row => typeof row?.id === 'string' && row.id.trim() && row.id.length <= 80;
+  // Older hand-authored imports can lack IDs. Use a stable FNV-1a label so the
+  // same input merges once, while keeping destructive replacement unavailable.
+  function identify(row) {
+    if (hasId(row)) return row;
+    let label = 14695981039346656037n;
+    const text = JSON.stringify(row);
+    for (let i = 0; i < text.length; i++) {
+      label = BigInt.asUintN(64, (label ^ BigInt(text.charCodeAt(i))) * 1099511628211n);
+    }
+    return { ...row, id: 'import-' + label.toString(16) };
+  }
   const day = v => { const d = new Date(`${v}T00:00:00Z`); return /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : ''; };
   const clone = v => JSON.parse(JSON.stringify(v));
   const uid = () => globalThis.crypto?.randomUUID?.() || `s-${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -52,7 +65,7 @@
     normalize(raw) {
       const v = object(raw) ? raw : {};
       const p = object(v.settings) ? v.settings : {};
-      const state = { version: 1, settings: { theme: choice(p.theme, ['system', 'dark', 'light']), density: choice(p.density, ['comfortable', 'compact']), text: choice(p.text, ['normal', 'large']), motion: choice(p.motion, ['system', 'reduce']), capture: p.capture !== false, retention: choice(p.retention, [25, 50, 100], 50) }, bookmarks: [...new Set(list(v.bookmarks).filter(k => this.known(k)))], runs: [], exams: [], activeExam: null };
+      const state = { version: 1, settings: { theme: choice(p.theme, ['system', 'dark', 'light']), density: choice(p.density, ['comfortable', 'compact']), text: choice(p.text, ['normal', 'large']), motion: choice(p.motion, ['system', 'reduce']), capture: p.capture !== false, retention: retentionFor(p) }, bookmarks: [...new Set(list(v.bookmarks).filter(k => this.known(k)))], runs: [], exams: [], activeExam: null };
       for (const kind of kinds) {
         const ids = new Set();
         state[kind] = list(v[kind]).filter(object).slice(0, 300).map(e => this.entity(kind, e)).filter(e => { if (!e.title || ids.has(e.id)) return false; ids.add(e.id); return true; });
@@ -72,7 +85,12 @@
       };
       state.activeExam = exam(v.activeExam);
       if (state.activeExam?.finished) state.activeExam = null;
-      state.exams = list(v.exams).slice(0, 50).map(exam).filter(e => e && e.finished);
+      const examIds = new Set();
+      state.exams = list(v.exams).slice(0, 50).map(exam).filter(e => {
+        if (!e?.finished || examIds.has(e.id)) return false;
+        examIds.add(e.id);
+        return true;
+      });
       return state;
     }
     safeResult(v) {
@@ -199,19 +217,30 @@
       if (p.kind === 'all' ? !object(p.data) : !Array.isArray(p.data)) throw new Error('Invalid backup data.');
       // A runs-only export has no settings. Defer the destination limit until import.
       const raw = p.kind === 'all' ? p.data : { [p.kind]: p.data, settings: { retention: 100 } };
-      checkCapacity(raw, choice(raw.settings?.retention, [25, 50, 100], 50));
-      const normalized = this.normalize(raw);
-      const complete = collections.every(k => Array.isArray(raw[k])) && object(raw.settings)
-        && Array.isArray(raw.bookmarks) && Object.hasOwn(raw, 'activeExam');
+      checkCapacity(raw, retentionFor(raw.settings));
+      const identified = { ...raw };
+      for (const k of collections) identified[k] = list(raw[k]).filter(object).map(identify);
+      const normalized = this.normalize(identified);
       const counts = Object.fromEntries(collections.map(k => [k, normalized[k].length]));
-      const canReplace = (p.kind !== 'all' || complete) && collections.every(k => (raw[k]?.length ?? 0) === counts[k]);
+      const complete = collections.every(k => Array.isArray(raw[k])) && object(raw.settings)
+        && Array.isArray(raw.bookmarks) && raw.bookmarks.length === normalized.bookmarks.length
+        && Object.hasOwn(raw, 'baseline') && raw.baseline === normalized.baseline
+        && (raw.activeExam === null || (hasId(raw.activeExam) && normalized.activeExam !== null));
+      // If normalizing would discard a supplied field or part of a nested collection,
+      // offer the non-destructive merge only. Missing optional fields may use defaults.
+      const preserved = (row, clean) => Object.keys(row).every(key =>
+        Object.hasOwn(clean, key) && JSON.stringify(row[key]) === JSON.stringify(clean[key]));
+      const canReplace = (p.kind !== 'all' || (complete && preserved(raw.settings, normalized.settings)
+        && (!raw.activeExam || preserved(raw.activeExam, normalized.activeExam))))
+        && collections.every(k => (raw[k]?.length ?? 0) === counts[k] && list(raw[k]).every(hasId) && identified[k].every(row =>
+          preserved(row, normalized[k].find(item => item.id === row.id))));
       return { kind: p.kind, data: normalized, counts, canReplace };
     }
     import(preview, mode = 'merge') {
       if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid import mode');
       // Validate again; caller-supplied previews never bypass the schema.
       if (mode === 'replace' && !preview.canReplace) throw new Error('Incomplete backup or invalid records. Merge valid records instead.');
-      checkCapacity(preview.data, choice(preview.data.settings?.retention, [25, 50, 100], 50));
+      checkCapacity(preview.data, retentionFor(preview.data.settings));
       const clean = this.normalize(preview.data);
       this.transact(s => {
         const selected = preview.kind === 'all' ? collections : [preview.kind];
