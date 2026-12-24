@@ -93,3 +93,15 @@ export const eventLoopLagMs = new client.Gauge({
   help: 'Recent p99 event-loop delay in milliseconds, as seen by the load shedder',
   registers: [metricsRegistry],
 });
+
+export const ordersStored = new client.Gauge({
+  name: 'orders_stored',
+  help: 'Orders in this process, including seeded records',
+  registers: [metricsRegistry],
+});
+
+export const orderIdempotencyRecords = new client.Gauge({
+  name: 'order_idempotency_records',
+  help: 'Unexpired order idempotency records in this process',
+  registers: [metricsRegistry],
+});

@@ -70,7 +70,7 @@ export function buildOpenApiDocument(version: string) {
             type: 'object', required: ['customerName'], properties: orderFields,
             oneOf: [{ required: ['amountMinor'] }, { required: ['amount'] }],
           }) },
-          responses: { 201: ok('Created', { $ref: '#/components/schemas/Order' }), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
+          responses: { 201: orderResponse('Created'), 507: error('Order or idempotency storage is full'), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
         },
       },
       '/api/v1/orders/{id}': {

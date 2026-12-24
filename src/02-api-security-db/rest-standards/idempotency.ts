@@ -20,9 +20,18 @@ export interface IdempotencyRecord {
   expiresAt: number;
 }
 
+export class StorageFullError extends Error {}
+
 export class IdempotencyStore {
   private records = new Map<string, IdempotencyRecord>();
   private defaultTtlMs = 60 * 1000; // 60 seconds TTL
+
+  constructor(private readonly maxRecords = 10_000) {}
+
+  public size(): number {
+    this.evictExpired();
+    return this.records.size;
+  }
 
   public hashPayload(payload: any): string {
     return createHash('sha256').update(JSON.stringify(payload, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
@@ -31,12 +40,17 @@ export class IdempotencyStore {
 
   public acquireOrCheck(
     key: string,
-    payload: any
+    payload: any,
+    { replayOnly = false } = {},
   ): { action: 'PROCEED' } | { action: 'RETURN_CACHED'; record: IdempotencyRecord } | { action: 'CONFLICT_IN_FLIGHT' } {
     this.evictExpired();
 
     const existing = this.records.get(key);
     if (!existing) {
+      if (replayOnly) throw new StorageFullError('Order storage is full. Only existing keys can be replayed.');
+      if (this.records.size >= this.maxRecords) {
+        throw new StorageFullError('Idempotency storage is full. Retry after existing keys expire.');
+      }
       // First time seeing this key: Mark as PROCESSING
       this.records.set(key, {
         key,
@@ -71,9 +85,9 @@ export class IdempotencyStore {
   private evictExpired(): void {
     const now = Date.now();
     for (const [key, record] of this.records.entries()) {
-      if (record.expiresAt <= now) {
-        this.records.delete(key);
-      }
+      // Fixed TTL, insertion order, and no refresh on replay keep expirations ordered.
+      if (record.expiresAt > now) break;
+      this.records.delete(key);
     }
   }
 
