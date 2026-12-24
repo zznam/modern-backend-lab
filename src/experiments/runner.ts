@@ -26,6 +26,12 @@ interface ModelResult {
   etag: string;
 }
 
+interface Computation {
+  promise: Promise<ModelResult>;
+  waiters: number;
+  settled: boolean;
+}
+
 export type RunOutcome =
   | { kind: 'ok'; body: ExperimentBody; etag: string; cache: CacheStatus }
   | { kind: 'busy' }
@@ -66,7 +72,7 @@ export function etagFor(experimentId: string, data: unknown): string {
 export class ExperimentRunner {
   private active = 0;
   private readonly cache: LRUCache<string, ModelResult>;
-  private readonly running = new Map<string, Promise<ModelResult>>();
+  private readonly running = new Map<string, Computation>();
   private readonly history: RingBuffer<HistoryEntry>;
   private readonly slotListeners = new Set<() => void>();
 
@@ -134,8 +140,9 @@ export class ExperimentRunner {
       timer = setTimeout(() => resolve(expired), this.options.timeoutMs);
     });
     const computation = pending ?? this.compute(definition, params, context, started, key);
+    computation.waiters++;
     try {
-      const result = await Promise.race([computation, deadline]);
+      const result = await Promise.race([computation.promise, deadline]);
       if (result === expired || overdue()) return timeout();
       // Only an on-time waiter may publish the result, even if the initiator timed out.
       if (key && !this.cache.get(key)) this.cache.put(key, result);
@@ -148,28 +155,32 @@ export class ExperimentRunner {
       return { kind: 'error', error };
     } finally {
       clearTimeout(timer);
+      computation.waiters--;
+      if (key && computation.settled && !computation.waiters && this.running.get(key) === computation) {
+        this.running.delete(key);
+      }
     }
   }
 
   private compute(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext,
-    started: number, key: string | null): Promise<ModelResult> {
+    started: number, key: string | null): Computation {
     this.active++;
-    const computation = (async () => {
+    const promise = (async () => {
       const data = await definition.run(params, context);
       const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
       return { body, etag: etagFor(definition.id, data) };
     })();
+    const computation: Computation = { promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);
-    // Both the slot and the shared promise live until the work actually settles.
     const release = (succeeded: boolean) => {
       this.active--;
-      // A queued duplicate can join the successful promise before the first
-      // caller publishes it to the cache. Failures must be retryable immediately.
-      if (key && !succeeded) this.running.delete(key);
+      computation.settled = true;
+      // Keep a successful result joinable until the waiters can publish it.
+      // If all callers timed out or the work failed, allow a fresh retry.
+      if (key && (!succeeded || !computation.waiters)) this.running.delete(key);
       for (const listener of this.slotListeners) listener();
-      if (key && succeeded) this.running.delete(key);
     };
-    computation.then(() => release(true), () => release(false));
+    promise.then(() => release(true), () => release(false));
     return computation;
   }
 }

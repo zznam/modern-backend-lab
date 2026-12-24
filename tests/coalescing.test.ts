@@ -63,3 +63,16 @@ it('shares the result with queued work admitted when the slot becomes available'
   expect(await queued).toMatchObject({ kind: 'ok', body: { data: 23 } });
   expect(run).toHaveBeenCalledTimes(1);
 });
+
+it('keeps settled work joinable until the first waiter has published it', async () => {
+  const runner = new ExperimentRunner(options);
+  const run = vi.fn(() => 42);
+  const lab = model(run);
+  const first = runner.run(lab, {}, { correlationId: 'first' });
+  await Promise.resolve();
+  await Promise.resolve();
+  const second = runner.run(lab, {}, { correlationId: 'second' });
+  const results = await Promise.all([first, second]);
+  expect(run).toHaveBeenCalledTimes(1);
+  expect(results[1]).toMatchObject({ kind: 'ok', body: { data: 42 } });
+});
