@@ -25,13 +25,19 @@
     known(v) { return typeof v === 'string' && Object.hasOwn(this.topics, v); }
     title(key) { return this.topics[key]?.title || key; }
     read() {
+      let raw;
       try {
-        const raw = this.storage?.getItem(KEY);
+        raw = this.storage?.getItem(KEY);
         const state = this.normalize(JSON.parse(raw || '{}'));
         this.persisted = raw;
+        this.unreadable = undefined;
         return state;
       }
-      catch { this.storageError = 'Storage unavailable or unreadable. Changes stay in this tab until a save succeeds. Export a backup.'; return this.state || this.normalize({}); }
+      catch {
+        this.unreadable = raw;
+        this.storageError = 'Storage unavailable or unreadable. Changes stay in this tab until a save succeeds. Export a backup.';
+        return this.state || this.normalize({});
+      }
     }
     params(v) {
       return Object.fromEntries(Object.entries(object(v) ? v : {}).filter(([k, n]) => /^[a-zA-Z][a-zA-Z0-9]{0,40}$/.test(k) && !['constructor', 'prototype', '__proto__'].includes(k) && Number.isFinite(n) && Math.abs(n) <= 1000000).slice(0, 30));
@@ -79,7 +85,7 @@
       try { const json = JSON.stringify(v ?? null); return new Blob([json]).size <= 24000 ? JSON.parse(json) : { summary: 'Result exceeded the 24 KB history limit. Use the lab JSON output for the full result.' }; }
       catch { return null; }
     }
-    transact(fn) {
+    transact(fn, { reset = false } = {}) {
       // Read the latest persisted state before each write, so separate tabs do not overwrite unrelated edits.
       if (!this.storageError) this.state = this.read();
       const next = clone(this.state);
@@ -91,12 +97,16 @@
       try {
         if (!this.storage) throw new Error('Unavailable');
         // A retry after quota failure must not replace another tab's newer workspace.
-        if (this.storage.getItem(KEY) !== this.persisted) {
+        // A failed initial read can safely recover into empty storage. Only an
+        // explicit reset may replace the exact malformed snapshot we observed.
+        const expected = reset && this.unreadable !== undefined ? this.unreadable : this.persisted ?? null;
+        if (this.storage.getItem(KEY) !== expected) {
           this.storageError = 'Browser storage changed in another tab or could not be read. Changes are only in this tab. Download a backup before reloading.';
           return result;
         }
         this.storage.setItem(KEY, serialized);
         this.persisted = serialized;
+        this.unreadable = undefined;
         this.storageError = '';
       }
       catch { this.storageError = 'Storage unavailable or full. Changes are only in this tab. Download a backup before leaving.'; }
@@ -229,7 +239,7 @@
         else if (preview.kind === 'all') s.bookmarks = [...new Set([...s.bookmarks, ...clean.bookmarks])];
       });
     }
-    reset() { this.transact(s => { Object.assign(s, this.normalize({})); }); }
+    reset() { this.transact(s => { Object.assign(s, this.normalize({})); }, { reset: true }); }
   }
   globalThis.StudyStore = StudyStore;
   globalThis.STUDIO_STORAGE_KEY = KEY;

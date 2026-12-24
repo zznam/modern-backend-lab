@@ -42,6 +42,32 @@ describe('Studio cross-tab recovery', () => {
     expect(store.storageError).toMatch(/another tab/);
   });
 
+  it('can recover from a transient initial read failure into empty storage', () => {
+    const {storage,make}=setup();
+    const read=storage.getItem;
+    storage.getItem=()=>{ throw new Error('unavailable'); };
+    const tab=make();
+    tab.save('notes',{title:'Unsaved'});
+    storage.getItem=read;
+    tab.save('notes',{title:'Recovered'});
+    expect(make().state.notes).toHaveLength(2);
+    expect(tab.storageError).toBe('');
+  });
+
+  it('allows explicit reset of unchanged unreadable data but protects newer data', () => {
+    const {data,ctx,make}=setup();
+    data.set(ctx.STUDIO_STORAGE_KEY,'invalid');
+    const first=make(), stale=make();
+    first.save('notes',{title:'Local'});
+    expect(data.get(ctx.STUDIO_STORAGE_KEY)).toBe('invalid');
+    first.reset();
+    expect(make().storageError).toBe('');
+    first.save('notes',{title:'Recovered'});
+    stale.reset();
+    expect(make().state.notes[0].title).toBe('Recovered');
+    expect(stale.storageError).toContain('another tab');
+  });
+
   it('retries persistence when storage returns and the backing snapshot is unchanged', () => {
     const {store,storage,make}=setup();
     const write=storage.setItem;

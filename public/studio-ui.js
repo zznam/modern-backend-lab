@@ -145,7 +145,7 @@
     else if (action==='import') { showImport(); return; }
     else if (action==='import-merge'||action==='import-replace') { if (!preview) return; store.import(preview,action==='import-merge'?'merge':'replace'); preview=null; $('#studio-dialog').close(); message('Backup imported.'); }
     else if (action==='reset') { dialog('Reset all studio data?',`<p>This removes saved runs, notes, cards, plans, exams, scenarios, code, decisions, and settings. It cannot be undone without a backup.</p>${button('confirm-reset','Yes, reset study studio','','class="danger"')}${button('close','Keep my data')}`); return; }
-    else if (action==='confirm-reset') { store.reset(); $('#studio-dialog').close(); message('Study studio reset.'); }
+    else if (action==='confirm-reset') { store.reset(); $('#studio-dialog').close(); message(store.storageError ? 'Reset only in this tab. Browser storage was unchanged.' : 'Study studio reset.'); }
     else if (action==='inspect-run') { dialog(e.label||e.title,`<p>${esc(date(e.at))} · ${e.duration} ms</p><h3>Parameters</h3><pre>${esc(JSON.stringify(e.params,null,2))}</pre><h3>Result</h3><pre>${esc(JSON.stringify(e.result,null,2))}</pre>`); return; }
     else if (action==='label-run') { dialog('Label experiment',`<form data-form="run-label" data-id="${esc(id)}" class="stack">${field('label','Label',e.label)}<button type="submit">Save label</button></form>`); return; }
     else if (action==='baseline') { store.baseline(id); message('Baseline selected. Compare another run from the same lab.'); }
