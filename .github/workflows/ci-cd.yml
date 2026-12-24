@@ -2,52 +2,34 @@ name: Modern Backend CI/CD Pipeline
 
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
+    paths-ignore: ['docs/**', '**.md']
   pull_request:
     branches: [main]
+    paths-ignore: ['docs/**', '**.md']
 
 # Least privilege: jobs read the repository and nothing else unless they ask for more.
 permissions:
   contents: read
 
-# A newer push to the same pull request supersedes the run in progress; main runs always finish.
+# Runner slots are the bottleneck, so runs that no longer matter are dropped. A newer push to a pull
+# request cancels its run. On main the current run finishes, and of the runs waiting behind it only the
+# newest is kept: it covers every merge before it.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Pull requests run what can break from the files they change. main runs everything.
 jobs:
   # ========================================================
-  # Stage 1: Quality, Lint & Security Vulnerability Audit
-  # ========================================================
-  quality-and-security:
-    name: Code Quality & Security Scan
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install Dependencies
-        run: npm ci
-
-      - name: TypeScript Typecheck
-        run: npx tsc --noEmit
-
-      - name: Security Vulnerability Audit (OWASP)
-        run: npm audit --audit-level=high
-
-  # ========================================================
-  # Stage 2: Automated Testing (Unit, Integration, Contract)
+  # Stage 1: Typecheck, Audit & Automated Testing (Unit, Integration, Contract)
   # ========================================================
   test:
-    name: Automated Test Suite
-    needs: quality-and-security
+    name: Typecheck & Test Suite
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      container: ${{ steps.changes.outputs.container }}
     services:
       postgres:
         image: postgres:16-alpine
@@ -70,6 +52,26 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          # A pull request is checked out as a merge commit, whose first parent is the base branch.
+          fetch-depth: 2
+
+      - name: Select the checks this change needs
+        id: changes
+        run: |
+          select_check() {
+            local name=$1 files; shift
+            if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+              files=$(git diff --name-only HEAD^1 HEAD -- "$@")
+            else
+              files=all
+            fi
+            if [ -n "$files" ]; then echo "$name=true"; else echo "$name=false"; fi | tee -a "$GITHUB_OUTPUT"
+          }
+          ci=.github/workflows/ci-cd.yml
+          select_check dependencies "$ci" package.json package-lock.json
+          select_check go "$ci" src/companion-go
+          select_check container "$ci" Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -77,13 +79,15 @@ jobs:
           node-version: 22
           cache: 'npm'
 
-      - name: Setup Go (Companion Concurrency Suite)
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.22'
-
       - name: Install Dependencies
         run: npm ci
+
+      - name: TypeScript Typecheck
+        run: npm run typecheck
+
+      - name: Security Vulnerability Audit (OWASP)
+        if: steps.changes.outputs.dependencies == 'true'
+        run: npm audit --audit-level=high
 
       - name: Run Vitest Suite (Unit, Integration, Contract)
         run: npm run test
@@ -91,13 +95,21 @@ jobs:
           TEST_DATABASE_URL: postgresql://lab_user:lab_password@127.0.0.1:5432/mastery_test
           TEST_REDIS_URL: redis://127.0.0.1:6379
 
+      - name: Setup Go (Companion Concurrency Suite)
+        if: steps.changes.outputs.go == 'true'
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache: false
+
       - name: Run Go Concurrency Benchmark
+        if: steps.changes.outputs.go == 'true'
         run: npm run bench:go
 
   browser-e2e:
-    name: Browser E2E (desktop and mobile)
-    needs: quality-and-security
+    name: Browser E2E
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -112,13 +124,14 @@ jobs:
         run: npm ci
 
       - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --only-shell chromium
 
+      # The mobile project repeats specs that the desktop project already runs, so it waits for main.
       - name: Run real browser E2E suite
-        run: npm run test:e2e
+        run: npm run test:e2e -- ${{ github.event_name == 'pull_request' && '--project=desktop-chromium' || '' }}
 
       - name: Upload browser report and failure traces
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: browser-e2e-report
@@ -127,9 +140,16 @@ jobs:
             test-results/
           retention-days: 14
 
-  infrastructure:
-    name: Infrastructure Validation
+  # ========================================================
+  # Stage 2: Infrastructure Validation, Containerization & Security Scanning
+  # Runs on main, and on pull requests that change the image, its dependencies or its deployment.
+  # ========================================================
+  build-container:
+    name: Build & Containerize
+    needs: test
+    if: needs.test.outputs.container == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -142,18 +162,6 @@ jobs:
 
       - name: Unit-test the alerting rules
         run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 test rules alerts.test.yml
-
-  # ========================================================
-  # Stage 3: Containerization & Security Scanning
-  # Runs on pull requests too, so a broken image is caught before it reaches main.
-  # ========================================================
-  build-container:
-    name: Build & Containerize
-    needs: [test, browser-e2e, infrastructure]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -202,11 +210,11 @@ jobs:
             --input /scan/image.tar --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
 
   # ========================================================
-  # Stage 4: Progressive Delivery (Canary / Blue-Green Simulation)
+  # Stage 3: Progressive Delivery (Canary / Blue-Green Simulation)
   # ========================================================
   deploy-canary:
     name: Progressive Canary Deployment
-    needs: build-container
+    needs: [build-container, browser-e2e]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
