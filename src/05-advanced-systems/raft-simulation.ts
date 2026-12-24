@@ -36,7 +36,7 @@ export function simulateRaft({ nodes: count, lossPercent, isolateLeader, seed }:
   const mail = new Map<number, { from: number; to: number; message: Message }[]>();
   const leaders = new Map<number, Set<number>>(); // term → everyone who led in it
   const elections = new Set<number>(); // terms in which someone stood
-  const committed: Entry[] = []; // the first value seen committed at each position
+  const committed: (Entry & { committedIn: number })[] = []; // the first value seen committed at each position
   const violations: string[] = [];
   const events: { tick: number; text: string }[] = [];
   const timeline: { tick: number; nodes: string[] }[] = [];
@@ -68,7 +68,7 @@ export function simulateRaft({ nodes: count, lossPercent, isolateLeader, seed }:
     for (let index = node.commit + 1; index <= commit; index++) {
       const entry = node.log[index - 1];
       const known = committed[index - 1];
-      if (!known) committed[index - 1] = entry;
+      if (!known) committed[index - 1] = { ...entry, committedIn: node.term };
       else if (known.term !== entry?.term || known.command !== entry.command) violations.push(`position ${index} was committed twice with different values`);
     }
     node.commit = Math.max(node.commit, commit);
@@ -84,8 +84,9 @@ export function simulateRaft({ nodes: count, lossPercent, isolateLeader, seed }:
     const others = leaders.get(node.term) ?? new Set();
     leaders.set(node.term, others.add(node.id));
     if (others.size > 1) violations.push(`term ${node.term} has two leaders`);
-    // Leader completeness: a new leader already holds every committed entry.
-    committed.forEach((entry, i) => { if (node.log[i]?.term !== entry.term) violations.push(`the leader of term ${node.term} lacks committed position ${i + 1}`); });
+    // Leader completeness: a new leader holds every entry committed in an earlier term. A delayed vote
+    // can still elect the leader of an older term, which can no longer commit anything.
+    committed.forEach((entry, i) => { if (entry.committedIn < node.term && node.log[i]?.term !== entry.term) violations.push(`the leader of term ${node.term} lacks committed position ${i + 1}`); });
     note(`${letter(node.id)} becomes leader of term ${node.term}`);
     heartbeat(node);
   }
