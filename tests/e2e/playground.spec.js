@@ -207,3 +207,39 @@ for (const [id, expected] of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
 }
+
+test('undo a branch, retry a failed redo and recover a cleared timeline', async ({ page }) => {
+  await page.goto('/playground.html#ledger-transactions');
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  const redo = page.getByRole('button', { name: 'Redo', exact: true });
+  await expect(undo).toBeDisabled();
+  await page.locator('#example').click();
+  await expect(page.locator('#step')).toHaveValue('6');
+  await page.locator('#step').selectOption('2');
+  const snapshot = await page.locator('#state').textContent();
+  page.on('dialog', dialog => dialog.accept());
+  await page.locator('#rewind').click();
+  await expect(page.locator('#step option')).toHaveCount(3);
+  await undo.click();
+  await expect(page.locator('#step option')).toHaveCount(7);
+  await expect(page.locator('#step')).toHaveValue('2');
+  await page.route('**/api/playground/*/replay', route => route.fulfill({
+    status: 503, json: { error: 'Please retry.' },
+  }), { times: 1 });
+  await redo.click();
+  await expect(page.locator('#status')).toHaveText('Please retry.');
+  await expect(page.locator('#step option')).toHaveCount(7);
+  await redo.click();
+  await expect(page.locator('#step option')).toHaveCount(3);
+  await page.locator('#restart').click();
+  await expect(page.locator('#step')).toHaveValue('0');
+  await undo.click();
+  await expect(page.locator('#state')).toHaveText(snapshot);
+  await expect(redo).toBeEnabled();
+  await page.locator('#example').click();
+  await expect(page.locator('#step')).toHaveValue('6');
+  await expect(redo).toBeDisabled();
+  await page.reload();
+  await expect(page.locator('#step')).toHaveValue('6');
+  await expect(undo).toBeDisabled();
+});
