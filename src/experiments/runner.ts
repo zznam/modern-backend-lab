@@ -115,6 +115,18 @@ export class ExperimentRunner {
       return { kind: 'busy' };
     }
     this.active++;
+    // Start the timer before invoking the lab. Synchronous work can delay the timer
+    // callback, so verify elapsed time again before accepting or caching a result.
+    const expired = Symbol('deadline');
+    const overdue = () => performance.now() - started >= this.options.timeoutMs;
+    const timeout = (): RunOutcome => {
+      record('timeout', null, null);
+      return { kind: 'timeout', timeoutMs: this.options.timeoutMs };
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<typeof expired>(resolve => {
+      timer = setTimeout(() => resolve(expired), this.options.timeoutMs);
+    });
     const computation = (async () => definition.run(params, context))();
     // The slot follows the computation, not the response.
     computation.then(() => {}, () => {}).finally(() => {
@@ -122,21 +134,18 @@ export class ExperimentRunner {
       for (const listener of this.slotListeners) listener();
     });
 
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), this.options.timeoutMs); });
     try {
       const result = await Promise.race([computation, deadline]);
-      if (result === 'timeout') {
-        record('timeout', null, null);
-        return { kind: 'timeout', timeoutMs: this.options.timeoutMs };
-      }
+      if (result === expired || overdue()) return timeout();
       const computeMs = round(performance.now() - started);
       const body: ExperimentBody = { experimentId: definition.id, executionDurationMs: computeMs, data: result };
       const etag = etagFor(definition.id, result);
+      if (overdue()) return timeout();
       if (key) this.cache.put(key, { body, etag });
       record('ok', key ? 'MISS' : 'BYPASS', computeMs / 1000);
       return { kind: 'ok', body, etag, cache: key ? 'MISS' : 'BYPASS' };
     } catch (error) {
+      if (overdue()) return timeout();
       record('error', null, null);
       return { kind: 'error', error };
     } finally {
