@@ -44,7 +44,7 @@ import { DistributedTracer } from './04-devops-reliability/observability/tracer.
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { StorageFullError } from './02-api-security-db/rest-standards/idempotency.js';
-import { OrderDatabase, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
+import { OrderDatabase, orderIdPattern, orderStatuses, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 
@@ -293,7 +293,7 @@ app.get('/api/v1/orders', (req, res) => {
   const { cursor, status } = req.query;
   const limit = queryInteger(req.query.limit, 'limit', 10, 1, 100);
   const offset = queryInteger(req.query.offset, 'offset', 0, 0, Number.MAX_SAFE_INTEGER);
-  if (status !== undefined && (typeof status !== 'string' || !['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(status))) {
+  if (status !== undefined && (typeof status !== 'string' || !orderStatuses.some(value => value === status))) {
     throw new InputError('status must be PENDING, PROCESSING, COMPLETED or CANCELLED');
   }
   if (cursor !== undefined) {
@@ -329,7 +329,7 @@ app.post('/api/v1/orders', (req, res) => {
 
 app.get('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
-  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
+  if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
   const order = globalOrderDb.getById(id);
   if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
   // Keep the strong validator usable for If-Match regardless of compression settings.
@@ -340,9 +340,9 @@ app.get('/api/v1/orders/:id', (req, res) => {
 
 app.patch('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
-  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
+  if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
   knownKeys(objectInput(req.body, 'Order update'), 'order update', ['status']);
-  if (!['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(req.body.status)) {
+  if (!orderStatuses.includes(req.body.status)) {
     throw new InputError('Provide only status, one of PENDING, PROCESSING, COMPLETED or CANCELLED');
   }
   const result = globalOrderDb.changeStatus(id, req.body.status, req.headers['if-match']);

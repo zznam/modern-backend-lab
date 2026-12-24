@@ -5,6 +5,9 @@ import { createHash } from 'node:crypto';
 import { IdempotencyStore, StorageFullError } from './idempotency.js';
 import { orderPrice, type Currency, type PriceInput } from './order-money.js';
 
+export const orderStatuses = ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] as const;
+export const orderIdPattern = /^ord_\d{1,12}$/;
+
 export interface OrderItem {
   amountMinor: number;
   currency: Currency;
@@ -12,7 +15,7 @@ export interface OrderItem {
   orderNumber: number;
   customerName: string;
   amount: number;
-  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'CANCELLED';
+  status: typeof orderStatuses[number];
   createdAt: string;
 }
 
@@ -63,7 +66,6 @@ export class OrderDatabase {
   }
 
   private seed(count: number): void {
-    const statuses: Array<OrderItem['status']> = ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'];
     const baseTime = Date.now() - count * 1000;
 
     for (let i = 1; i <= count; i++) {
@@ -72,7 +74,7 @@ export class OrderDatabase {
         orderNumber: i,
         customerName: `Customer ${i}`,
         ...orderPrice({ amountMinor: 1000 + (i % 500) * 150 }),
-        status: statuses[i % statuses.length],
+        status: orderStatuses[i % orderStatuses.length],
         createdAt: new Date(baseTime + i * 1000).toISOString(),
       });
     }

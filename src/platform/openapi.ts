@@ -3,6 +3,7 @@
  * the experiment registry and the numeric control bounds. A new experiment or bound appears in the
  * document without a separate edit.
  */
+import { orderIdPattern, orderStatuses } from '../02-api-security-db/rest-standards/rest-controller.js';
 import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
 import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
@@ -77,7 +78,7 @@ export function buildOpenApiDocument(version: string) {
         patch: {
           summary: 'Advance or cancel an order using its current strong ETag',
           parameters: [
-            { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d{1,12}$' } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } },
             { name: 'If-Match', in: 'header', required: true, schema: { type: 'string' } },
           ],
           requestBody: { required: true, content: json({
@@ -91,7 +92,7 @@ export function buildOpenApiDocument(version: string) {
         },
         get: {
           summary: 'Read one order; supports If-None-Match',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d+$' } }],
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } }],
           responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
         },
       },
@@ -187,7 +188,7 @@ export function buildOpenApiDocument(version: string) {
           type: 'object', required: ['type', 'title', 'status', 'detail'],
           properties: { type: { type: 'string' }, title: { type: 'string' }, status: { type: 'integer' }, detail: { type: 'string' }, instance: { type: 'string' }, correlationId: { type: 'string' } },
         },
-        OrderStatus: { type: 'string', enum: ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] },
+        OrderStatus: { type: 'string', enum: orderStatuses },
         Order: {
           type: 'object',
           properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, ...orderFields, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
