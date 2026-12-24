@@ -39,7 +39,7 @@ const EXPERIMENTS_CONFIG = {
         <input required type="number" id="param-limit" class="control-input" value="30000" min="5000" max="80000" step="5000">
       </div>
     `,
-    getParams: () => ({ limit: parseInt(document.getElementById('param-limit').value, 10) }),
+    getParams: () => ({ limit: document.getElementById('param-limit').valueAsNumber }),
     architecture: `
       <h4>Event Loop Blocking vs Worker Threads</h4>
       <p>Node.js is asynchronous for I/O (files, network, database), but <strong>single-threaded for CPU computation</strong>. Running a synchronous loop on the main thread freezes the entire server, preventing all other concurrent HTTP requests from being accepted!</p>
@@ -85,7 +85,7 @@ const EXPERIMENTS_CONFIG = {
         <input required type="number" id="param-concurrency" class="control-input" value="30" min="10" max="100" step="10">
       </div>
     `,
-    getParams: () => ({ concurrency: parseInt(document.getElementById('param-concurrency').value, 10) }),
+    getParams: () => ({ concurrency: document.getElementById('param-concurrency').valueAsNumber }),
     architecture: `
       <h4>Concurrency Control Mechanics</h4>
       <ul>
@@ -130,7 +130,7 @@ const EXPERIMENTS_CONFIG = {
         <input required type="number" id="param-stampede-concurrency" class="control-input" value="50" min="10" max="100" step="10">
       </div>
     `,
-    getParams: () => ({ concurrency: parseInt(document.getElementById('param-stampede-concurrency').value, 10) }),
+    getParams: () => ({ concurrency: document.getElementById('param-stampede-concurrency').valueAsNumber }),
     architecture: `
       <h4>Cache Stampede & Singleflight Pattern</h4>
       <p>When a popular cached item expires, all incoming concurrent requests encounter a cache miss and rush to recalculate or query the database simultaneously (Thundering Herd), often causing cascading DB outages.</p>
@@ -173,7 +173,7 @@ const EXPERIMENTS_CONFIG = {
         <input required type="number" id="param-hash-keys" class="control-input" value="1000" min="100" max="5000" step="100">
       </div>
     `,
-    getParams: () => ({ keyCount: parseInt(document.getElementById('param-hash-keys').value, 10) }),
+    getParams: () => ({ keyCount: document.getElementById('param-hash-keys').valueAsNumber }),
     architecture: `
       <h4>Consistent Hashing Mechanics</h4>
       <p>Modulo hashing <code>hash(key) % N</code> breaks down in distributed caching (Redis/Memcached/DynamoDB) because changing N causes nearly 100% of keys to map to different servers, triggering an avalanche of cache misses.</p>
@@ -242,8 +242,8 @@ const EXPERIMENTS_CONFIG = {
       </div>
     `,
     getParams: () => ({
-      totalRequests: parseInt(document.getElementById('param-stress-reqs').value, 10),
-      concurrency: parseInt(document.getElementById('param-stress-concurrency').value, 10),
+      totalRequests: document.getElementById('param-stress-reqs').valueAsNumber,
+      concurrency: document.getElementById('param-stress-concurrency').valueAsNumber,
     }),
     architecture: `
       <h4>Why p95 and p99 Matter Far More than Average Latency</h4>
@@ -544,6 +544,7 @@ function applySettings(entries) {
   updateScenarioSelection();
 }
 
+const openedWithSettings = location.hash.includes('?');
 function loadLinkedSettings() {
   const separator = location.hash.indexOf('?');
   if (separator < 0 || hashTopic() !== currentExpKey) return;

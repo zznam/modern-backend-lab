@@ -105,4 +105,8 @@ test('copy lab settings and reopen the exact controls without running the lab', 
   await expect(reader.locator('#param-memtableLimit')).toHaveValue('3');
   await page.locator('#copy-link').click();
   expect(new URL(await page.locator('#manual-link').inputValue()).hash).toBe('#lsm-compaction');
+  await page.goto('/?unrelated=discard#worker-threads');
+  await page.locator('#param-limit').fill('5e3');
+  await page.locator('#copy-settings').click();
+  await expect(page.locator('#manual-link')).toHaveValue(/#worker-threads\?limit=5000$/);
 });

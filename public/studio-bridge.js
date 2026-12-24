@@ -11,8 +11,9 @@
   });
   try {
     const raw = storage?.getItem('backend-lab-pending-scenario');
-    if (!raw || location.hash.includes('?')) return;
+    if (!raw) return;
     storage.removeItem('backend-lab-pending-scenario');
+    if (openedWithSettings) return;
     if (raw.length > 10000) throw new Error('Scenario is too large.');
     const pending = JSON.parse(raw);
     if (!store.known(pending.topic) || !pending.params || typeof pending.params !== 'object' || Array.isArray(pending.params)) throw new Error('Scenario format is invalid.');
@@ -21,7 +22,6 @@
     if (entries.some(([, value]) => !Number.isFinite(value))) throw new Error('Invalid numeric parameter.');
     applySettings(entries);
     resetRunDisplay('Saved settings loaded. Review your prediction, then run the experiment.');
-    updateScenarioSelection();
     feedback.textContent = 'Studio scenario loaded. Review the parameters and select Run when ready.';
   } catch(error) {
     // Discard the entire invalid preset, including any values applied before validation failed.
