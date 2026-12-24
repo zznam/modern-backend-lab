@@ -32,8 +32,10 @@ function run(lab: Lab, commands: Command[]) {
   try {
     for (const command of commands) {
       try {
-        state = session.apply(command).state;
+        const step = session.apply(command);
+        state = step.state;
         accepted.push(command);
+        if (step.violations) throw new Error(`Broken invariant: ${step.violations.join('; ')}`);
       } catch (error) {
         if (!(error instanceof InputError)) throw error;
       }

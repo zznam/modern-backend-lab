@@ -34,6 +34,12 @@ export function action<S>(id: string, title: string, description: string, fields
   return { id, title, description, fields, apply };
 }
 
+/** A property that must hold after every accepted operation. `before` is the state it started from. */
+export interface Rule<S> { name: string; holds: (state: S, before: S) => boolean }
+export function rule<S>(name: string, holds: Rule<S>['holds']): Rule<S> {
+  return { name, holds };
+}
+
 interface LabInfo {
   id: string;
   title: string;
@@ -46,9 +52,12 @@ interface Step {
   args: Args;
   observation: string;
   state: unknown;
+  /** Names of broken invariants. Absent when all of them hold. */
+  violations?: string[];
 }
 export interface Lab extends LabInfo {
   actions: Operation[];
+  invariants: string[];
   initial: () => unknown;
   start: () => { apply: (command: unknown) => Step };
 }
@@ -68,13 +77,15 @@ function readArgs(fields: Field[], supplied: unknown): Args {
   }));
 }
 
-export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Transition<S>[] }): Lab {
+export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Transition<S>[]; invariants: Rule<S>[] }): Lab {
   const lookup = new Map(config.actions.map(operation => [operation.id, operation]));
   return {
     ...config,
     actions: config.actions.map(({ apply, ...metadata }) => metadata),
+    invariants: config.invariants.map(invariant => invariant.name),
     start() {
       const state = config.initial();
+      let before = config.initial();
       return {
         apply(raw) {
           const command = objectInput(raw, 'Command');
@@ -83,7 +94,10 @@ export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Tran
           if (!operation) reject('Unknown operation');
           const args = readArgs(operation.fields, command.args === undefined ? {} : command.args);
           const observation = operation.apply(state, args);
-          return { action: operation.id, args, observation, state: structuredClone(state) };
+          const after = structuredClone(state);
+          const violations = config.invariants.filter(invariant => !invariant.holds(after, before)).map(invariant => invariant.name);
+          before = after;
+          return { action: operation.id, args, observation, state: after, ...(violations.length ? { violations } : {}) };
         },
       };
     },
