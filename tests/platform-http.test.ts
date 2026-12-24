@@ -178,12 +178,101 @@ describe('experiment execution', () => {
   });
 });
 
+it('checks precision on the original price token before floating-point rounding', async () => {
+  const create = (price: string) => fetch(base + '/api/v1/orders', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: `{"customerName":"A",${price}}`,
+  });
+  for (const price of ['"amount":9999999999999.991', '"amount":1.0000000000000001', '"amountMinor":999999999999999.01']) {
+    expect((await create(price)).status).toBe(422);
+  }
+  for (const price of ['"amount":9999999999999.9900', '"amount":29e-2', '"amountMinor":10.00']) {
+    expect((await create(price)).status).toBe(201);
+  }
+});
+
+it('accepts minor units and rejects prices with excess precision before reserving a key', async () => {
+  const headers = { 'Idempotency-Key': 'price-retry' };
+  expect((await post('/api/v1/orders', { customerName: 'Sam', amount: 0.001 }, headers)).status).toBe(422);
+  const created = await post('/api/v1/orders', { customerName: 'Sam', amountMinor: 1, currency: 'KWD' }, headers);
+  expect(created.status).toBe(201);
+  expect(await created.json()).toMatchObject({ amount: 0.001, currency: 'KWD', amountMinor: 1 });
+});
+
+describe('strict API fields', () => {
+  it.each([
+    ['/api/v1/orders?limt=3', undefined, 'limt', 'limit'],
+    ['/api/experiments/history?count=2', undefined, 'count', 'limit'],
+    ['/api/v1/orders', { customerName: 'Alex', amount: 5, curreny: 'EUR' }, 'curreny', 'currency'],
+    ['/api/experiments/run', { experimentId: 'backpressure', params: { queueCapcity: 2 } }, 'queueCapcity', 'queueCapacity'],
+    ['/api/experiments/jobs', { experimentId: 'backpressure', params: { pauseMs: -1 } }, 'pauseMs', 'consumerRate'],
+    ['/api/experiments/run', { experimentId: 'backpressure', params: { pauseMs: -1 } }, 'pauseMs', 'consumerRate'],
+    ['/api/experiments/run', { experimentId: 'event-loop', params: { extra: 0 } }, 'extra', 'none'],
+    ['/api/experiments/run', { experimentId: 'event-loop', param: {} }, 'param', 'params'],
+  ] as const)('names unknown fields for %s', async (path, body, field, accepted) => {
+    const headers = { accept: 'application/problem+json' };
+    const response = body ? await post(path, body, headers) : await fetch(base + path, { headers });
+    expect(response.status).toBe(400);
+    const problem = await response.json() as { detail: string };
+    expect(problem.detail).toContain('"' + field + '"');
+    expect(problem.detail).toContain(accepted);
+  });
+
+  it('rejects unexpected update fields before changing status', async () => {
+    const response = await fetch(base + '/api/v1/orders/ord_000004', {
+      method: 'PATCH', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ status: 'PROCESSING', amount: 1 }),
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: expect.stringMatching(/amount.*status/) });
+  });
+
+  it('preserves named non-numeric controls and rejects extra nested fields', async () => {
+    const env = { currentHourUtc: 14, isCorporateVpn: true, clientIp: '10.0.1.20' };
+    const experimentId = 'abac-authorization';
+    expect((await post('/api/experiments/run', { experimentId, params: { env } })).status).toBe(200);
+    const extra = await post('/api/experiments/run', { experimentId, params: { env: { ...env, hour: 2 } } });
+    expect(extra.status).toBe(400);
+    expect(await extra.json()).toMatchObject({ error: expect.stringContaining('"hour"') });
+  });
+});
+
 describe('order lookup', () => {
+  it('makes concurrent changes conditional on the same strong ETag and preserves the creation receipt', async () => {
+    const headers = { 'Idempotency-Key': 'conditional-update' };
+    const payload = { customerName: 'Kai' + '\u0001'.repeat(197), amount: 9 };
+    const created = await post('/api/v1/orders', payload, headers);
+    const receipt = await created.json() as { id: string };
+    const url = base + '/api/v1/orders/' + receipt.id;
+    const tag = (await fetch(url)).headers.get('etag')!;
+    expect(tag).toMatch(/^"/);
+    expect(tag).toBe(created.headers.get('etag'));
+    const patch = (status: string, etag?: string) => fetch(url, {
+      method: 'PATCH', body: JSON.stringify({ status }),
+      headers: { 'content-type': 'application/json', accept: 'application/problem+json', ...(etag && { 'if-match': etag }) },
+    });
+    expect((await patch('PROCESSING')).status).toBe(428);
+    expect((await patch('COMPLETED', tag)).status).toBe(409);
+    expect((await patch('PROCESSING', 'W/' + tag)).status).toBe(412);
+    const responses = await Promise.all([patch('PROCESSING', tag), patch('PROCESSING', tag)]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 412]);
+    const latest = await fetch(url, { headers: { 'if-none-match': tag } });
+    expect(latest.status).toBe(200);
+    const current = latest.headers.get('etag')!;
+    expect(current).toBe(responses.find(r => r.ok)!.headers.get('etag'));
+    expect(current).not.toBe(tag);
+    expect(current).toMatch(/^"/);
+    expect(latest.headers.get('content-encoding')).toBeNull();
+    expect((await patch('COMPLETED', current)).status).toBe(200);
+    expect(await (await post('/api/v1/orders', payload, headers)).json()).toEqual(receipt);
+    expect(await (await fetch(url)).json()).toMatchObject({ status: 'COMPLETED' });
+  });
+
   it('reads one order and revalidates it with ETags', async () => {
     const response = await fetch(base + '/api/v1/orders/ord_000042');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: 'ord_000042', orderNumber: 42 });
-    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    expect(response.headers.get('cache-control')).toBe('private, no-cache, no-transform');
     const etag = response.headers.get('etag')!;
     expect((await fetch(base + '/api/v1/orders/ord_000042', { headers: { 'if-none-match': etag, 'cache-control': 'max-age=0' } })).status).toBe(304);
     expect((await fetch(base + '/api/v1/orders/ord_999999')).status).toBe(404);

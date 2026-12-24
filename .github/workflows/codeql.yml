@@ -1,20 +1,18 @@
 name: CodeQL
 
+# Nightly instead of per change: four jobs on every push held back the tests of other pull requests.
+# Findings appear in the repository's code scanning alerts. Start it by hand to scan a branch now.
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
   schedule:
-    # Weekly, so newly published queries also run against code that has not changed.
-    - cron: '23 4 * * 1'
+    - cron: '23 4 * * *'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   analyze:
@@ -29,15 +27,15 @@ jobs:
         language: [javascript-typescript, actions, python, go]
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           queries: security-extended
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}

@@ -3,7 +3,9 @@
  * the experiment registry and the numeric control bounds. A new experiment or bound appears in the
  * document without a separate edit.
  */
-import { EXPERIMENTS, TRACKS } from '../experiments/registry.js';
+import { orderIdPattern, orderStatuses } from '../02-api-security-db/rest-standards/rest-controller.js';
+import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
+import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -16,7 +18,19 @@ const error = (description: string) => ({
 });
 const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
 
+const experimentResult = {
+  ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }),
+  headers: {
+    'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } },
+    ETag: { schema: { type: 'string' } },
+  },
+};
+
 export function buildOpenApiDocument(version: string) {
+  const orderResponse = (description: string) => ({
+    ...ok(description, { $ref: '#/components/schemas/Order' }),
+    headers: { ETag: { schema: { type: 'string' }, description: 'Strong validator for status changes' } },
+  });
   const experimentIds = [...EXPERIMENTS.keys()];
   const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
   const controlSchemas = Object.fromEntries(
@@ -26,6 +40,12 @@ export function buildOpenApiDocument(version: string) {
     name, in: 'query', required: false, schema: { type: 'integer', minimum, maximum },
     description: `Used by: ${[...EXPERIMENTS.values()].filter(e => e.deterministic && e.controls.includes(name)).map(e => e.id).join(', ')}`,
   })).filter(parameter => !parameter.description.endsWith(': '));
+  const orderFields = {
+    customerName: { type: 'string', minLength: 1, maxLength: 200 },
+    amountMinor: { type: 'integer', minimum: 1, maximum: maxAmountMinor },
+    currency: { type: 'string', enum: orderCurrencies, default: 'USD' },
+    amount: { type: 'number', deprecated: true, exclusiveMinimum: 0, description: 'Major units, exact to the currency precision' },
+  };
   const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
 
   return {
@@ -55,15 +75,33 @@ export function buildOpenApiDocument(version: string) {
         post: {
           summary: 'Create an order; replays safely with Idempotency-Key',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
-          requestBody: { required: true, content: json({ type: 'object', required: ['customerName', 'amount'], properties: { customerName: { type: 'string' }, amount: { type: 'number' } } }) },
-          responses: { 201: ok('Created', { $ref: '#/components/schemas/Order' }), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
+          requestBody: { required: true, content: json({
+            type: 'object', additionalProperties: false, required: ['customerName'], properties: orderFields,
+            oneOf: [{ required: ['amountMinor'] }, { required: ['amount'] }],
+          }) },
+          responses: { 201: orderResponse('Created'), 400: error('Unknown field or malformed request'), 507: error('Order or idempotency storage is full'), 409: error('Same key, request in flight'), 422: error('Invalid order or key reused with a different payload'), ...admission },
         },
       },
       '/api/v1/orders/{id}': {
+        patch: {
+          summary: 'Advance or cancel an order using its current strong ETag',
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } },
+            { name: 'If-Match', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { required: true, content: json({
+            type: 'object', required: ['status'], additionalProperties: false,
+            properties: { status: { $ref: '#/components/schemas/OrderStatus' } },
+          }) },
+          responses: {
+            200: orderResponse('Updated order'), 400: error('Malformed ID or status'), 404: error('No such order'),
+            409: error('Invalid transition'), 412: error('Stale ETag'), 428: error('Missing If-Match'), ...admission,
+          },
+        },
         get: {
           summary: 'Read one order; supports If-None-Match',
-          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d+$' } }],
-          responses: { 200: ok('The order', { $ref: '#/components/schemas/Order' }), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } }],
+          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
         },
       },
       '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },
@@ -80,7 +118,7 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Run an experiment',
           requestBody: { required: true, content: json({ $ref: '#/components/schemas/ExperimentRequest' }) },
           responses: {
-            200: { ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), headers: { 'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'BYPASS'] } }, ETag: { schema: { type: 'string' } } } },
+            200: experimentResult,
             400: error('Invalid input'), 404: error('Unknown experiment'), 500: error('Experiment failed'), 504: error('Experiment exceeded its deadline'), ...admission,
           },
         },
@@ -116,7 +154,7 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Cacheable result of a deterministic experiment',
           description: 'Only deterministic experiments are available here, because GET must not change state. Responses are immutable for a given set of controls.',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', enum: deterministicIds } }, ...controlQueryParameters],
-          responses: { 200: ok('Result', { $ref: '#/components/schemas/ExperimentResult' }), 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
+          responses: { 200: experimentResult, 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
         },
       },
       '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
@@ -158,13 +196,20 @@ export function buildOpenApiDocument(version: string) {
           type: 'object', required: ['type', 'title', 'status', 'detail'],
           properties: { type: { type: 'string' }, title: { type: 'string' }, status: { type: 'integer' }, detail: { type: 'string' }, instance: { type: 'string' }, correlationId: { type: 'string' } },
         },
-        OrderStatus: { type: 'string', enum: ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] },
+        OrderStatus: { type: 'string', enum: orderStatuses },
         Order: {
           type: 'object',
-          properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, customerName: { type: 'string' }, amount: { type: 'number' }, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
+          properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, ...orderFields, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
         },
         ExperimentRequest: {
-          type: 'object', required: ['experimentId'],
+          type: 'object', additionalProperties: false, required: ['experimentId'],
+          allOf: [...EXPERIMENTS.values()].map(definition => {
+            const fields = experimentFields(definition);
+            return {
+              if: { properties: { experimentId: { const: definition.id } } },
+              then: { properties: { params: { propertyNames: fields.length ? { enum: fields } : false } } },
+            };
+          }),
           properties: { experimentId: { type: 'string', enum: experimentIds }, params: { type: 'object', properties: controlSchemas } },
         },
         Job: {
