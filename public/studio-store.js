@@ -222,11 +222,16 @@
         s.activeExam = { id: uid(), questions: order.slice(0, Math.floor(num(count, 1, 50, 10))), answers: {}, flagged: [], index: 0, started: this.now(), deadline: minutes > 0 ? this.now() + num(minutes, 1, 120) * 60000 : 0, finished: 0 };
       });
     }
-    examAction(action, value) {
-      this.transact(s => { const e = s.activeExam; if (!e) return;
+    examAction(action, value, expected = this.state.activeExam) {
+      this.transact(s => {
+        const e = s.activeExam;
+        // A stale review dialog must never submit or navigate a different attempt.
+        if (action !== 'tick') checkRecord(e, expected);
+        if (!e) return;
         if (e.deadline && this.now() >= e.deadline) { e.finished = this.now(); e.reason = 'timeout'; s.exams.unshift(e); s.activeExam = null; return; }
         const id = e.questions[e.index];
         if (action === 'answer') { const q = this.quizzes.find(q => q.id === id); if (Number.isInteger(value) && value >= 0 && value < q.options.length) e.answers[id] = value; }
+        else if (action === 'clear') delete e.answers[id];
         else if (action === 'flag') e.flagged = e.flagged.includes(id) ? e.flagged.filter(x => x !== id) : [...e.flagged, id];
         else if (action === 'navigate') e.index = Math.floor(num(value, 0, e.questions.length - 1));
         else if (action === 'submit' || action === 'abandon') { e.finished = this.now(); e.reason = action === 'submit' ? 'submitted' : 'abandoned'; s.exams.unshift(e); s.activeExam = null; }

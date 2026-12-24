@@ -6,3 +6,10 @@
 /* Grid children must be allowed to shrink before the horizontal mobile nav scrolls. */
 .studio-layout>aside{min-width:0}
 @media(max-width:850px){.studio-layout{grid-template-columns:minmax(0,1fr)}.studio-header{flex-wrap:wrap}.studio-header>a:last-child{margin-left:0}}
+
+.review-list { padding: .85rem 0; border-top: 1px solid var(--line); }
+.review-list summary { cursor: pointer; color: var(--accent); font-weight: 650; }
+.review-list div { display: grid; gap: .5rem; margin-top: .7rem; }
+.review-list button { text-align: left; line-height: 1.45; overflow-wrap: anywhere; }
+#exam-confirm .actions { margin-top: 1rem; }
+.question-nav [aria-current=step] { outline: 2px solid var(--accent); outline-offset: 1px; }

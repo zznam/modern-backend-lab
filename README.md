@@ -242,6 +242,8 @@ Use **Quest hub → Progress** to download a JSON backup or merge a supported ba
 
 Open **Study studio** in the header or visit `/studio.html`. The workspace adds persistent experiment history and comparisons, reusable scenarios, an evidence notebook, scheduled flashcards, dated learning plans, resumable practice exams, a searchable reference library, a code shelf, structured architecture decisions, and local analytics and preferences. See the [120-capability acceptance inventory](docs/study-studio-features.md) for the exact scope and test coverage.
 
+In **Practice exams**, choose **Submit exam** to review unanswered and flagged questions before confirming. Select a question to go back to it, or clear an answer to leave it unanswered. Timed exams keep counting down during review.
+
 Successful runs are captured locally by default. Studio → Settings lets you disable capture or choose 25, 50, or 100 retained runs, including pins. Saved scenarios load settings into the original lab for review and never auto-run. Full backups and collection exports are available; imports show a preview and offer merge or replacement. Studio data uses its own browser-local record and never leaves the browser. Resetting it retains the original learning journey and quest progress.
 
 The studio browser suite runs on desktop and mobile: `npm run test:e2e -- tests/e2e/studio.spec.js`. Its logic and DOM checks are included in `npm run check`.

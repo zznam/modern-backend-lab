@@ -297,3 +297,33 @@ describe('Backup record integrity', () => {
     expect(store.previewImport(JSON.stringify(plans)).canReplace).toBe(false);
   });
 });
+
+describe('Practice exam review', () => {
+  it('clears answer zero without losing the flag, and enforces the deadline in review', () => {
+    const {store,make,advance} = setup();
+    store.startExam({count:5,minutes:1});
+    store.examAction('answer',0);
+    store.examAction('flag');
+    store.examAction('clear');
+    const exam = make().state.activeExam;
+    expect(exam.answers).toEqual({});
+    expect(exam.flagged).toEqual([exam.questions[0]]);
+    advance(60000);
+    store.examAction('navigate',3,exam);
+    expect(store.state.activeExam).toBeNull();
+    expect(store.state.exams[0].reason).toBe('timeout');
+  });
+  it('rejects a stale review when answers or the active attempt changed elsewhere', () => {
+    const {store,make} = setup();
+    store.startExam();
+    const reviewed = store.state.activeExam;
+    const other = make();
+    other.examAction('answer',1);
+    expect(()=>store.examAction('submit',null,reviewed)).toThrow(/changed/);
+    other.examAction('submit');
+    other.startExam();
+    expect(()=>store.examAction('abandon',null,reviewed)).toThrow(/changed/);
+    expect(make().state.activeExam.id).toBe(other.state.activeExam.id);
+    expect(make().state.exams).toHaveLength(1);
+  });
+});
