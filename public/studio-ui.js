@@ -102,11 +102,32 @@
     if (filters.sort==='title') rows.sort((a,b)=>a[1].title.localeCompare(b[1].title));
     return `<p class="muted">${rows.length} concept guides from the existing curriculum. Pin references you return to often.</p><div class="grid">${rows.map(([key,t])=>`<article class="card"><p class="eyebrow">${esc(t.level)}</p><h2>${esc(t.title)}</h2><p>${esc(t.objective)}</p><details><summary>Mechanics & production considerations</summary><p>${esc(t.mechanics)}</p><p>${esc(t.production)}</p>${t.prerequisites.length?`<p>Builds on: ${t.prerequisites.map(p=>labLink(p,store.title(p))).join(', ')}</p>`:''}${t.reference?`<p><a href="${esc(t.reference[1])}" target="_blank" rel="noopener noreferrer">${esc(t.reference[0])} ↗</a></p>`:''}</details><div class="actions">${labLink(key)}${button('bookmark',store.state.bookmarks.includes(key)?'Unpin reference':'Pin reference',key,`aria-pressed="${store.state.bookmarks.includes(key)}"`)}${button('library-card','Create recall card',key)}${button('library-note','Start research note',key)}</div></article>`).join('') || empty('No matching references','Clear filters or try another concept.')}</div>`;
   }
+  let reviewedExam;
+  function reviewBeforeSubmit(abandon) {
+    reviewedExam = store.state.activeExam;
+    const e = reviewedExam;
+    const unanswered = e.questions.filter(id => !Object.hasOwn(e.answers,id));
+    const jumpList = (label, ids) => {
+      if (!ids.length) return '';
+      const rows = e.questions.map((id, index) => {
+        if (!ids.includes(id)) return '';
+        const question = QUEST_QUIZZES.find(q => q.id === id);
+        return button('review-jump', `Question ${index+1} · ${question.question}`, String(index));
+      });
+      return `<details class="review-list"><summary>${label} (${ids.length})</summary><div>${rows.join('')}</div></details>`;
+    };
+    const review = abandon ? '<p>This attempt will be recorded as abandoned.</p>' :
+      `<p>${Object.keys(e.answers).length} of ${e.questions.length} answered · ${unanswered.length} unanswered. Unanswered questions count as incorrect.</p>
+      ${jumpList('Unanswered', unanswered)}${jumpList('Flagged for review', e.flagged)}`;
+    dialog(abandon ? 'Abandon this exam?' : 'Submit this exam?',
+      `<div id="exam-confirm">${review}<div class="actions">
+       ${button(abandon ? 'confirm-abandon' : 'confirm-submit','Confirm')}${button('close','Keep working')}</div></div>`);
+  }
   function examsView() {
     const e = store.state.activeExam;
     if (e) {
       const id = e.questions[e.index], q = QUEST_QUIZZES.find(q=>q.id===id);
-      return `<article class="card review"><div class="card-meta"><span>Question ${e.index+1} / ${e.questions.length} · ${Object.keys(e.answers).length} answered</span><span id="exam-clock">${e.deadline?'Timed exam':'Untimed'}</span></div><h2 tabindex="-1" id="exam-question">${esc(q.question)}</h2><div class="answer-options">${q.options.map((o,i)=>button('answer',o,String(i),`aria-pressed="${e.answers[id]===i}"`)).join('')}</div><div class="actions">${button('exam-nav','Previous',String(e.index-1),e.index===0?'disabled':'')}${button('flag',e.flagged.includes(id)?'Unflag question':'Flag for review',id,`aria-pressed="${e.flagged.includes(id)}"`)}${button('exam-nav','Next',String(e.index+1),e.index===e.questions.length-1?'disabled':'')}</div><nav class="question-nav" aria-label="Exam questions">${e.questions.map((id,i)=>button('exam-nav',`${i+1}${e.flagged.includes(id)?' ⚑':''}`,String(i),`aria-label="Question ${i+1}${Object.hasOwn(e.answers,id)?', answered':''}${e.flagged.includes(id)?', flagged':''}" class="${Object.hasOwn(e.answers,id)?'answered':''}" ${i===e.index?'aria-current="step"':''}`)).join('')}</nav><div class="actions">${button('submit-exam','Submit exam','','class="primary"')}${button('abandon-exam','Abandon exam','','class="danger"')}</div><p class="muted">Answers are saved locally. Closing the page does not stop a timed exam.</p></article>`;
+      return `<article class="card review"><div class="card-meta"><span>Question ${e.index+1} / ${e.questions.length} · ${Object.keys(e.answers).length} answered</span><span id="exam-clock">${e.deadline?'Timed exam':'Untimed'}</span></div><h2 tabindex="-1" id="exam-question">${esc(q.question)}</h2><div class="answer-options">${q.options.map((o,i)=>button('answer',o,String(i),`aria-pressed="${e.answers[id]===i}"`)).join('')}</div><div class="actions">${button('exam-nav','Previous',String(e.index-1),e.index===0?'disabled':'')}${button('flag',e.flagged.includes(id)?'Unflag question':'Flag for review',id,`aria-pressed="${e.flagged.includes(id)}"`)}${button('exam-nav','Next',String(e.index+1),e.index===e.questions.length-1?'disabled':'')}${button('clear-answer','Clear answer','',Object.hasOwn(e.answers,id)?'':'disabled')}</div><nav class="question-nav" aria-label="Exam questions">${e.questions.map((id,i)=>button('exam-nav',`${i+1}${e.flagged.includes(id)?' ⚑':''}`,String(i),`aria-label="Question ${i+1}${Object.hasOwn(e.answers,id)?', answered':''}${e.flagged.includes(id)?', flagged':''}" class="${Object.hasOwn(e.answers,id)?'answered':''}" ${i===e.index?'aria-current="step"':''}`)).join('')}</nav><div class="actions">${button('submit-exam','Submit exam','','class="primary"')}${button('abandon-exam','Abandon exam','','class="danger"')}</div><p class="muted">Answers are saved locally. Closing the page does not stop a timed exam.</p></article>`;
     }
     return `<article class="card"><h2>Test your understanding</h2><p>Build a practice exam from ${QUEST_QUIZZES.length} existing knowledge checks. Scores are for self-study.</p><form data-form="exam" class="form-grid"><label>Question pool<select name="topic">${option('','All questions','')}${[...new Set(QUEST_QUIZZES.map(q=>q.topic))].map(k=>option(k,store.title(k),'')).join('')}</select></label><label>Questions<select name="count">${[5,10,20,50].map(n=>option(String(n),`Up to ${n}`, '10')).join('')}</select></label><label>Time limit<select name="minutes">${[[0,'Untimed'],[5,'5 minutes'],[10,'10 minutes'],[20,'20 minutes']].map(([n,l])=>option(String(n),l,'0')).join('')}</select></label><div class="actions"><button type="submit" class="primary">Start exam</button></div></form></article><h2>Exam history</h2>${store.state.exams.map(e=>{const s=store.score(e);return `<article class="card"><div class="card-meta">${esc(date(e.finished))} · ${esc(e.reason)}</div><h3>${s.correct} / ${s.total} correct · ${s.percent}%</h3><div class="actions">${button('exam-report','Review answers',e.id)}${button('retry-wrong','Retry missed questions',e.id,s.wrong.length?'':'disabled')}${button('exam-download','Download report',e.id)}</div></article>`;}).join('') || empty('Your first exam is ahead','Your completed, timed-out, and abandoned attempts will appear here.')}`;
   }
@@ -170,13 +191,21 @@
     else if (action==='answer') store.examAction('answer',Number(id));
     else if (action==='flag') store.examAction('flag');
     else if (action==='exam-nav') store.examAction('navigate',Number(id));
-    else if (action==='submit-exam'||action==='abandon-exam') { const e=store.state.activeExam; dialog(action==='submit-exam'?'Submit this exam?':'Abandon this exam?',`<p>${e.questions.length-Object.keys(e.answers).length} questions are unanswered. ${action==='submit-exam'?'Unanswered questions count as incorrect.':'This attempt will be recorded as abandoned.'}</p>${button(action==='submit-exam'?'confirm-submit':'confirm-abandon','Confirm')}${button('close','Keep working')}`); return; }
-    else if (action==='confirm-submit'||action==='confirm-abandon') { store.examAction(action==='confirm-submit'?'submit':'abandon'); $('#studio-dialog').close(); }
+    else if (action==='clear-answer') store.examAction('clear');
+    else if (action==='submit-exam'||action==='abandon-exam') {
+      reviewBeforeSubmit(action==='abandon-exam');
+      return;
+    }
+    else if (['review-jump','confirm-submit','confirm-abandon'].includes(action)) {
+      const operation = action==='review-jump' ? 'navigate' : action==='confirm-submit' ? 'submit' : 'abandon';
+      store.examAction(operation, Number(id), reviewedExam);
+      $('#studio-dialog').close();
+    }
     else if (action==='exam-report') { examReport(id); return; }
     else if (action==='retry-wrong') { const e=store.state.exams.find(e=>e.id===id); const wrong=store.score(e).wrong; if (wrong.length) store.startExam({questions:wrong,count:wrong.length}); }
     else if (action==='exam-download') { const e=store.state.exams.find(e=>e.id===id); download(JSON.stringify({attempt:e,score:store.score(e),questions:e.questions.map(id=>QUEST_QUIZZES.find(q=>q.id===id))},null,2),'practice-exam-report.json'); return; }
     render();
-    if (['answer','flag','exam-nav'].includes(action)) $('#exam-question')?.focus();
+    if (['answer','flag','exam-nav','clear-answer','review-jump'].includes(action)) $('#exam-question')?.focus();
   }
   document.addEventListener('click', event => { if (event.target.closest('.skip')) { event.preventDefault(); $('#studio-main').focus(); return; } const el=event.target.closest('[data-action]'); if (!el) return; act(el.dataset.action,el.dataset.id,el).catch(error=>{ if ($('#studio-dialog').open) $('#dialog-error').textContent=error.message; else message(error.message); }); });
   document.addEventListener('submit', async event => {
@@ -214,7 +243,13 @@
     } catch(error) { if ($('#studio-dialog').open) $('#dialog-error').textContent=error.message; else message(error.message); }
   });
   document.addEventListener('change', event=>{const el=event.target; if (el.dataset.stepField) { store.step(el.dataset.plan,el.dataset.step,el.dataset.stepField,el.value); applySettings(); } });
-  $('#studio-dialog').addEventListener('close',()=>{preview=null;render();});
+  $('#studio-dialog').addEventListener('close',()=>{
+    const wasExam = !!reviewedExam;
+    reviewedExam=null;
+    preview=null;
+    render();
+    if (wasExam) $('#exam-question')?.focus();
+  });
   function route() { const hash=location.hash.slice(1); view=Object.hasOwn(names,hash)?hash:'overview'; filters={}; review=null; revealed=false; message(''); if ($('#studio-dialog').open) $('#studio-dialog').close(); render(); $('#studio-title').focus(); }
   window.addEventListener('hashchange',route);
   window.addEventListener('storage',event=>{
@@ -228,6 +263,6 @@
     else message('Data changed in another tab. Saving keeps unrelated records.');
   });
   document.addEventListener('keydown',event=>{const editing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);if(event.key==='/'&&!editing&&!$('#studio-dialog').open){event.preventDefault();$('#workspace-search')?.focus();}if(event.altKey&&event.key.toLowerCase()==='n'&&!editing&&editable.includes(view)&&!$('#studio-dialog').open){event.preventDefault();editor(view);}});
-  setInterval(()=>{const e=store.state.activeExam;if(!e?.deadline)return;if(Date.now()>=e.deadline){store.examAction('tick');if($('#studio-dialog').open)$('#studio-dialog').close();render();message('Time is up. Your saved answers were submitted.');}else if($('#exam-clock'))$('#exam-clock').textContent=`${Math.ceil((e.deadline-Date.now())/1000)} seconds remaining`;},1000);
+  setInterval(()=>{const e=store.state.activeExam;if(!e?.deadline)return;if(Date.now()>=e.deadline){store.examAction('tick');if($('#studio-dialog').open && reviewedExam)$('#studio-dialog').close();render();message('Time is up. Your saved answers were submitted.');}else if($('#exam-clock'))$('#exam-clock').textContent=`${Math.ceil((e.deadline-Date.now())/1000)} seconds remaining`;},1000);
   route();
 })();
