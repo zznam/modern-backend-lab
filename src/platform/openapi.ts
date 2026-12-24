@@ -18,6 +18,10 @@ const error = (description: string) => ({
 const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
 
 export function buildOpenApiDocument(version: string) {
+  const orderResponse = (description: string) => ({
+    ...ok(description, { $ref: '#/components/schemas/Order' }),
+    headers: { ETag: { schema: { type: 'string' }, description: 'Strong validator for status changes' } },
+  });
   const experimentIds = [...EXPERIMENTS.keys()];
   const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
   const controlSchemas = Object.fromEntries(
@@ -70,10 +74,25 @@ export function buildOpenApiDocument(version: string) {
         },
       },
       '/api/v1/orders/{id}': {
+        patch: {
+          summary: 'Advance or cancel an order using its current strong ETag',
+          parameters: [
+            { name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d{1,12}$' } },
+            { name: 'If-Match', in: 'header', required: true, schema: { type: 'string' } },
+          ],
+          requestBody: { required: true, content: json({
+            type: 'object', required: ['status'], additionalProperties: false,
+            properties: { status: { $ref: '#/components/schemas/OrderStatus' } },
+          }) },
+          responses: {
+            200: orderResponse('Updated order'), 400: error('Malformed ID or status'), 404: error('No such order'),
+            409: error('Invalid transition'), 412: error('Stale ETag'), 428: error('Missing If-Match'), ...admission,
+          },
+        },
         get: {
           summary: 'Read one order; supports If-None-Match',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: '^ord_\\d+$' } }],
-          responses: { 200: ok('The order', { $ref: '#/components/schemas/Order' }), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
+          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
         },
       },
       '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },
