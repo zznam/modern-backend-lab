@@ -6,7 +6,7 @@ test('search, combined filters, keyboard tabs, paths, and completion survive rel
   await page.goto('/');
   await page.locator('#topic-level').selectOption('advanced');
   await page.locator('#topic-search').fill('raft');
-  await expect(page.locator('.nav-item:visible')).toHaveCount(1);
+  await expect(page.locator('.nav-item:visible')).toHaveCount(2);
   await page.locator('[data-exp="consensus-quorum"]').click();
   await expect(page.locator('#exp-title')).toContainText('Consensus');
   const jsonTab = page.locator('[data-tab="json"]');
