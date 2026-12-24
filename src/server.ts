@@ -23,6 +23,8 @@ import { fileURLToPath } from 'node:url';
 import { baseLogger, ContextLogger, traceStorage } from './04-devops-reliability/observability/logger.js';
 import {
   metricsRegistry,
+  ordersStored,
+  orderIdempotencyRecords,
   httpRequestsTotal,
   httpRequestDurationSeconds,
   httpRequestsRejectedTotal,
@@ -41,7 +43,8 @@ import {
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
-import { globalOrderDb, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
+import { StorageFullError } from './02-api-security-db/rest-standards/idempotency.js';
+import { OrderDatabase, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 
@@ -69,6 +72,7 @@ const projectRoot = path.resolve(__dirname, '..');
 
 // Invalid configuration stops the process here, listing every problem at once.
 const config = loadRuntimeConfig();
+const globalOrderDb = new OrderDatabase(undefined, config.ordersMaxStored);
 
 const app = express();
 const server = createServer(app);
@@ -259,6 +263,8 @@ app.get('/api/v1/slo', (req, res) => {
 });
 
 app.get('/metrics', async (req, res) => {
+  ordersStored.set(globalOrderDb.count());
+  orderIdempotencyRecords.set(globalOrderDb.keyCount());
   eventLoopLagMs.set(lagSampler.lagMs());
   eventStreamSubscribers.set(eventHub.subscriberCount());
   for (const window of sloTracker.snapshot().windows) sloBurnRate.set({ window: window.window }, window.burnRate);
@@ -311,6 +317,7 @@ app.post('/api/v1/orders', (req, res) => {
     res.setHeader('ETag', orderTag(result.order));
     res.status(result.statusCode).json(result.order);
   } catch (err: any) {
+    if (err instanceof StorageFullError) return sendProblem(req, res, 507, 'storage-full', err.message);
     if (err.message.includes('409 Conflict')) {
       return sendProblem(req, res, 409, 'conflict', err.message);
     }

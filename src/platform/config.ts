@@ -12,6 +12,7 @@ export class ConfigError extends Error {
 
 export interface RuntimeConfig {
   readonly port: number;
+  readonly ordersMaxStored: number;
   readonly host: string;
   readonly env: string;
   /** Express `trust proxy` hop count, so the rate limiter keys on the real client address. */
@@ -82,6 +83,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) problems.push(`HOST must be a hostname or IP address (received "${host}")`);
 
   const config: RuntimeConfig = {
+    ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,
     env: nodeEnv,

@@ -2,7 +2,7 @@
  * RESTful API Standards, Pagination (Cursor vs Offset), Filtering, Versioning & Modeling
  */
 import { createHash } from 'node:crypto';
-import { IdempotencyStore } from './idempotency.js';
+import { IdempotencyStore, StorageFullError } from './idempotency.js';
 import { orderPrice, type Currency, type PriceInput } from './order-money.js';
 
 export interface OrderItem {
@@ -57,7 +57,8 @@ export class OrderDatabase {
     return status ? this.byStatus.get(status) ?? [] : this.orders;
   }
 
-  constructor(private idempotencyStore = new IdempotencyStore()) {
+  constructor(private readonly idempotencyStore = new IdempotencyStore(), private readonly maxStored = 50_000) {
+    if (!Number.isSafeInteger(maxStored) || maxStored < 10_000) throw new RangeError('Order capacity must include the 10,000 seeded rows');
     this.seed(10000);
   }
 
@@ -154,8 +155,12 @@ export class OrderDatabase {
       throw new Error('422 Unprocessable: customerName must contain 1 to 200 characters');
     }
     const normalized = { customerName: payload.customerName.trim(), ...orderPrice(payload) };
+    const full = this.orders.length >= this.maxStored;
+    if (full && !idempotencyKey) {
+      throw new StorageFullError('Order storage is full. Reads and existing key replays remain available.');
+    }
     if (idempotencyKey) {
-      const check = this.idempotencyStore.acquireOrCheck(idempotencyKey, normalized);
+      const check = this.idempotencyStore.acquireOrCheck(idempotencyKey, normalized, { replayOnly: full });
       if (check.action === 'CONFLICT_IN_FLIGHT') {
         throw new Error('409 Conflict: An order request with this idempotency key is already currently processing.');
       }
@@ -216,9 +221,11 @@ export class OrderDatabase {
     return order?.id === id ? order : undefined;
   }
 
+  public keyCount(): number {
+    return this.idempotencyStore.size();
+  }
+
   public count(): number {
     return this.orders.length;
   }
 }
-
-export const globalOrderDb = new OrderDatabase();

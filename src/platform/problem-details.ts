@@ -11,12 +11,12 @@ const TITLES: Record<number, string> = {
   400: 'Bad Request', 404: 'Not Found', 405: 'Method Not Allowed', 409: 'Conflict', 413: 'Content Too Large', 415: 'Unsupported Media Type',
   412: 'Precondition Failed', 428: 'Precondition Required',
   422: 'Unprocessable Content', 429: 'Too Many Requests', 500: 'Internal Server Error', 503: 'Service Unavailable',
-  504: 'Gateway Timeout',
+  504: 'Gateway Timeout', 507: 'Insufficient Storage',
 };
 
 /** Short, stable identifiers for each failure class, published under `type`. */
 export type ProblemType =
-  | 'precondition-failed' | 'precondition-required'
+  | 'storage-full' | 'precondition-failed' | 'precondition-required'
   | 'invalid-input' | 'not-found' | 'method-not-allowed' | 'conflict' | 'payload-too-large' | 'unsupported-media-type' | 'unprocessable'
   | 'rate-limited' | 'concurrency-limit' | 'overloaded' | 'shutting-down' | 'experiment-timeout' | 'internal';
 
