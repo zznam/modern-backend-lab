@@ -66,7 +66,79 @@ function showComparison() {
     ? `Change · ${delta > 0 ? '+' : ''}${format(delta)} ${differenceUnit}` : '';
 }
 
+let comparisonRequest;
+function clearComparison() {
+  comparisonRequest?.abort();
+  get('compare-results').replaceChildren();
+  get('compare-status').textContent = '';
+}
+function selectField() {
+  clearComparison();
+  const field = selected.inputs.find(input => input.key === get('vary').value);
+  get('samples').value = '';
+  get('samples').placeholder = String(lastResult.inputs[field.key]);
+  get('sample-range').textContent = `Current ${field.label}: ${lastResult.inputs[field.key]} ${field.unit}. Enter ${field.integer ? 'whole numbers' : 'numbers'} from ${field.min} to ${field.max}.`;
+}
+
+function renderComparison(field, result) {
+  const table = document.createElement('table');
+  const head = table.createTHead().insertRow();
+  const deltaUnit = result.unit === '%' ? 'percentage points' : result.unit;
+  for (const label of [field.label, result.label, 'Change', 'Apply']) head.append(element('th', label));
+  const body = table.createTBody();
+  for (const { input, value, delta } of result.rows) {
+    const row = body.insertRow();
+    row.append(element('th', input + ' ' + field.unit), element('td', format(value) + ' ' + result.unit),
+      element('td', (delta > 0 ? '+' : '') + format(delta) + ' ' + deltaUnit));
+    const use = element('button', 'Use');
+    use.setAttribute('aria-label', 'Use ' + input + ' ' + field.unit);
+    use.addEventListener('click', () => {
+      const control = get('field-' + field.key);
+      control.value = String(input);
+      control.focus();
+      calculate();
+    });
+    row.insertCell().append(use);
+  }
+  get('compare-results').replaceChildren(table);
+  get('compare-status').textContent = `${result.rows.length} results compared with ${format(result.reference)} ${result.unit}.`;
+}
+
+get('vary').addEventListener('change', selectField);
+get('samples').addEventListener('input', clearComparison);
+get('variants').addEventListener('submit', async event => {
+  event.preventDefault();
+  if (!lastResult) return;
+  clearComparison();
+  const samples = get('samples').value.split(',').map(value => value.trim());
+  if (samples.length < 2 || samples.length > 12 || samples.some(value =>
+    !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value)))) {
+    get('compare-status').textContent = 'Enter 2 to 12 numbers separated by commas.';
+    return;
+  }
+  const field = selected.inputs.find(input => input.key === get('vary').value);
+  const controller = new AbortController();
+  comparisonRequest = controller;
+  get('compare-status').textContent = 'Comparing…';
+  try {
+    const response = await fetch('/api/workbench/' + selected.id + '/compare', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
+      body: JSON.stringify({ field: field.key, inputs: lastResult.inputs, values: samples.map(Number) }),
+    });
+    const result = await response.json();
+    if (controller.signal.aborted) return;
+    if (!response.ok) throw new Error(result.error || 'Could not compare these values.');
+    renderComparison(field, result);
+  } catch (error) {
+    if (!controller.signal.aborted) get('compare-status').textContent = error.name === 'TimeoutError'
+      ? 'Comparison timed out. Try again.' : error.message;
+  }
+});
+
 function clearResult(message) {
+  clearComparison();
+  get('compare').hidden = true;
   request?.abort();
   lastResult = undefined;
   get('result').textContent = message;
@@ -91,6 +163,8 @@ async function calculate() {
     if (controller.signal.aborted) return;
     if (!response.ok) throw new Error(body.error || 'Calculation failed. Try again.');
     lastResult = body;
+    get('compare').hidden = false;
+    selectField();
     get('result').replaceChildren(element('strong', format(body.value), 'value'), element('span', body.unit, 'unit'));
     get('pin').disabled = false;
     get('scenario-url').value = scenarioUrl(location, selected.id, body.inputs);
@@ -129,11 +203,14 @@ function renderWorksheet(tool, query) {
   });
   get('fields').replaceChildren(...fields);
   get('share').open = false;
+  get('compare').open = false;
+  get('vary').replaceChildren(...tool.inputs.map(field => new Option(field.label, field.key)));
   if (scenarioError) clearResult(scenarioError + ' Reset inputs to run the example.');
   else calculate();
 }
 
 function navigate(focusHeading) {
+  clearComparison();
   request?.abort();
   baseline = undefined;
   lastResult = undefined;

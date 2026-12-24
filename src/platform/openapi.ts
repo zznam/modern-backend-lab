@@ -95,6 +95,32 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
       '/api/workbench/{id}': { post: { summary: 'Run a calculator', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object' }) }, responses: { 200: ok('Result'), 400: error('Invalid input'), 404: error('Unknown calculator') } } },
+      '/api/workbench/{id}/compare': {
+        post: {
+          summary: 'Compare alternative values of one calculator input',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          requestBody: { required: true, content: json({
+            type: 'object', additionalProperties: false, required: ['inputs', 'field', 'values'],
+            properties: {
+              inputs: { type: 'object', additionalProperties: { type: 'number' } },
+              field: { type: 'string' },
+              values: { type: 'array', minItems: 2, maxItems: 12, items: { type: 'number' } },
+            },
+          }) },
+          responses: {
+            200: ok('Results in the supplied order with changes relative to the reference', {
+              type: 'object', properties: {
+                id: { type: 'string' }, inputs: { type: 'object' }, field: { type: 'string' },
+                label: { type: 'string' }, unit: { type: 'string' }, reference: { type: 'number' },
+                rows: { type: 'array', items: { type: 'object', properties: {
+                  input: { type: 'number' }, value: { type: 'number' }, delta: { type: 'number' },
+                } } },
+              },
+            }),
+            400: error('Invalid comparison'), 404: error('Unknown calculator'),
+          },
+        },
+      },
       '/api/playground': { get: { summary: 'Simulator catalog', responses: { 200: ok('Simulators with operations and defaults') } } },
       '/api/playground/{id}/replay': { post: { summary: 'Replay simulator commands', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Steps and final state'), 400: error('Invalid transition'), 404: error('Unknown simulator') } } },
       '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },

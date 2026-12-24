@@ -71,3 +71,17 @@ button:disabled { opacity: .55; cursor: default; }
   .sheet, .filters { grid-template-columns: 1fr; }
   .top .wrap, .top nav { gap: .75rem; }
 }
+#compare { margin-top: 1rem; }
+#compare summary { cursor: pointer; font-weight: 650; }
+#variants { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) auto; align-items: end; gap: 1rem; }
+#compare-status { color: var(--mint); overflow-wrap: anywhere; }
+#compare table { width: 100%; border-collapse: collapse; margin-top: .75rem; font-size: .93rem; font-variant-numeric: tabular-nums; }
+#compare th, #compare td { text-align: left; padding: .65rem .4rem; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#compare td:last-child { text-align: right; }
+#compare th:last-child { text-align: right; }
+@media (max-width: 680px) {
+  #variants { grid-template-columns: 1fr; }
+  #compare table { font-size: .82rem; }
+  #compare th, #compare td { padding: .55rem .18rem; }
+  #compare button { padding: .45rem .55rem; }
+}

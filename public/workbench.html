@@ -51,6 +51,20 @@
           <div class="assumption"><h3>Model assumptions</h3><p id="assumption"></p></div>
         </section>
       </div>
+      <details class="panel" id="compare" hidden>
+        <summary>Compare input values</summary>
+        <p class="muted">Change one input at a time. Each row shows the difference from the current worksheet result.</p>
+        <form id="variants">
+          <div><label for="vary">Input to vary</label><select id="vary"></select></div>
+          <div><label for="samples">2–12 values, separated by commas</label>
+            <input type="text" id="samples" required maxlength="400" aria-describedby="sample-range" autocomplete="off">
+          </div>
+          <button type="submit">Compare values</button>
+        </form>
+        <p id="sample-range" class="muted"></p>
+        <p id="compare-status" role="status"></p>
+        <div id="compare-results"></div>
+      </details>
     </section>
   </main>
 </body>

@@ -111,7 +111,7 @@ describe('experiment catalog and OpenAPI document', () => {
     expect(doc.info.version).toBe(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
     expect(doc.components.schemas.ExperimentRequest.properties.experimentId.enum).toEqual(catalog.experiments.map(e => e.id));
     expect(Object.keys(doc.components.schemas.ExperimentRequest.properties.params.properties).sort()).toEqual(Object.keys(EXPERIMENT_PARAM_BOUNDS).sort());
-    for (const path of ['/api/v1/orders/{id}', '/api/experiments', '/api/experiments/history', '/api/experiments/{id}/result', '/api/workbench', '/api/playground/{id}/replay']) {
+    for (const path of ['/api/v1/orders/{id}', '/api/experiments', '/api/experiments/history', '/api/experiments/{id}/result', '/api/workbench', '/api/workbench/{id}/compare', '/api/playground/{id}/replay']) {
       expect(doc.paths, path).toHaveProperty([path]);
     }
   });
