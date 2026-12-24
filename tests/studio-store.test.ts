@@ -156,3 +156,43 @@ describe('Studio retention and backup boundaries',()=>{
     expect(store.export('decisions','md')).toContain('## Alternatives');
   });
 });
+
+describe('Lossless studio backup capacity checks', () => {
+  it('round-trips a collection larger than the default run retention', () => {
+    const {store, make} = setup();
+    store.settings({retention:100});
+    for (let i=0; i<100; i++) store.capture('event-loop',{i},{data:i});
+    const ids = store.state.runs.map((r:any)=>r.id);
+    const preview = store.previewImport(store.export('runs'));
+    expect(preview.counts.runs).toBe(100);
+    store.reset();
+    expect(()=>store.import(preview,'replace')).toThrow(/retention/);
+    expect(make().state.runs).toEqual([]);
+    store.settings({retention:100});
+    store.import(preview,'replace');
+    expect(make().state.runs.map((r:any)=>r.id)).toEqual(ids);
+  });
+  it('checks the combined size after ID matching and rolls back every collection on overflow', () => {
+    const {store, make} = setup();
+    const id=store.save('cards',{title:'Keep',back:'Answer'});
+    const cards=Array.from({length:300},(_,i)=>({id:String(i),title:'Q',back:'A'}));
+    const backup=()=>store.previewImport(JSON.stringify({app:'backend-lab-studio',version:1,kind:'all',data:{notes:[{title:'Incoming'}],cards}}));
+    expect(()=>store.import(backup())).toThrow(/cards.*300/);
+    expect(make().state.notes).toEqual([]);
+    expect(make().state.cards).toHaveLength(1);
+    cards[0].id=id;
+    store.import(backup());
+    expect(make().state.cards).toHaveLength(300);
+    expect(make().state.cards[0].title).toBe('Keep');
+  });
+  it('rejects oversized collections before preview and prevents partial full backups wiping other data',()=>{
+    const {store}=setup();
+    store.save('notes',{title:'Keep'});
+    const full=JSON.parse(store.export());
+    full.data.exams=Array(51).fill({});
+    expect(()=>store.previewImport(JSON.stringify(full))).toThrow(/exams.*50/);
+    full.data={cards:[]};
+    expect(()=>store.import(store.previewImport(JSON.stringify(full)),'replace')).toThrow(/incomplete/i);
+    expect(store.state.notes[0].title).toBe('Keep');
+  });
+});

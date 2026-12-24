@@ -2,6 +2,17 @@
 (() => {
   const KEY = 'backend-lab-studio-v1';
   const kinds = ['notes', 'cards', 'plans', 'snippets', 'decisions', 'scenarios'];
+  const collections = [...kinds, 'runs', 'exams'];
+  const checkCapacity = (data, retention) => {
+    for (const key of collections) {
+      const limit = key === 'runs' ? retention : key === 'exams' ? 50 : 300;
+      if (data[key] !== undefined && !Array.isArray(data[key])) throw new Error('Invalid collection: ' + key);
+      if (data[key]?.length > limit) {
+        const hint = key === 'runs' && limit < 100 ? ' Increase history retention in Settings first.' : '';
+        throw new Error(`Import would exceed the ${key} limit of ${limit}.${hint} No changes made.`);
+      }
+    }
+  };
   const object = v => v && typeof v === 'object' && !Array.isArray(v);
   const str = (v, max = 200) => typeof v === 'string' ? v.slice(0, max) : '';
   const num = (v, lo, hi, fallback = lo) => Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
@@ -184,21 +195,31 @@
     previewImport(text) {
       if (typeof text !== 'string' || new Blob([text]).size > 4000000) throw new Error('Backup must be at most 4 MB.');
       let p; try { p = JSON.parse(text); } catch { throw new Error('Backup is not valid JSON.'); }
-      if (!object(p) || p.app !== 'backend-lab-studio' || p.version !== 1 || !['all', ...kinds, 'runs', 'exams'].includes(p.kind)) throw new Error('Unsupported backup format or version.');
+      if (!object(p) || p.app !== 'backend-lab-studio' || p.version !== 1 || !['all', ...collections].includes(p.kind)) throw new Error('Unsupported backup format or version.');
       if (p.kind === 'all' ? !object(p.data) : !Array.isArray(p.data)) throw new Error('Invalid backup data.');
-      const normalized = this.normalize(p.kind === 'all' ? p.data : { [p.kind]: p.data });
-      return { kind: p.kind, data: normalized, counts: Object.fromEntries([...kinds, 'runs', 'exams'].map(k => [k, normalized[k].length])) };
+      // A runs-only export has no settings. Defer the destination limit until import.
+      const raw = p.kind === 'all' ? p.data : { [p.kind]: p.data, settings: { retention: 100 } };
+      checkCapacity(raw, choice(raw.settings?.retention, [25, 50, 100], 50));
+      const normalized = this.normalize(raw);
+      const complete = collections.every(k => Array.isArray(raw[k])) && object(raw.settings)
+        && Array.isArray(raw.bookmarks) && Object.hasOwn(raw, 'activeExam');
+      const counts = Object.fromEntries(collections.map(k => [k, normalized[k].length]));
+      const canReplace = (p.kind !== 'all' || complete) && collections.every(k => (raw[k]?.length ?? 0) === counts[k]);
+      return { kind: p.kind, data: normalized, counts, canReplace };
     }
     import(preview, mode = 'merge') {
       if (!['merge', 'replace'].includes(mode)) throw new Error('Invalid import mode');
       // Validate again; caller-supplied previews never bypass the schema.
+      if (mode === 'replace' && !preview.canReplace) throw new Error('Incomplete backup or invalid records. Merge valid records instead.');
+      checkCapacity(preview.data, choice(preview.data.settings?.retention, [25, 50, 100], 50));
       const clean = this.normalize(preview.data);
       this.transact(s => {
-        const selected = preview.kind === 'all' ? [...kinds, 'runs', 'exams'] : [preview.kind];
-        if (!selected.every(k => [...kinds, 'runs', 'exams'].includes(k))) throw new Error('Invalid collection');
+        const selected = preview.kind === 'all' ? collections : [preview.kind];
+        if (!selected.every(k => collections.includes(k))) throw new Error('Invalid collection');
         for (const k of selected) s[k] = mode === 'replace' ? clean[k] : [...s[k], ...clean[k].filter(e => !s[k].some(old => old.id === e.id))];
         if (preview.kind === 'all' && mode === 'replace') { s.settings = clean.settings; s.bookmarks = clean.bookmarks; s.activeExam = clean.activeExam; s.baseline = clean.baseline; }
         else if (preview.kind === 'all') s.bookmarks = [...new Set([...s.bookmarks, ...clean.bookmarks])];
+        checkCapacity(s, s.settings.retention);
       });
     }
     reset() { this.transact(s => { Object.assign(s, this.normalize({})); }); }

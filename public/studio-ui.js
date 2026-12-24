@@ -195,7 +195,7 @@
       else if (type==='import') {
         const file=form.querySelector('input[type=file]').files[0]; if (!file || file.size>4000000) throw new Error('Choose a JSON backup up to 4 MB.');
         preview=store.previewImport(await file.text());
-        dialog('Review import',`<p>Collection: ${esc(preview.kind)}. Valid records found:</p><ul>${Object.entries(preview.counts).filter(([,n])=>n).map(([k,n])=>`<li>${esc(names[k]||k)}: ${n}</li>`).join('') || '<li>No records</li>'}</ul><p>Merge adds new IDs and keeps existing records. Replace removes current records in the imported collection. A full backup also replaces preferences and the active exam.</p><div class="actions">${button('import-merge','Merge records','','class="primary"')}${button('import-replace','Replace imported collection','','class="danger"')}${button('close','Cancel')}</div>`); return;
+        dialog('Review import',`<p>Collection: ${esc(preview.kind)}. Valid records found:</p><ul>${Object.entries(preview.counts).filter(([,n])=>n).map(([k,n])=>`<li>${esc(names[k]||k)}: ${n}</li>`).join('') || '<li>No records</li>'}</ul><p>Merge adds new IDs and keeps existing records. Replace removes current records in the imported collection. A full backup also replaces preferences and the active exam.</p><div class="actions">${button('import-merge','Merge records','','class="primary"')}${preview.canReplace ? button('import-replace','Replace imported collection','','class="danger"') : '<p>Only merge is available because this backup is incomplete or contains invalid or duplicate records.</p>'}${button('close','Cancel')}</div>`); return;
       }
       render();
     } catch(error) { if ($('#studio-dialog').open) $('#dialog-error').textContent=error.message; else message(error.message); }
