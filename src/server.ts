@@ -41,7 +41,7 @@ import {
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { MemoryDiagnostics } from './01-runtime-systems/memory-gc/memory-leak-lab.js';
-import { globalOrderDb } from './02-api-security-db/rest-standards/rest-controller.js';
+import { globalOrderDb, orderTag } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 
@@ -307,6 +307,8 @@ app.post('/api/v1/orders', (req, res) => {
     if (result.idempotentReplay) {
       res.setHeader('X-Cache', 'IDEMPOTENT-HIT');
     }
+    res.setHeader('Cache-Control', 'private, no-cache, no-transform');
+    res.setHeader('ETag', orderTag(result.order));
     res.status(result.statusCode).json(result.order);
   } catch (err: any) {
     if (err.message.includes('409 Conflict')) {
@@ -316,14 +318,34 @@ app.post('/api/v1/orders', (req, res) => {
   }
 });
 
-// Orders never change after creation, so Express's automatic ETag makes revalidation a cheap 304.
 app.get('/api/v1/orders/:id', (req, res) => {
   const { id } = req.params;
   if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
   const order = globalOrderDb.getById(id);
   if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
-  res.setHeader('Cache-Control', 'private, no-cache');
+  // Keep the strong validator usable for If-Match regardless of compression settings.
+  res.setHeader('Cache-Control', 'private, no-cache, no-transform');
+  res.setHeader('ETag', orderTag(order));
   res.json(order);
+});
+
+app.patch('/api/v1/orders/:id', (req, res) => {
+  const { id } = req.params;
+  if (!/^ord_\d{1,12}$/.test(id)) throw new InputError('id must look like ord_000123');
+  if (!req.body || Object.keys(req.body).length !== 1 || !['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'].includes(req.body.status)) {
+    throw new InputError('Provide only status, one of PENDING, PROCESSING, COMPLETED or CANCELLED');
+  }
+  const result = globalOrderDb.changeStatus(id, req.body.status, req.headers['if-match']);
+  switch (result.kind) {
+    case 'missing': return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
+    case 'required': return sendProblem(req, res, 428, 'precondition-required', 'Send the order ETag in If-Match');
+    case 'stale': return sendProblem(req, res, 412, 'precondition-failed', 'Read the latest order and retry with its ETag');
+    case 'forbidden': return sendProblem(req, res, 409, 'conflict', 'Order status transition is not allowed');
+    case 'updated':
+      res.setHeader('Cache-Control', 'private, no-cache, no-transform');
+      res.setHeader('ETag', orderTag(result.order));
+      return res.json(result.order);
+  }
 });
 
 // ========================================================

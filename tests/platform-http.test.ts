@@ -200,11 +200,41 @@ it('accepts minor units and rejects prices with excess precision before reservin
 });
 
 describe('order lookup', () => {
+  it('makes concurrent changes conditional on the same strong ETag and preserves the creation receipt', async () => {
+    const headers = { 'Idempotency-Key': 'conditional-update' };
+    const payload = { customerName: 'Kai' + '\u0001'.repeat(197), amount: 9 };
+    const created = await post('/api/v1/orders', payload, headers);
+    const receipt = await created.json() as { id: string };
+    const url = base + '/api/v1/orders/' + receipt.id;
+    const tag = (await fetch(url)).headers.get('etag')!;
+    expect(tag).toMatch(/^"/);
+    expect(tag).toBe(created.headers.get('etag'));
+    const patch = (status: string, etag?: string) => fetch(url, {
+      method: 'PATCH', body: JSON.stringify({ status }),
+      headers: { 'content-type': 'application/json', accept: 'application/problem+json', ...(etag && { 'if-match': etag }) },
+    });
+    expect((await patch('PROCESSING')).status).toBe(428);
+    expect((await patch('COMPLETED', tag)).status).toBe(409);
+    expect((await patch('PROCESSING', 'W/' + tag)).status).toBe(412);
+    const responses = await Promise.all([patch('PROCESSING', tag), patch('PROCESSING', tag)]);
+    expect(responses.map(r => r.status).sort()).toEqual([200, 412]);
+    const latest = await fetch(url, { headers: { 'if-none-match': tag } });
+    expect(latest.status).toBe(200);
+    const current = latest.headers.get('etag')!;
+    expect(current).toBe(responses.find(r => r.ok)!.headers.get('etag'));
+    expect(current).not.toBe(tag);
+    expect(current).toMatch(/^"/);
+    expect(latest.headers.get('content-encoding')).toBeNull();
+    expect((await patch('COMPLETED', current)).status).toBe(200);
+    expect(await (await post('/api/v1/orders', payload, headers)).json()).toEqual(receipt);
+    expect(await (await fetch(url)).json()).toMatchObject({ status: 'COMPLETED' });
+  });
+
   it('reads one order and revalidates it with ETags', async () => {
     const response = await fetch(base + '/api/v1/orders/ord_000042');
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ id: 'ord_000042', orderNumber: 42 });
-    expect(response.headers.get('cache-control')).toBe('private, no-cache');
+    expect(response.headers.get('cache-control')).toBe('private, no-cache, no-transform');
     const etag = response.headers.get('etag')!;
     expect((await fetch(base + '/api/v1/orders/ord_000042', { headers: { 'if-none-match': etag, 'cache-control': 'max-age=0' } })).status).toBe(304);
     expect((await fetch(base + '/api/v1/orders/ord_999999')).status).toBe(404);
