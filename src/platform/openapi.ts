@@ -166,7 +166,7 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/experiments/events': {
         get: {
-          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
+          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change and `progress` for work updates',
           parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID including the server epoch. An unavailable cursor causes a reset event.' }],
           responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
         },
@@ -245,6 +245,9 @@ export function buildOpenApiDocument(version: string) {
           properties: {
             id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
             status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] },
+            attempts: { type: 'integer', minimum: 0 },
+            nextAttemptAt: { type: ['string', 'null'], format: 'date-time' },
+            progress: { type: ['object', 'null'], properties: { done: { type: 'integer' }, total: { type: 'integer' }, label: { type: 'string' } } },
             position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
             createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
             cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },

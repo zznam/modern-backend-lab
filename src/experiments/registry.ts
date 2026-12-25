@@ -73,6 +73,7 @@ import { runStreamWatermarkLab } from '../05-advanced-systems/stream-watermarks.
 
 export interface ExperimentContext {
   signal?: AbortSignal;
+  progress?: (done: number, total: number, label: string) => void;
   correlationId: string;
   /** The W3C trace of the request that started this run. Background jobs have none. */
   traceId?: string;
@@ -241,11 +242,16 @@ const definitions: ExperimentDefinition[] = [
       crashRollback: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100, 1),
     };
   }),
-  live(2, 'locking-benchmark', 'Lost updates vs pessimistic vs optimistic locking', ['concurrency'], async (p, context) => ({
-    noLock: await LockingBenchmark.runNoLock(1000, 10, p.concurrency || 30, context.signal),
-    pessimisticLock: await LockingBenchmark.runPessimisticLock(1000, 10, p.concurrency || 30, context.signal),
-    optimisticLock: await LockingBenchmark.runOptimisticLock(1000, 10, p.concurrency || 30, context.signal),
-  })),
+  live(2, 'locking-benchmark', 'Lost updates vs pessimistic vs optimistic locking', ['concurrency'], async (p, context) => {
+    const count = p.concurrency || 30;
+    const noLock = await LockingBenchmark.runNoLock(1000, 10, count, context.signal);
+    context.progress?.(1, 3, 'Unlocked');
+    const pessimisticLock = await LockingBenchmark.runPessimisticLock(1000, 10, count, context.signal);
+    context.progress?.(2, 3, 'Pessimistic lock');
+    const optimisticLock = await LockingBenchmark.runOptimisticLock(1000, 10, count, context.signal);
+    context.progress?.(3, 3, 'Optimistic lock');
+    return { noLock, pessimisticLock, optimisticLock };
+  }),
   live(2, 'db-tuning', 'Index tuning & pool sizing', ['cpuCores'], p => ({
     indexMatrix: getIndexTypesComparison(),
     seqScanPlan: analyzeExecutionPlan('SELECT * FROM users WHERE email = ?', false),

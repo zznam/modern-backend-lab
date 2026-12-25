@@ -10,6 +10,7 @@
  * Idempotency-Key makes resubmission safe: the same key returns the same job, and reusing a key
  * for a different request is rejected.
  */
+import { RetryStrategies } from '../04-devops-reliability/resilience/retry-backoff.js';
 import { randomUUID } from 'node:crypto';
 import type { ExperimentDefinition } from './registry.js';
 import type { ExperimentBody, ExperimentRunner } from './runner.js';
@@ -19,7 +20,17 @@ export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout
 export type JobStatus = typeof jobStatuses[number];
 export class ClientQueueFull extends Error {}
 
+export interface Progress { done: number; total: number; label: string }
+
+function transient(error: unknown): boolean {
+  return error instanceof Error && 'code' in error &&
+    ['ECONNREFUSED', 'ETIMEDOUT', '40001', '40P01'].includes(String(error.code));
+}
+
 export interface Job {
+  progress: Progress | null;
+  attempts: number;
+  nextAttemptAt: string | null;
   id: string;
   experimentId: string;
   status: JobStatus;
@@ -40,6 +51,8 @@ export interface JobView extends Job {
 
 interface Entry {
   controller?: AbortController;
+  retry?: NodeJS.Timeout;
+  lastProgress?: number;
   client: string;
   sequence: number;
   job: Job;
@@ -58,6 +71,7 @@ export interface JobQueueOptions {
   maxStored: number;
   ttlMs: number;
   clock?: () => number;
+  onProgress?: (id: string, progress: Progress) => void;
   onChange?: (job: Job) => void;
 }
 
@@ -102,6 +116,7 @@ export class ExperimentJobQueue {
     }
 
     const job: Job = {
+      attempts: 0, nextAttemptAt: null, progress: null,
       id: randomUUID(), experimentId: definition.id, status: 'queued', params: controlValues(definition, params),
       correlationId, createdAt: new Date(this.clock()).toISOString(), startedAt: null, finishedAt: null, cache: null, result: null, error: null,
     };
@@ -128,6 +143,8 @@ export class ExperimentJobQueue {
     if (entry.expiresAt !== null) return 'finished';
     const index = this.queue.indexOf(entry);
     if (index !== -1) this.queue.splice(index, 1);
+    clearTimeout(entry.retry);
+    entry.job.nextAttemptAt = null;
     entry.job.status = 'cancelled';
     entry.job.finishedAt = new Date(this.clock()).toISOString();
     entry.expiresAt = this.clock() + this.options.ttlMs;
@@ -179,7 +196,10 @@ export class ExperimentJobQueue {
   /** Starts queued jobs while slots are free. Slot accounting in the runner is synchronous. */
   private pump(): void {
     while (this.queue.length > 0 && this.runner.hasCapacity()) {
-      const entry = this.queue.shift()!;
+      // Backoff counts against queue limits but never holds a runner slot.
+      const index = this.queue.findIndex(pending => !pending.retry);
+      if (index < 0) return;
+      const [entry] = this.queue.splice(index, 1);
       this.lastClient = entry.client;
       void this.start(entry);
     }
@@ -187,18 +207,52 @@ export class ExperimentJobQueue {
 
   private async start(entry: Entry): Promise<void> {
     const { job } = entry;
-    entry.controller = new AbortController();
+    const controller = new AbortController();
+    entry.controller = controller;
+    job.attempts++;
+    job.nextAttemptAt = null;
+    job.progress = null;
+    entry.lastProgress = this.clock();
     job.status = 'running';
     job.startedAt = new Date(this.clock()).toISOString();
     this.options.onChange?.(job);
-    const outcome = await this.runner.run(entry.definition, entry.rawParams, { correlationId: job.correlationId, signal: entry.controller.signal });
+    const outcome = await this.runner.run(entry.definition, entry.rawParams, {
+      correlationId: job.correlationId, signal: controller.signal,
+      progress: (done, total, label) => {
+        if (entry.controller !== controller || controller.signal.aborted || job.status !== 'running') return;
+        if (!Number.isSafeInteger(total) || !Number.isSafeInteger(done) || done < 0 || total <= 0 || done > total) return;
+        if (job.progress && job.progress.done === job.progress.total) return;
+        job.progress = { done, total, label: label.slice(0, 160) };
+        const now = this.clock();
+        if (done === total || now - entry.lastProgress! >= 250) {
+          entry.lastProgress = now;
+          this.options.onProgress?.(job.id, job.progress);
+        }
+      },
+    });
     entry.controller = undefined;
     if (entry.expiresAt !== null || outcome.kind === 'cancelled') return;
     if (outcome.kind === 'busy') {
       // A direct run took the slot first; wait at the front of the line.
       job.status = 'queued';
+      job.attempts--;
       job.startedAt = null;
       this.queue.unshift(entry);
+      return;
+    }
+    if (outcome.kind === 'error' && transient(outcome.error) && job.attempts <= 3 &&
+        this.queue.length < this.options.maxQueued &&
+        this.queue.filter(item => item.client === entry.client).length < (this.options.maxPerClient ?? 5)) {
+      const wait = RetryStrategies.calculateFullJitter(job.attempts - 1);
+      job.status = 'queued';
+      job.nextAttemptAt = new Date(this.clock() + wait).toISOString();
+      entry.retry = setTimeout(() => {
+        entry.retry = undefined;
+        job.nextAttemptAt = null;
+        this.pump();
+      }, wait);
+      this.enqueue(entry);
+      this.options.onChange?.(job);
       return;
     }
     job.finishedAt = new Date(this.clock()).toISOString();

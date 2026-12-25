@@ -83,6 +83,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   const jobQueue = new ExperimentJobQueue(experimentRunner, {
     ...config.jobs,
+    onProgress: (id, progress) => eventHub.publish('progress', { id, ...progress }),
     onChange: job => {
       experimentJobsQueued.set(jobQueue?.queuedCount() ?? 0);
       // Results can be large; subscribers fetch them from the job URL.
