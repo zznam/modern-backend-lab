@@ -1,5 +1,5 @@
 /**
- * Asynchronous experiment jobs with a bounded FIFO queue.
+ * Asynchronous experiment jobs with a bounded round-robin queue.
  *
  * `POST /api/experiments/run` refuses work with 429 when every slot is busy. A job instead waits
  * its turn: the caller gets 202 Accepted and a URL to poll, and the job starts as soon as a slot
@@ -15,7 +15,9 @@ import type { ExperimentDefinition } from './registry.js';
 import type { ExperimentBody, ExperimentRunner } from './runner.js';
 import { controlValues } from './runner.js';
 
-export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'timeout';
+export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout'] as const;
+export type JobStatus = typeof jobStatuses[number];
+export class ClientQueueFull extends Error {}
 
 export interface Job {
   id: string;
@@ -37,6 +39,8 @@ export interface JobView extends Job {
 }
 
 interface Entry {
+  client: string;
+  sequence: number;
   job: Job;
   definition: ExperimentDefinition;
   rawParams: Record<string, any>;
@@ -49,6 +53,7 @@ export class IdempotencyConflictError extends Error {}
 
 export interface JobQueueOptions {
   maxQueued: number;
+  maxPerClient?: number;
   maxStored: number;
   ttlMs: number;
   clock?: () => number;
@@ -56,6 +61,8 @@ export interface JobQueueOptions {
 }
 
 export class ExperimentJobQueue {
+  private sequence = 0;
+  private lastClient?: string;
   private readonly entries = new Map<string, Entry>();
   private readonly byKey = new Map<string, string>();
   private readonly queue: Entry[] = [];
@@ -74,7 +81,7 @@ export class ExperimentJobQueue {
    * Accepts a job, or returns null when the queue is full. With a known Idempotency-Key the
    * existing job is returned and `created` is false.
    */
-  submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string): { job: JobView; created: boolean } | null {
+  submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string, client = 'local'): { job: JobView; created: boolean } | null {
     this.evictExpired();
     const fingerprint = `${definition.id}?${canonicalJson(params)}`;
     if (idempotencyKey) {
@@ -85,17 +92,23 @@ export class ExperimentJobQueue {
         return { job: this.view(existing), created: false };
       }
     }
-    if (this.queue.length >= this.options.maxQueued && !this.runner.hasCapacity()) return null;
+    if (!this.runner.hasCapacity()) {
+      const limit = this.options.maxPerClient ?? 5;
+      if (this.queue.filter(entry => entry.client === client).length >= limit) {
+        throw new ClientQueueFull(`Per-client queue limit reached (${limit} waiting). Try again shortly.`);
+      }
+      if (this.queue.length >= this.options.maxQueued) return null;
+    }
 
     const job: Job = {
       id: randomUUID(), experimentId: definition.id, status: 'queued', params: controlValues(definition, params),
       correlationId, createdAt: new Date(this.clock()).toISOString(), startedAt: null, finishedAt: null, cache: null, result: null, error: null,
     };
-    const entry: Entry = { job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null, expiresAt: null };
+    const entry: Entry = { sequence: ++this.sequence, client, job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null, expiresAt: null };
     this.makeRoom();
     this.entries.set(job.id, entry);
     if (idempotencyKey) this.byKey.set(idempotencyKey, job.id);
-    this.queue.push(entry);
+    this.enqueue(entry);
     this.options.onChange?.(job);
     this.pump();
     return { job: this.view(entry), created: true };
@@ -107,10 +120,51 @@ export class ExperimentJobQueue {
     return entry ? this.view(entry) : undefined;
   }
 
+  list(options: { limit: number; cursor?: number; status?: string; experimentId?: string }) {
+    this.evictExpired();
+    // A creation sequence survives timestamp collisions and changes of status.
+    const entries = [...this.entries.values()].reverse().filter(({ job, sequence }) =>
+      (options.cursor === undefined || sequence < options.cursor) &&
+      (!options.status || job.status === options.status) &&
+      (!options.experimentId || job.experimentId === options.experimentId));
+    const page = entries.slice(0, options.limit);
+    return {
+      jobs: page.map(entry => {
+        const { result: _result, ...summary } = this.view(entry);
+        return summary;
+      }),
+      nextCursor: entries.length > page.length ? String(page[page.length - 1].sequence) : null,
+    };
+  }
+
+  // Materialize the schedule so positions reflect the same order as dispatch.
+  private enqueue(entry: Entry) {
+    const groups = new Map<string, Entry[]>();
+    for (const pending of [...this.queue, entry]) {
+      const group = groups.get(pending.client);
+      if (group) group.push(pending);
+      else groups.set(pending.client, [pending]);
+    }
+    const previous = this.lastClient;
+    if (previous && groups.has(previous)) {
+      const group = groups.get(previous)!;
+      groups.delete(previous);
+      groups.set(previous, group);
+    }
+    this.queue.length = 0;
+    for (let round = 0; groups.size; round++) {
+      for (const [client, group] of groups) {
+        this.queue.push(group[round]);
+        if (round + 1 === group.length) groups.delete(client);
+      }
+    }
+  }
+
   /** Starts queued jobs while slots are free. Slot accounting in the runner is synchronous. */
   private pump(): void {
     while (this.queue.length > 0 && this.runner.hasCapacity()) {
       const entry = this.queue.shift()!;
+      this.lastClient = entry.client;
       void this.start(entry);
     }
   }

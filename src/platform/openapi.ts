@@ -125,6 +125,22 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
       '/api/experiments/jobs': {
+        get: {
+          summary: 'Newest retained jobs first, without results',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'cursor', in: 'query', schema: { type: 'string', pattern: '^[0-9]+$' } },
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout'] } },
+            { name: 'experimentId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            200: ok('Job summaries', { type: 'object', required: ['jobs', 'nextCursor'], properties: {
+              jobs: { type: 'array', items: { $ref: '#/components/schemas/Job', not: { required: ['result'] } } },
+              nextCursor: { type: ['string', 'null'] },
+            } }),
+            400: error('Invalid filter or page'),
+          },
+        },
         post: {
           summary: 'Queue an experiment; the result appears at the returned URL',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],

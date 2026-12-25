@@ -337,6 +337,41 @@ describe('experiment jobs', () => {
   }
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
+  it('lists 250 jobs once across completions, tied clocks and a newer submission', async () => {
+    const { queue } = setup({ maxQueued: 300, maxStored: 310, maxPerClient: 300 });
+    const work = definition();
+    const ids = Array.from({ length: 250 }, (_, n) => queue.submit(work, { n }, 'id')!.job.id);
+    const seen: string[] = [];
+    let cursor: number | undefined;
+    do {
+      const page = queue.list({ cursor, limit: 49 });
+      for (const row of page.jobs) {
+        expect(row).not.toHaveProperty('result');
+        seen.push(row.id);
+      }
+      if (cursor === undefined) {
+        await vi.waitFor(() => expect(queue.get(ids[249])?.status).toBe('succeeded'));
+        queue.submit(definition({ id: 'extra' }), {}, 'new');
+      }
+      cursor = page.nextCursor ? Number(page.nextCursor) : undefined;
+    } while (cursor);
+    expect(seen).toEqual(ids.reverse());
+    expect(queue.list({ limit: 1, status: 'succeeded', experimentId: 'demo' }).jobs[0].id).toBe(ids[0]);
+  });
+
+  it('caps waiting jobs, permits replay and gives a second client the next slot', async () => {
+    const { queue } = setup({ maxQueued: 10, maxStored: 20 });
+    const order: number[] = [];
+    const work = definition({ run: p => { order.push(p.n); return p.n; } });
+    const submit = (n: number, client: string) => queue.submit(work, { n }, 'id', String(n), client)!;
+    for (let n = 1; n <= 6; n++) submit(n, 'first');
+    expect(() => submit(7, 'first')).toThrow(/Per-client.*5/);
+    expect(submit(6, 'first').created).toBe(false);
+    expect(submit(8, 'second').job.position).toBe(1);
+    expect(submit(9, 'third').job.position).toBe(2);
+    await vi.waitFor(() => expect(order).toEqual([1, 8, 9, 2, 3, 4, 5, 6]));
+  });
+
   it('queues work behind busy slots in FIFO order and reports positions', async () => {
     const { queue } = setup();
     const gates: Array<() => void> = [];
