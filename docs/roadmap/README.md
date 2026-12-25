@@ -106,6 +106,11 @@ Read the area tables for individual PRs. Review stacked branches from left to ri
 | Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) → [#85](https://github.com/zznam/modern-backend-lab/pull/85) → [#87](https://github.com/zznam/modern-backend-lab/pull/87) → [#89](https://github.com/zznam/modern-backend-lab/pull/89) |
 | HTTP methods and problems | [#89](https://github.com/zznam/modern-backend-lab/pull/89) → [#90](https://github.com/zznam/modern-backend-lab/pull/90) → [#91](https://github.com/zznam/modern-backend-lab/pull/91) |
 | Live operations | [#90](https://github.com/zznam/modern-backend-lab/pull/90) → [#92](https://github.com/zznam/modern-backend-lab/pull/92) → [#93](https://github.com/zznam/modern-backend-lab/pull/93) |
+| Queued dashboard runs | [#103](https://github.com/zznam/modern-backend-lab/pull/103) → [#109](https://github.com/zznam/modern-backend-lab/pull/109) |
+| CPU profiles | [#92](https://github.com/zznam/modern-backend-lab/pull/92) → [#99](https://github.com/zznam/modern-backend-lab/pull/99) |
+| Job scheduling and cancellation | [#91](https://github.com/zznam/modern-backend-lab/pull/91) → [#101](https://github.com/zznam/modern-backend-lab/pull/101) → [#103](https://github.com/zznam/modern-backend-lab/pull/103) |
+| Progress, workers and sweeps (also needs #92) | [#103](https://github.com/zznam/modern-backend-lab/pull/103) → [#104](https://github.com/zznam/modern-backend-lab/pull/104) → [#105](https://github.com/zznam/modern-backend-lab/pull/105) → [#106](https://github.com/zznam/modern-backend-lab/pull/106) → [#107](https://github.com/zznam/modern-backend-lab/pull/107) |
+| Database migrations and orders (also needs #91 and #92) | [#100](https://github.com/zznam/modern-backend-lab/pull/100) → [#102](https://github.com/zznam/modern-backend-lab/pull/102) → [#108](https://github.com/zznam/modern-backend-lab/pull/108) |
 
 A06-01 and A06-02 have container measurements and still need cluster verification. A10-10 has contributor guidance and awaits an owner decision on licensing and copyright. The CLI and quiz coverage changes are independent. [#86](https://github.com/zznam/modern-backend-lab/pull/86) stabilizes an event test.
 
