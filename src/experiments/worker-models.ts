@@ -57,6 +57,6 @@ export const models = [
 
 export const grpc: ExperimentDefinition = {
   id: 'grpc-protobuf', title: 'gRPC & Protocol Buffers', controls: ['iterations'],
-  track: 2, isolation: 'worker', deterministic: false,
+  track: 2, exclusive: true, isolation: 'worker', deterministic: false,
   run: p => compareProtobufVsJsonBenchmark(p.iterations || 20000),
 };

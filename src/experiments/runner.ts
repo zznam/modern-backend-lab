@@ -75,6 +75,8 @@ export function etagFor(experimentId: string, data: unknown): string {
 
 export class ExperimentRunner {
   private active = 0;
+  private exclusive = false;
+  private wakeExclusive?: () => void;
   private readonly workers: LabWorkers;
   private readonly cache: LRUCache<string, ModelResult>;
   private readonly running = new Map<string, Computation>();
@@ -94,7 +96,7 @@ export class ExperimentRunner {
   }
 
   hasCapacity(): boolean {
-    return this.active < this.options.maxConcurrent;
+    return !this.exclusive && this.active < this.options.maxConcurrent;
   }
 
   /** Called whenever a computation settles and frees its slot. */
@@ -136,7 +138,7 @@ export class ExperimentRunner {
     }
 
     const pending = key ? this.running.get(key) : undefined;
-    if (!pending && this.active >= this.options.maxConcurrent) {
+    if (!pending && (this.exclusive || (!definition.exclusive && !this.hasCapacity()))) {
       record('busy', null, null);
       return { kind: 'busy' };
     }
@@ -188,9 +190,27 @@ export class ExperimentRunner {
 
   private compute(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext,
     started: number, key: string | null): Computation {
-    this.active++;
+    // Reserve one exclusive turn before waiting so new work cannot starve it.
+    // Waiting is covered by this caller's existing deadline.
+    if (definition.exclusive) this.exclusive = true;
+    const waiting = definition.exclusive && this.active > 0;
+    if (!waiting) this.active++;
+    let admitted = !waiting;
     const controller = new AbortController();
     const promise = (async () => {
+      if (waiting) {
+        await new Promise<void>((resolve, reject) => {
+          const abort = () => reject(controller.signal.reason);
+          this.wakeExclusive = () => {
+            controller.signal.removeEventListener('abort', abort);
+            resolve();
+          };
+          controller.signal.addEventListener('abort', abort, { once: true });
+        });
+        controller.signal.throwIfAborted();
+        this.active++;
+        admitted = true;
+      }
       const data = definition.isolation === 'worker'
         ? await this.workers.run(definition.id, params, controller.signal)
         : await definition.run(params, { ...context, signal: controller.signal });
@@ -200,7 +220,13 @@ export class ExperimentRunner {
     const computation: Computation = { controller, promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);
     const release = (succeeded: boolean) => {
-      this.active--;
+      if (admitted) this.active--;
+      if (definition.exclusive) {
+        this.exclusive = false;
+        this.wakeExclusive = undefined;
+      } else if (this.active === 0) {
+        this.wakeExclusive?.();
+      }
       computation.settled = true;
       // Keep a successful result joinable until the waiters can publish it.
       // If all callers timed out or the work failed, allow a fresh retry.

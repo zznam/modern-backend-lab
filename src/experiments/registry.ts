@@ -67,6 +67,7 @@ export interface ExperimentDefinition {
   /** Non-numeric inputs accepted by this lab in addition to its bounded controls. */
   inputs?: readonly string[];
   /** True when the result depends only on the controls, so a cached copy is exact. */
+  exclusive?: boolean;
   isolation?: 'main' | 'worker';
   deterministic: boolean;
   run(params: Record<string, any>, context: ExperimentContext): unknown;
@@ -84,8 +85,10 @@ export const TRACKS: Readonly<Record<ExperimentDefinition['track'], string>> = O
   5: 'Advanced systems',
 });
 
+const exclusiveLabs = new Set(['memory-leak', 'event-loop', 'worker-threads', 'load-stress-benchmark']);
+
 function live(track: ExperimentDefinition['track'], id: string, title: string, controls: string[], run: ExperimentDefinition['run'], inputs?: string[]): ExperimentDefinition {
-  return { id, track, title, controls, inputs, isolation: 'main', deterministic: false, run };
+  return { id, track, title, controls, inputs, exclusive: exclusiveLabs.has(id), isolation: 'main', deterministic: false, run };
 }
 
 const definitions: ExperimentDefinition[] = [

@@ -45,46 +45,45 @@ export class MemoryDiagnostics {
   }
 }
 
-// Leak Scenario Store
-const leakyCache = new Map<string, any>();
-const leakyEmitter = new EventEmitter();
-let unusedClosureRoot: any = null;
-
 export class MemoryLeakSimulator {
+  private readonly leakyCache = new Map<string, unknown>();
+  private readonly leakyEmitter = new EventEmitter();
+  private unusedClosureRoot: unknown = null;
+
   // Pattern 1: Unbounded In-Memory Cache (no LRU, no TTL)
-  public static simulateUnboundedCacheLeak(items: number = 5000): { added: number; cacheSize: number } {
+  public simulateUnboundedCacheLeak(items: number = 5000): { added: number; cacheSize: number } {
     for (let i = 0; i < items; i++) {
       const key = `user_session_${Date.now()}_${Math.random()}`;
       // Allocate ~1KB payload per item
-      leakyCache.set(key, {
+      this.leakyCache.set(key, {
         payload: 'X'.repeat(1024),
         timestamp: Date.now(),
         metadata: { ip: '192.168.1.1', agent: 'Mozilla/5.0' },
       });
     }
-    return { added: items, cacheSize: leakyCache.size };
+    return { added: items, cacheSize: this.leakyCache.size };
   }
 
   // Pattern 2: Dangling Event Listener (holding closure reference to big context)
-  public static simulateEventListenerLeak(listeners: number = 2000): number {
+  public simulateEventListenerLeak(listeners: number = 2000): number {
     for (let i = 0; i < listeners; i++) {
       const largeContext = new Array(1000).fill('dangling_context_leak');
-      leakyEmitter.on('user_action', () => {
+      this.leakyEmitter.on('user_action', () => {
         // Closure retains largeContext indefinitely
         if (largeContext.length < 0) console.log('unreachable');
       });
     }
-    return leakyEmitter.listenerCount('user_action');
+    return this.leakyEmitter.listenerCount('user_action');
   }
 
   // Pattern 3: Closure Scope Retention (The Meteor "Star Leak" pattern)
-  public static simulateClosureScopeLeak(iterations: number = 1000): void {
+  public simulateClosureScopeLeak(iterations: number = 1000): void {
     for (let i = 0; i < iterations; i++) {
-      const originalRoot = unusedClosureRoot;
+      const originalRoot = this.unusedClosureRoot;
       const unused = () => {
         if (originalRoot) console.log('held');
       };
-      unusedClosureRoot = {
+      this.unusedClosureRoot = {
         longStr: new Array(2000).join('*'),
         someMethod: () => {
           // Because unused shares the parent lexical scope with someMethod,
@@ -95,10 +94,10 @@ export class MemoryLeakSimulator {
     }
   }
 
-  public static clearLeaks(): void {
-    leakyCache.clear();
-    leakyEmitter.removeAllListeners();
-    unusedClosureRoot = null;
+  public clearLeaks(): void {
+    this.leakyCache.clear();
+    this.leakyEmitter.removeAllListeners();
+    this.unusedClosureRoot = null;
     MemoryDiagnostics.forceGC();
   }
 }
@@ -116,15 +115,15 @@ export async function runMemoryLeakExperiment(): Promise<{
   MemoryDiagnostics.forceGC();
   const baseline = MemoryDiagnostics.getReport();
 
-  // Trigger leaks
-  MemoryLeakSimulator.simulateUnboundedCacheLeak(3000);
-  MemoryLeakSimulator.simulateEventListenerLeak(1500);
-  MemoryLeakSimulator.simulateClosureScopeLeak(1000);
+  const simulator = new MemoryLeakSimulator();
+  simulator.simulateUnboundedCacheLeak(3000);
+  simulator.simulateEventListenerLeak(1500);
+  simulator.simulateClosureScopeLeak(1000);
 
   const afterLeaks = MemoryDiagnostics.getReport();
 
   // Cleanup
-  MemoryLeakSimulator.clearLeaks();
+  simulator.clearLeaks();
   const afterCleanup = MemoryDiagnostics.getReport();
 
   return {
