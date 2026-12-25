@@ -1,3 +1,5 @@
+import { isAbsolute } from 'node:path';
+
 /**
  * Runtime configuration, read once from the environment and validated as a whole.
  *
@@ -11,6 +13,7 @@ export class ConfigError extends Error {
 }
 
 export interface RuntimeConfig {
+  readonly profileDir: string;
   readonly port: number;
   readonly ordersMaxStored: number;
   readonly host: string;
@@ -85,7 +88,10 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   const host = env.HOST?.trim() || '127.0.0.1';
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) problems.push(`HOST must be a hostname or IP address (received "${host}")`);
 
+  const profileDir = env.PROFILE_DIR || '/tmp';
+  if (!isAbsolute(profileDir) || profileDir.includes('\0')) problems.push('PROFILE_DIR must be an absolute path');
   const config: RuntimeConfig = {
+    profileDir,
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,

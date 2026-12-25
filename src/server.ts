@@ -1,3 +1,4 @@
+import { cpuProfiler } from './platform/cpu-profile.js';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
@@ -85,6 +86,12 @@ async function shutdown(signal: 'SIGTERM' | 'SIGINT'): Promise<void> {
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  const capture = cpuProfiler(config.profileDir);
+  process.on('SIGUSR2', () => {
+    void capture().then(file => {
+      if (file) ContextLogger.info('CPU profile saved', { file });
+    }).catch(error => ContextLogger.error('CPU profile failed', error));
+  });
   process.once('SIGTERM', () => { void shutdown('SIGTERM'); });
   process.once('SIGINT', () => { void shutdown('SIGINT'); });
   startServer().catch(async err => {
