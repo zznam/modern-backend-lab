@@ -103,15 +103,16 @@ Read the area tables for individual PRs. Review stacked branches from left to ri
 | --- | --- |
 | Web client | [#79](https://github.com/zznam/modern-backend-lab/pull/79) → [#80](https://github.com/zznam/modern-backend-lab/pull/80) → [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
 | Readiness and Kubernetes | [#69](https://github.com/zznam/modern-backend-lab/pull/69) → [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
-| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) → [#85](https://github.com/zznam/modern-backend-lab/pull/85) → [#87](https://github.com/zznam/modern-backend-lab/pull/87) |
+| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) → [#85](https://github.com/zznam/modern-backend-lab/pull/85) → [#87](https://github.com/zznam/modern-backend-lab/pull/87) → [#89](https://github.com/zznam/modern-backend-lab/pull/89) |
+| HTTP methods and problems | [#89](https://github.com/zznam/modern-backend-lab/pull/89) → [#90](https://github.com/zznam/modern-backend-lab/pull/90) → [#91](https://github.com/zznam/modern-backend-lab/pull/91) |
+| Live operations | [#90](https://github.com/zznam/modern-backend-lab/pull/90) → [#92](https://github.com/zznam/modern-backend-lab/pull/92) → [#93](https://github.com/zznam/modern-backend-lab/pull/93) |
 
-A06-01 and A06-02 have container measurements and still need cluster verification. The CLI and quiz coverage changes are independent. [#86](https://github.com/zznam/modern-backend-lab/pull/86) stabilizes an event test. A02-08 still needs server changes.
+A06-01 and A06-02 have container measurements and still need cluster verification. A10-10 has contributor guidance and awaits an owner decision on licensing and copyright. The CLI and quiz coverage changes are independent. [#86](https://github.com/zznam/modern-backend-lab/pull/86) stabilizes an event test.
 
 ## Priority fixes
 
 | Item | Problem |
 | --- | --- |
-| [A03-08](A03-durable-state.md#a03-08) | A Redis outage makes every replica unready, although the API can run without Redis |
 | [A03-04](A03-durable-state.md#a03-04) | With three replicas, polling a job usually reaches a replica that has never heard of it |
 | [A01-01](A01-experiment-runtime.md#a01-01) | A CPU-bound lab blocks every other request, and its deadline cannot interrupt it |
-| [A06-01](A06-delivery.md#a06-01) | The Kubernetes manifests never set `REDIS_URL`, so each pod applies its own rate limit |
+| [A06-01](A06-delivery.md#a06-01) | Verify the shared Redis limit across replicas in a cluster |
