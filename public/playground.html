@@ -59,6 +59,7 @@
           <p id="violations" role="alert" hidden></p>
           <div class="actions">
             <button type="button" id="rewind" hidden>Continue from this step</button>
+            <button type="button" id="branch" hidden>Branch from this step</button>
             <button type="button" id="export-step" hidden>Export through this step</button>
           </div>
           <details id="inputs"><summary>Operation inputs</summary><dl id="step-inputs"></dl></details>
@@ -67,6 +68,19 @@
           <details id="snapshot" open><summary>System state</summary><pre id="state" tabindex="0" aria-label="State at selected step"></pre></details>
         </section>
       </div>
+      <section class="panel" id="branches" aria-labelledby="branches-title" hidden>
+        <h2 id="branches-title">Compare two timelines</h2>
+        <p id="branch-summary"></p>
+        <div class="actions">
+          <button type="button" id="switch-branch">Switch to the other timeline</button>
+          <button type="button" id="discard-branch">Discard the other timeline</button>
+        </div>
+        <table id="branch-table">
+          <caption>Where the latest states differ</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">This timeline</th><th scope="col">Other timeline</th></tr></thead>
+          <tbody id="branch-differences"></tbody>
+        </table>
+      </section>
       <p class="muted" id="save-note"></p>
     </section>
   </main>
