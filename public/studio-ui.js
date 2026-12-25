@@ -21,6 +21,8 @@
   const empty = (title, detail) => `<div class="empty"><h2>${esc(title)}</h2><p>${esc(detail)}</p></div>`;
   function download(text, name, type = 'application/json') { const url = URL.createObjectURL(new Blob([text], { type })); const a = document.createElement('a'); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
   function labelSelects() { document.querySelectorAll('label > select').forEach(select => { select.setAttribute('aria-label', [...select.parentElement.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join('').trim()); }); }
+  /** Long lines scroll sideways, which the keyboard can only do inside a focused element. */
+  const scrollable = 'tabindex="0" role="group" aria-label="Data"';
   function dialog(title, body) { $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = body; $('#dialog-error').textContent = ''; labelSelects(); if (!$('#studio-dialog').open) $('#studio-dialog').showModal(); }
   function applySettings() { const s = store.state.settings; for (const key of ['theme', 'density', 'text', 'motion']) document.documentElement.dataset[key] = s[key]; $('#storage-warning').textContent = store.storageError; }
   function toolbar() {
@@ -43,7 +45,7 @@
   }
   function runsView() {
     const rows = store.query('runs', filters);
-    return `<p class="muted">${rows.length} saved runs. History retains up to ${store.state.settings.retention} runs, including pinned evidence. Result bodies are limited to 24 KB each. Durations depend on your machine.</p>${rows.map(r=>`<article class="card"><div class="card-meta"><span>${esc(date(r.at))} · ${r.duration} ms</span><span>${r.pinned?'Pinned · ':''}${store.state.baseline===r.id?'Comparison baseline':''}</span></div><h2>${esc(r.label || r.title)}</h2><p>${esc(store.title(r.topic))}</p><pre>${esc(JSON.stringify(r.params))}</pre><div class="actions">${button('inspect-run','Inspect result',r.id)}${button('label-run','Label',r.id)}${button('pin','Pin',r.id,`aria-pressed="${r.pinned}"`)}${button('baseline','Set baseline',r.id)}${button('compare','Compare',r.id)}${button('run-scenario','Save scenario',r.id)}${button('run-note','Write evidence note',r.id)}${button('replay-run','Load settings in lab',r.id)}${button('delete','Delete',r.id,'class="danger"')}</div></article>`).join('') || empty('No saved experiments','Run a lab successfully, or clear your filters.')}`;
+    return `<p class="muted">${rows.length} saved runs. History retains up to ${store.state.settings.retention} runs, including pinned evidence. Result bodies are limited to 24 KB each. Durations depend on your machine.</p>${rows.map(r=>`<article class="card"><div class="card-meta"><span>${esc(date(r.at))} · ${r.duration} ms</span><span>${r.pinned?'Pinned · ':''}${store.state.baseline===r.id?'Comparison baseline':''}</span></div><h2>${esc(r.label || r.title)}</h2><p>${esc(store.title(r.topic))}</p><pre ${scrollable}>${esc(JSON.stringify(r.params))}</pre><div class="actions">${button('inspect-run','Inspect result',r.id)}${button('label-run','Label',r.id)}${button('pin','Pin',r.id,`aria-pressed="${r.pinned}"`)}${button('baseline','Set baseline',r.id)}${button('compare','Compare',r.id)}${button('run-scenario','Save scenario',r.id)}${button('run-note','Write evidence note',r.id)}${button('replay-run','Load settings in lab',r.id)}${button('delete','Delete',r.id,'class="danger"')}</div></article>`).join('') || empty('No saved experiments','Run a lab successfully, or clear your filters.')}`;
   }
   function collectionView() {
     const rows = store.query(view, filters);
@@ -53,9 +55,9 @@
   function recordCard(e) {
     let body = '';
     if (view === 'notes') body = `<p class="prose">${esc(e.body.slice(0,400))}${e.body.length>400?'…':''}</p>${e.runId ? '<span class="pill">Linked experiment evidence</span>' : ''}`;
-    if (view === 'snippets') body = `<span class="pill">${esc(e.language)}</span><p>${esc(e.description)}</p><pre><code>${esc(e.body)}</code></pre>`;
+    if (view === 'snippets') body = `<span class="pill">${esc(e.language)}</span><p>${esc(e.description)}</p><pre ${scrollable}><code>${esc(e.body)}</code></pre>`;
     if (view === 'cards') body = `<span class="pill">${esc(e.deck)}</span><p>${e.suspended ? 'Suspended' : `Due ${esc(date(e.due))}`} · ${e.reviews} reviews</p>`;
-    if (view === 'scenarios') body = `<pre>${esc(JSON.stringify(e.params,null,2))}</pre><p>${esc(e.prediction)}</p>`;
+    if (view === 'scenarios') body = `<pre ${scrollable}>${esc(JSON.stringify(e.params,null,2))}</pre><p>${esc(e.prediction)}</p>`;
     if (view === 'decisions') body = `<span class="pill">${esc(e.status)}</span><p>${esc(e.context.slice(0,250))}</p><p>${esc(e.outcome.slice(0,250))}</p>${e.supersedes ? '<span class="pill">Revises an earlier decision</span>' : ''}`;
     if (view === 'plans') {
       const done = e.steps.filter(s=>s.status==='done').length, next = e.steps.find(s=>s.status!=='done');
@@ -86,7 +88,7 @@
     let text = e.body || e.back || e.description || e.prediction || '';
     if (view === 'decisions') text = `Status: ${e.status}\n\nContext\n${e.context}\n\nAlternatives\n${e.options}\n\nDecision\n${e.outcome}\n\nConsequences\n${e.consequences}`;
     const run = store.state.runs.find(r=>r.id===e.runId);
-    dialog(e.title,`<p class="prose">${esc(text)}</p>${e.topic?labLink(e.topic):''}${e.params?`<pre>${esc(JSON.stringify(e.params,null,2))}</pre>`:''}${run?`<h3>Linked evidence</h3><pre>${esc(JSON.stringify(run.result,null,2))}</pre>`:e.runId?'<p class="muted">The linked run is no longer in retained history.</p>':''}`);
+    dialog(e.title,`<p class="prose">${esc(text)}</p>${e.topic?labLink(e.topic):''}${e.params?`<pre ${scrollable}>${esc(JSON.stringify(e.params,null,2))}</pre>`:''}${run?`<h3>Linked evidence</h3><pre ${scrollable}>${esc(JSON.stringify(run.result,null,2))}</pre>`:e.runId?'<p class="muted">The linked run is no longer in retained history.</p>':''}`);
   }
   function planDialog(id) {
     const p = store.state.plans.find(p=>p.id===id); if (!p) return;
@@ -168,7 +170,7 @@
     else if (action==='import-merge'||action==='import-replace') { if (!preview) return; store.import(preview,action==='import-merge'?'merge':'replace'); preview=null; $('#studio-dialog').close(); message('Backup imported.'); }
     else if (action==='reset') { dialog('Reset all studio data?',`<p>This removes saved runs, notes, cards, plans, exams, scenarios, code, decisions, and settings. It cannot be undone without a backup.</p>${button('confirm-reset','Yes, reset study studio','','class="danger"')}${button('close','Keep my data')}`); return; }
     else if (action==='confirm-reset') { store.reset(); $('#studio-dialog').close(); message(store.storageError ? 'Reset only in this tab. Browser storage was unchanged.' : 'Study studio reset.'); }
-    else if (action==='inspect-run') { dialog(e.label||e.title,`<p>${esc(date(e.at))} · ${e.duration} ms</p><h3>Parameters</h3><pre>${esc(JSON.stringify(e.params,null,2))}</pre><h3>Result</h3><pre>${esc(JSON.stringify(e.result,null,2))}</pre>`); return; }
+    else if (action==='inspect-run') { dialog(e.label||e.title,`<p>${esc(date(e.at))} · ${e.duration} ms</p><h3>Parameters</h3><pre ${scrollable}>${esc(JSON.stringify(e.params,null,2))}</pre><h3>Result</h3><pre ${scrollable}>${esc(JSON.stringify(e.result,null,2))}</pre>`); return; }
     else if (action==='label-run') { dialog('Label experiment',`<form data-form="run-label" data-id="${esc(id)}" class="stack">${field('label','Label',e.label)}<button type="submit">Save label</button></form>`); return; }
     else if (action==='baseline') { store.baseline(id); message('Baseline selected. Compare another run from the same lab.'); }
     else if (action==='compare') { const rows=store.compare(id); dialog('Run comparison',`<p>Delta is current minus baseline. Timing differences can include machine noise.</p><div class="table-wrap"><table><thead><tr><th>Setting / metric</th><th>Baseline</th><th>Current</th><th>Delta</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.key)}</td><td>${esc(r.before)}</td><td>${esc(r.after)}</td><td>${esc(r.delta)}</td></tr>`).join('')}</tbody></table></div>`); return; }

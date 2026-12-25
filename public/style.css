@@ -14,6 +14,8 @@
   --accent-green: #10b981;
   --accent-yellow: #f59e0b;
   --accent-red: #ef4444;
+  /* Red that stays readable as text on every surface. */
+  --text-bad: #f87171;
   --accent-purple: #8b5cf6;
   --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
@@ -296,7 +298,7 @@ body {
 .primary-btn:hover {
   transform: translateY(-1px);
   box-shadow: 0 6px 20px rgba(37, 99, 235, 0.5);
-  background: linear-gradient(135deg, #3b82f6, #2563eb);
+  background: linear-gradient(135deg, #2563eb, #1e40af);
 }
 
 .primary-btn:active {
@@ -837,7 +839,7 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--acce
 .no-parameters { color: var(--text-dim); font-size: 13px; }
 .metric-value.metric-text { font-size: 16px; }
 .metric-value.tone-good { color: var(--accent-green); }
-.metric-value.tone-bad { color: var(--accent-red); }
+.metric-value.tone-bad { color: var(--text-bad); }
 .metric-value.tone-warn { color: var(--accent-yellow); }
 .metric-value.tone-info { color: var(--accent-cyan); }
 .badge.badge-good { background: rgba(16, 185, 129, 0.2); color: #34d399; }
@@ -859,7 +861,7 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--acce
 .bar-pair { display: flex; align-items: flex-end; justify-content: center; gap: 40px; height: 140px; }
 .bar-item { display: flex; flex-direction: column; align-items: center; }
 .bar { width: 80px; border-radius: 6px 6px 0 0; display: flex; align-items: center; justify-content: center; font-weight: 700; }
-.bar-bad { height: 120px; background: #ef4444; }
-.bar-good { height: 24px; background: #10b981; }
+.bar-bad { height: 120px; background: #dc2626; }
+.bar-good { height: 24px; background: #047857; }
 .bar-label { font-size: 12px; margin-top: 8px; color: var(--text-muted); }
 .stage-payload-preview .stage-payload-note { margin-bottom: 10px; }

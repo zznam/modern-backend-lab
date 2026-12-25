@@ -271,6 +271,7 @@ document.getElementById('topic-sections').replaceChildren(...TOPIC_SECTIONS.map(
     const button = document.createElement('button');
     button.className = 'nav-item';
     button.dataset.exp = id;
+    button.dataset.label = label;
     if (id === 'event-loop') button.classList.add('active');
     const icon = document.createElement('span');
     icon.className = 'icon';
@@ -462,7 +463,8 @@ function updateCurriculum(renderJourney = true) {
       && `${cfg.title} ${cfg.desc} ${cfg.category} ${cfg.objective} ${cfg.architecture}`.toLowerCase().includes(query);
     item.hidden = !matches;
     item.classList.toggle('completed', completedTopics.has(key));
-    item.setAttribute('aria-label', `${cfg.title}${completedTopics.has(key) ? ', completed' : ''}`);
+    // Starts with the visible text, so that people can say what they see to a voice control.
+    item.setAttribute('aria-label', `${item.dataset.label}${completedTopics.has(key) ? ', completed' : ''}`);
     if (matches) visible++;
   }
   document.querySelectorAll('.nav-section').forEach(section => {
@@ -978,7 +980,7 @@ async function executeExperiment(id) {
     metricsGrid.innerHTML = '';
     stageViewport.textContent = `The experiment could not complete: ${err.message}. You can try running it again.`;
     execStatus.textContent = 'Error';
-    execStatus.style.color = 'var(--accent-red)';
+    execStatus.style.color = 'var(--text-bad)';
     jsonOutput.textContent = `Error executing experiment: ${err.message}`;
   } finally {
     clearTimeout(run.timeout);

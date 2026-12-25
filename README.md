@@ -351,6 +351,8 @@ npm run test:e2e
 ```
 Playwright builds and starts an isolated compiled server on `127.0.0.1:4179`, then exercises every lab and every scenario preset through their UI and real HTTP API. Desktop and mobile flows cover filters, keyboard navigation, completion persistence, campaign and sprint rewards, quizzes, private notes, backup download/import, failure recovery, and narrow layouts. A browser WebSocket test checks the `/ws` upgrade, welcome message, JSON acknowledgement, and connection cleanup. Cancellation and timeout tests deliberately delay a response to verify that abandoned runs earn no progress and can be retried. External font requests are blocked so unavailable font services cannot break local tests. Each test gets fresh browser storage; database URLs are cleared for these simulator-based tests. The live PostgreSQL and Redis tests below validate real storage separately.
 
+The browser suite also scans every page, dialog and lab result with [axe](https://github.com/dequelabs/axe-core), at desktop and mobile widths. A serious or critical finding fails the test. Accept one only by adding it to `EXCEPTIONS` in [`accessibility.js`](tests/e2e/accessibility.js) with a reason.
+
 Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` to test with installed Google Chrome, or `E2E_PORT=4180 npm run test:e2e` if the default port is occupied. The runner refuses to reuse an existing server. Run `npm run check && npm run test:e2e` for both validation gates. Inspect the HTML report with `npm run test:e2e:report`; failing tests retain screenshots and traces under `test-results/`. CI runs the same desktop/mobile Chromium suite and uploads its report.
 
 To run the same suite against a deployed teaching lab, provide its HTTPS origin:

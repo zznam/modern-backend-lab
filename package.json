@@ -49,6 +49,7 @@
     "ws": "^8.23.4"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "^1.66.1",
     "@types/bcryptjs": "^3.0.0",
     "@types/express": "^5.0.6",

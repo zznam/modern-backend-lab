@@ -21,7 +21,7 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: 45_000,
-  globalTimeout: 10 * 60_000,
+  globalTimeout: 20 * 60_000,
   expect: { timeout: 10_000 },
   globalSetup: remoteURL ? './tests/e2e/remote-setup.js' : undefined,
   outputDir: remoteURL ? 'test-results-live' : 'test-results',

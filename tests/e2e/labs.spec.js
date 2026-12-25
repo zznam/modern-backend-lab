@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { topicIds } from '../support/curriculum.ts';
 import { test, expect, runLab } from './fixtures.js';
+import { expectAccessible, MOBILE } from './accessibility.js';
 
 const curriculum = readFileSync(new URL('../../public/curriculum.js', import.meta.url), 'utf8');
 const presets = runInNewContext(`${curriculum}\nObject.entries(ADVANCED_TOPICS).flatMap(([id, topic]) => (topic.scenarios || []).map(scenario => ({ id, ...scenario })))`);
@@ -14,6 +15,9 @@ for (const id of topicIds) {
     await runLab(page, id);
     await expect(page.locator('#stage-viewport')).not.toHaveText('');
     await expect(page.locator('#metrics-cards')).not.toHaveText('');
+    await expectAccessible(page, `the result of ${id}`, '#experiment-view');
+    await page.setViewportSize(MOBILE);
+    await expectAccessible(page, `the result of ${id} on mobile`, '#experiment-view');
   });
 }
 
