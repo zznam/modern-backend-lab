@@ -51,6 +51,21 @@ it('publishes artifact discovery metadata with directly usable tool IDs and exam
   ]) expect(tools.find(tool => tool.id === id)).toMatchObject({ group, sourceLimit, example: expect.any(String) });
 });
 
+it.each([
+  { catalog: '/api/playground', missing: '/api/playground/unknown/replay', detail: 'Unknown simulator' },
+  { catalog: '/api/workbench', missing: '/api/workbench/unknown', detail: 'Unknown calculator' },
+  { catalog: '/api/workbench', missing: '/api/workbench/unknown/compare', detail: 'Unknown calculator' },
+])('caches $catalog and reports an unknown ID in both error formats at $missing', async ({ catalog, missing, detail }) => {
+  expect((await fetch(base + catalog)).headers.get('cache-control')).toBe('public, max-age=300');
+  const plain = await post(missing, {});
+  expect(plain.status).toBe(404);
+  expect(await plain.json()).toEqual({ error: detail });
+  const problem = await post(missing, {}, { accept: 'application/problem+json' });
+  expect(problem.status).toBe(404);
+  expect(problem.headers.get('content-type')).toContain('application/problem+json');
+  expect(await problem.json()).toMatchObject({ type: '/problems/not-found', status: 404, detail, instance: missing });
+});
+
 describe('Systems playground HTTP contract', () => {
   it('publishes 225 distinct operations and replays every guided example', async () => {
     type Entry = { id: string; initialState: unknown; actions: { id: string }[]; example: { action: string }[] };

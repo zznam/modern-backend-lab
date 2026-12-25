@@ -12,6 +12,7 @@ export class ConfigError extends Error {
 
 export interface RuntimeConfig {
   readonly port: number;
+  readonly ordersMaxStored: number;
   readonly host: string;
   readonly env: string;
   /** Express `trust proxy` hop count, so the rate limiter keys on the real client address. */
@@ -82,6 +83,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) problems.push(`HOST must be a hostname or IP address (received "${host}")`);
 
   const config: RuntimeConfig = {
+    ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,
     env: nodeEnv,
@@ -96,8 +98,11 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       maxClients: int('RATE_LIMIT_MAX_CLIENTS', 10000, 1, 1000000),
       store: 'memory',
     },
+    // Event-loop delay only means overload when the process runs continuously. Vercel suspends the
+    // instance between requests, and the sampler reads each pause as seconds of delay, so an idle
+    // site would shed every request. Vercel scales instances itself; shedding is opt-in there.
     loadShedding: {
-      enabled: bool('LOAD_SHEDDING_ENABLED', !isTest),
+      enabled: bool('LOAD_SHEDDING_ENABLED', !isTest && !env.VERCEL),
       maxEventLoopLagMs: int('LOAD_SHEDDING_MAX_LAG_MS', 250, 10, 60000),
     },
     http: {

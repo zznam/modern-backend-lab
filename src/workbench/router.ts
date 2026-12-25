@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { InputError, integerInput, objectInput } from '../http-validation.js';
+import { sendProblem } from '../platform/problem-details.js';
 import { dataCalculators } from './data.js';
 import { mediaCalculators } from './media.js';
 import { messagingCalculators } from './messaging.js';
@@ -54,7 +55,7 @@ workbenchRouter.get('/', (_req, res) => {
 
 workbenchRouter.post('/:id', (req, res) => {
   const calculator = byId.get(req.params.id);
-  if (!calculator) return res.status(404).json({ error: 'Unknown calculator' });
+  if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const inputs = readValues(calculator, req.body);
   const value = calculate(calculator, inputs);
   res.json({ id: calculator.id, inputs, ...calculator.output, value });
@@ -62,7 +63,7 @@ workbenchRouter.post('/:id', (req, res) => {
 
 workbenchRouter.post('/:id/compare', (req, res) => {
   const calculator = byId.get(req.params.id);
-  if (!calculator) return res.status(404).json({ error: 'Unknown calculator' });
+  if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const body = objectInput(req.body, 'Comparison');
   if (Object.keys(body).some(key => !['inputs', 'field', 'values'].includes(key))) {
     throw new InputError('Unexpected comparison property');
