@@ -138,7 +138,7 @@ export class ExperimentRunner {
     }
 
     const pending = key ? this.running.get(key) : undefined;
-    if (!pending && (this.exclusive || (!definition.exclusive && !this.hasCapacity()))) {
+    if (!pending && !this.hasCapacity()) {
       record('busy', null, null);
       return { kind: 'busy' };
     }
