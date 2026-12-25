@@ -2,7 +2,7 @@ import { type Request } from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
+import { slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
 import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { createRateLimiter } from './platform/rate-limit.js';
@@ -49,7 +49,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     onResult: (result, count) => otelSpansTotal.inc({ result }, count),
   }) : null;
   const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000, clock, config.slo.latencyMs);
-  const eventHub = new EventStreamHub(config.events);
+  const eventHub = new EventStreamHub({ ...config.events, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
 
   const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
   const isApi = (req: Request) => req.path.startsWith('/api/');

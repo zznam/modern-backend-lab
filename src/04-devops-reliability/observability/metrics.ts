@@ -156,3 +156,10 @@ export const latencyOutcomes = new client.Counter({
   registers: [metricsRegistry],
 });
 for (const outcome of ['fast', 'slow']) latencyOutcomes.inc({ outcome }, 0);
+
+export const slowSubscribersDropped = new client.Counter({
+  name: 'slow_subscribers_dropped_total',
+  help: 'Subscribers disconnected for exceeding the outbound buffer limit',
+  labelNames: ['transport'],
+  registers: [metricsRegistry],
+});
