@@ -250,6 +250,8 @@ npm start
 ```
 Then visit: **`http://localhost:4000`**. No external services are required: the lab uses in-memory adapters when database URLs are absent.
 
+When all experiment slots are busy the dashboard queues the run automatically. Reload the same tab to resume waiting. Cancel run requests cancellation and awards no progress. Only the pending job ID and topic are saved in session storage.
+
 The dashboard lists every runnable topic; see [how to add a lab](docs/adding-a-lab.md). Search by concept (for example, `raft`, `write skew`, or `watermarks`), filter by difficulty or completion, or choose a guided path: **Backend foundations**, **Distributed correctness**, **Production reliability**, or **Advanced data systems**. Every topic includes a learning objective, prerequisites, mechanics, production considerations, and a practice prompt. The advanced topics also include adjustable parameters, summary metrics, execution traces, and primary references.
 
 The four new data-systems labs include **scenario presets** that populate the controls and explain what to look for before you run. Run an advanced lab twice to compare the previous and current parameters and metrics. Comparisons keep successful runs for each topic in memory during the current page session; reloading clears them.

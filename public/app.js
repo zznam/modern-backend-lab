@@ -763,6 +763,7 @@ function resetRunDisplay(message = 'Predict the outcome, then run the experiment
   selectionVersion++;
   clearTimeout(activeRun?.timeout);
   activeRun?.controller.abort();
+  abandonJob(activeRun);
   activeRun = null;
   runBtn.disabled = false;
   cancelRunBtn.hidden = true;
@@ -824,8 +825,83 @@ function loadRenderers() {
   return renderersReady;
 }
 
-// Run Experiment Handler
-runBtn.addEventListener('click', async () => {
+const pendingKey = 'backend-lab-pending-v1';
+const jobId = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+
+function savePending(value) {
+  try {
+    if (value) sessionStorage.setItem(pendingKey, JSON.stringify(value));
+    else sessionStorage.removeItem(pendingKey);
+  } catch { /* Waiting still works without storage. */ }
+}
+
+function abandonJob(run) {
+  if (!run?.id) return;
+  savePending(null);
+  fetch('/api/experiments/jobs/' + run.id, { method: 'DELETE', keepalive: true }).catch(() => {});
+}
+
+async function queuedResult(run, key, params) {
+  const signal = run.controller.signal;
+  let job;
+  if (!run.id) {
+    execStatus.textContent = 'Joining queue…';
+    // Keep the receipt even if Cancel is clicked while the POST is in flight.
+    const response = await fetch('/api/experiments/jobs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ experimentId: key, params }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || 'Could not join the queue');
+    job = body.job;
+    if (!jobId.test(job.id) || job.experimentId !== key) throw new Error('Invalid job receipt');
+    run.id = job.id;
+    if (signal.aborted) {
+      await fetch('/api/experiments/jobs/' + run.id, { method: 'DELETE' });
+      return;
+    }
+    savePending({ id: run.id, key });
+  }
+  clearTimeout(run.timeout);
+  let failures = 0;
+  while (!signal.aborted) {
+    if (!job) {
+      const response = await fetch('/api/experiments/jobs/' + run.id, { signal, cache: 'no-store' })
+        .catch(error => { if (signal.aborted) throw error; return null; });
+      if (!response || response.status === 429 || response.status >= 500) {
+        if (++failures > 5) {
+          run.keepReceipt = true;
+          throw new Error('Could not reach the job. Reload this tab to resume');
+        }
+        execStatus.textContent = 'Reconnecting to job…';
+        await new Promise(resolve => setTimeout(resolve, 1000 * failures));
+        continue;
+      }
+      failures = 0;
+      if (!response.ok) throw new Error('Job unavailable or expired');
+      job = (await response.json()).job;
+    }
+    if (signal.aborted) return;
+    if (job.id !== run.id || job.experimentId !== key) throw new Error('Unexpected job result');
+    if (run.resume) {
+      applySettings(Object.entries(job.params));
+      Object.assign(params, job.params);
+      run.resume = false;
+    }
+    if (job.status === 'succeeded') return job.result;
+    if (!['queued', 'running'].includes(job.status)) throw new Error(job.error || 'Job ' + job.status);
+    execStatus.textContent = job.status === 'queued' ? 'Queue position ' + job.position : 'Running…';
+    stageViewport.textContent = job.status === 'queued'
+      ? 'The server is busy. Your experiment will start automatically.'
+      : 'Your queued experiment is running.';
+    await new Promise(resolve => setTimeout(resolve, 750));
+    job = undefined;
+  }
+}
+
+runBtn.addEventListener('click', () => executeExperiment());
+async function executeExperiment(id) {
+  if (!id) savePending(null);
   const key = currentExpKey;
   const version = selectionVersion;
   const cfg = EXPERIMENTS_CONFIG[key] || {};
@@ -833,12 +909,12 @@ runBtn.addEventListener('click', async () => {
   if (inputs.some(input => !input.reportValidity())) return;
   const params = cfg.getParams ? cfg.getParams() : {};
   loadRenderers().catch(() => { /* Reported when the result arrives. */ });
-  const settings = inputs.map(input => ({
+  const readSettings = () => inputs.map(input => ({
     key: input.id,
     label: input.closest('.control-group')?.querySelector('label')?.textContent || input.id,
     value: input.tagName === 'SELECT' ? input.selectedOptions[0]?.textContent : input.value,
   }));
-  const run = { controller: new AbortController() };
+  const run = { controller: new AbortController(), id, resume: Boolean(id) };
   activeRun = run;
 
   metricsGrid.innerHTML = '';
@@ -855,16 +931,24 @@ runBtn.addEventListener('click', async () => {
   }, 30_000);
 
   try {
-    const response = await fetch('/api/experiments/run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ experimentId: key, params }),
-      signal: run.controller.signal,
-    });
-
-    const res = await response.json();
+    let res;
+    if (id) {
+      res = await queuedResult(run, key, params);
+    } else {
+      const response = await fetch('/api/experiments/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json, application/problem+json' },
+        body: JSON.stringify({ experimentId: key, params }),
+        signal: run.controller.signal,
+      });
+      res = await response.json();
+      if (version !== selectionVersion || activeRun !== run) return;
+      if (response.status === 429 && res.type === '/problems/concurrency-limit') {
+        res = await queuedResult(run, key, params);
+      } else if (!response.ok) throw new Error(res.detail || res.error || `Request failed (${response.status})`);
+    }
     if (version !== selectionVersion || activeRun !== run) return;
-    if (!response.ok) throw new Error(res.error || `Request failed (${response.status})`);
+    const settings = readSettings();
     let renderers, result;
     try {
       renderers = await loadRenderers();
@@ -899,6 +983,7 @@ runBtn.addEventListener('click', async () => {
   } finally {
     clearTimeout(run.timeout);
     if (activeRun === run) {
+      if (run.id && !run.keepReceipt) savePending(null);
       activeRun = null;
       runBtn.disabled = false;
       if (document.activeElement === cancelRunBtn) runBtn.focus();
@@ -906,7 +991,7 @@ runBtn.addEventListener('click', async () => {
       stageViewport.setAttribute('aria-busy', 'false');
     }
   }
-});
+}
 
 // A valid link wins over the last locally viewed topic.
 pathSelect.value = Object.hasOwn(LEARNING_PATHS, savedLearning.path) ? savedLearning.path : 'all';
@@ -916,6 +1001,12 @@ const initialTopic = navItems.some(item => item.dataset.exp === linkedTopic) ? l
 selectExperiment(initialTopic, linkedTopic !== 'journey' && linkedTopic !== initialTopic);
 loadLinkedSettings();
 if (linkedTopic === 'journey') showJourney(false);
+else {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(pendingKey));
+    if (pending?.key === currentExpKey && jobId.test(pending.id)) executeExperiment(pending.id);
+  } catch { /* Storage may be unavailable. */ }
+}
 // Refresh date-based quests after returning to a tab or crossing midnight.
 window.addEventListener('focus', () => journey.render());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) journey.render(); });
