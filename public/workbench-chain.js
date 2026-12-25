@@ -22,7 +22,10 @@ export function inputsFor(catalog, unit) {
   return catalog.flatMap(tool => tool.inputs.filter(input => input.unit === unit).map(input => [tool, input]));
 }
 
-const get = id => document.getElementById(id);
+/** @template {string} Id
+ * @param {Id} id
+ * @returns {WorkbenchElement<Id>} */
+const get = id => /** @type {WorkbenchElement<Id>} */ (document.getElementById(id));
 const element = (tag, text = '', className) => {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -126,7 +129,7 @@ export function chainView(catalog, format) {
 
   get('chain-form').addEventListener('submit', event => { event.preventDefault(); collect(); run(); });
   get('chain-form').addEventListener('input', event => {
-    if (event.target.type !== 'number') return;
+    if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'number') return;
     get('chain-status').textContent = 'Inputs changed. Calculate to update the results.';
     get('chain-share').hidden = true;
   });

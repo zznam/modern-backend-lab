@@ -2,7 +2,10 @@ import { sweepChart } from './sweep-chart.js';
 import { chainFragment, chainView, inputsFor } from './workbench-chain.js';
 import { scenarioOverrides, scenarioUrl } from './workbench-scenario.js';
 
-const get = id => document.getElementById(id);
+/** @template {string} Id
+ * @param {Id} id
+ * @returns {WorkbenchElement<Id>} */
+const get = id => /** @type {WorkbenchElement<Id>} */ (document.getElementById(id));
 const element = (tag, text, className) => {
   const node = document.createElement(tag);
   node.textContent = text;
@@ -10,8 +13,11 @@ const element = (tag, text, className) => {
   return node;
 };
 
+/** @typedef {Omit<import('../src/workbench/types.js').Calculator, 'calculate'> & { domain: string }} CatalogEntry */
+/** @type {CatalogEntry[]} */
 let catalog = [];
 let chain;
+/** @type {CatalogEntry | undefined} */
 let selected;
 let lastResult;
 let baseline;
@@ -87,8 +93,8 @@ function selectField() {
   let from = Math.max(field.min, whole(current - span / 2));
   const to = Math.min(field.max, Math.max(whole(current + span), from + 1));
   if (from >= to) from = field.min;
-  get('sweep-from').value = from;
-  get('sweep-to').value = to;
+  get('sweep-from').value = String(from);
+  get('sweep-to').value = String(to);
   get('sample-range').textContent = `Current ${field.label}: ${lastResult.inputs[field.key]} ${field.unit}. Enter ${field.integer ? 'whole numbers' : 'numbers'} from ${field.min} to ${field.max}.`;
 }
 
@@ -105,7 +111,7 @@ function comparisonTable(field, result) {
     const use = element('button', 'Use');
     use.setAttribute('aria-label', 'Use ' + input + ' ' + field.unit);
     use.addEventListener('click', () => {
-      const control = get('field-' + field.key);
+      const control = get(`field-${field.key}`);
       control.value = String(input);
       control.focus();
       calculate();
@@ -133,7 +139,7 @@ get('sweep').addEventListener('submit', event => {
   event.preventDefault();
   if (!lastResult) return;
   clearComparison();
-  const [from, to, points] = ['from', 'to', 'points'].map(name => get('sweep-' + name).valueAsNumber);
+  const [from, to, points] = ['from', 'to', 'points'].map(name => get(`sweep-${name}`).valueAsNumber);
   compare({ range: { from, to, points } }, renderSweep);
 });
 get('variants').addEventListener('submit', event => {
@@ -187,7 +193,7 @@ async function calculate() {
   clearResult('Calculating…');
   const controller = new AbortController();
   request = controller;
-  const values = Object.fromEntries(selected.inputs.map(({ key }) => [key, get('field-' + key).valueAsNumber]));
+  const values = Object.fromEntries(selected.inputs.map(({ key }) => [key, get(`field-${key}`).valueAsNumber]));
   try {
     const response = await fetch('/api/workbench/' + selected.id, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
