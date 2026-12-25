@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { topicIds } from './support/curriculum.js';
+import { curriculum, topicIds } from './support/curriculum.js';
 import { readFileSync } from 'node:fs';
 import { Window } from 'happy-dom';
 import { runConsensusLab } from '../src/05-advanced-systems/consensus.js';
@@ -76,7 +76,7 @@ describe('Dashboard learning interactions', () => {
     const ui = load();
     expect(ui.shown()).toHaveLength(topicIds.length);
     ui.change('#topic-level', 'advanced');
-    expect(ui.shown()).toHaveLength(16);
+    expect(ui.shown()).toHaveLength(Object.keys(curriculum.advanced).length);
     ui.change('#topic-search', 'raft');
     expect(ui.shown()).toEqual(['consensus-quorum']);
     ui.change('#topic-search', 'no-such-concept');
@@ -545,12 +545,12 @@ describe('Learning journey', () => {
       Object.keys(testJourney.topics).forEach(key => testJourney.recordRun(key));
     `);
     expect(ui.el('#daily-next').disabled).toBe(true);
-    expect(ui.el('#journey-total-xp').textContent).toBe('1040');
+    expect(ui.el('#journey-total-xp').textContent).toBe(String(topicIds.length * 20));
     ui.win.eval('clock = new RealDate(2026, 2, 9, 12)');
     ui.win.dispatchEvent(new ui.win.Event('focus'));
     expect(ui.el('#daily-next').disabled).toBe(false);
     ui.win.eval("testJourney.recordRun('event-loop')");
-    expect(ui.el('#journey-total-xp').textContent).toBe('1040');
+    expect(ui.el('#journey-total-xp').textContent).toBe(String(topicIds.length * 20));
     expect(ui.el('#daily-feedback').textContent).toBe('1 of 3 labs explored today');
     expect(ui.el('#journey-streak').textContent).toBe('2');
   });
@@ -569,9 +569,10 @@ describe('Learning journey', () => {
     const first = load();
     const all = first.shown();
     const ui = load('#journey', JSON.stringify({ completed: all, journey: { runs: all } }));
-    expect(ui.el('#journey-total-xp').textContent).toBe('3640');
-    expect(ui.el('#journey-level').textContent).toContain('Level 15');
-    expect(ui.el('#journey-level-progress').value).toBe(140);
+    const xp = topicIds.length * 70; // 20 for the first run and 50 for finishing each lab
+    expect(ui.el('#journey-total-xp').textContent).toBe(String(xp));
+    expect(ui.el('#journey-level').textContent).toContain(`Level ${Math.floor(xp / 250) + 1}`);
+    expect(ui.el('#journey-level-progress').value).toBe(xp % 250);
     expect(ui.el('#badge-count').textContent).toBe('8 / 10');
     expect(ui.el('[data-quest="foundations"]').textContent).toBe('Revisit path →');
     ui.el('[data-badge-filter="locked"]').click();

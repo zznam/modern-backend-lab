@@ -60,6 +60,9 @@ import { runHedgedRequestsLab } from '../05-advanced-systems/hedged-requests.js'
 import { runPoolQueueingLab } from '../05-advanced-systems/pool-queueing.js';
 import { runCacheEvictionLab } from '../05-advanced-systems/cache-eviction.js';
 import { runWalDurabilityLab } from '../05-advanced-systems/wal-durability.js';
+import { runRetryStormLab } from '../05-advanced-systems/retry-storm.js';
+import { runHybridClocksLab } from '../05-advanced-systems/hybrid-clocks.js';
+import { runHotShardsLab } from '../05-advanced-systems/hot-shards.js';
 import { runTwoPhaseCommitLab } from '../05-advanced-systems/two-phase-commit.js';
 import { runStreamWatermarkLab } from '../05-advanced-systems/stream-watermarks.js';
 
@@ -117,6 +120,9 @@ const definitions: ExperimentDefinition[] = [
   model('pool-queueing', 'Queueing & connection pool sizing', ['arrivalPerSecond', 'serviceMs', 'poolSize'], p => runPoolQueueingLab(p.arrivalPerSecond, p.serviceMs, p.poolSize)),
   model('cache-eviction', 'Cache eviction under skew', ['cacheSize', 'skewTenths'], p => runCacheEvictionLab(p.cacheSize, p.skewTenths)),
   model('wal-durability', 'WAL durability & group commit', ['writesPerSecond', 'fsyncMs', 'commitMode', 'windowMs'], p => runWalDurabilityLab(p.writesPerSecond, p.fsyncMs, p.commitMode, p.windowMs)),
+  model('retry-storm', 'Retry storms & metastable failure', ['retryPolicy', 'loadPercent', 'faultSeconds'], p => runRetryStormLab(p.retryPolicy, p.loadPercent, p.faultSeconds)),
+  model('hybrid-clocks', 'Clock skew & hybrid logical clocks', ['clockSkewMs', 'messageDelayMs'], p => runHybridClocksLab(p.clockSkewMs, p.messageDelayMs)),
+  model('hot-shards', 'Hot shards & hot keys', ['shardStrategy', 'rangeSharding', 'skewTenths', 'writePercent'], p => runHotShardsLab(p.shardStrategy, p.rangeSharding, p.skewTenths, p.writePercent)),
   model('two-phase-commit', 'Two-phase commit & recovery', ['crashPoint', 'rejectVote'], p => runTwoPhaseCommitLab(p.crashPoint, p.rejectVote)),
   model('stream-watermarks', 'Event-time windows & watermarks', ['watermarkLag', 'allowedLateness'], p => runStreamWatermarkLab(p.watermarkLag, p.allowedLateness)),
 
