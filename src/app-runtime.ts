@@ -93,6 +93,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   shutdown.onDrainStart(() => eventHub.closeAll());
 
+  shutdown.registerHook('Lab workers', () => experimentRunner.closeWorkers());
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {

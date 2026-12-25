@@ -1,3 +1,4 @@
+import { LabWorkers } from './lab-workers.js';
 /**
  * Runs experiments with admission control, deadlines, result caching and a run history.
  *
@@ -51,6 +52,7 @@ export interface HistoryEntry {
 }
 
 export interface RunnerOptions {
+  workerEntry?: URL;
   maxConcurrent: number;
   timeoutMs: number;
   cacheEntries: number;
@@ -73,15 +75,19 @@ export function etagFor(experimentId: string, data: unknown): string {
 
 export class ExperimentRunner {
   private active = 0;
+  private readonly workers: LabWorkers;
   private readonly cache: LRUCache<string, ModelResult>;
   private readonly running = new Map<string, Computation>();
   private readonly history: RingBuffer<HistoryEntry>;
   private readonly slotListeners = new Set<() => void>();
 
   constructor(private readonly options: RunnerOptions) {
+    this.workers = new LabWorkers(options.maxConcurrent, options.workerEntry);
     this.cache = new LRUCache(options.cacheEntries);
     this.history = new RingBuffer(options.historySize);
   }
+
+  closeWorkers() { return this.workers.close(); }
 
   activeRuns(): number {
     return this.active;
@@ -185,7 +191,9 @@ export class ExperimentRunner {
     this.active++;
     const controller = new AbortController();
     const promise = (async () => {
-      const data = await definition.run(params, { ...context, signal: controller.signal });
+      const data = definition.isolation === 'worker'
+        ? await this.workers.run(definition.id, params, controller.signal)
+        : await definition.run(params, { ...context, signal: controller.signal });
       const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
       return { body, etag: etagFor(definition.id, data) };
     })();
