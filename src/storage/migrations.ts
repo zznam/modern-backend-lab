@@ -58,4 +58,33 @@ export const MIGRATIONS: readonly Migration[] = [
       CREATE INDEX order_idempotency_keys_expires_at ON order_idempotency_keys (expires_at);
     `,
   },
+  {
+    version: 4,
+    name: 'outbox',
+    sql: `
+      CREATE TABLE outbox (
+        id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+        topic TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        type TEXT NOT NULL,
+        payload JSON NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+        published_at TIMESTAMPTZ
+      );
+      CREATE INDEX outbox_unpublished ON outbox (topic, id) WHERE published_at IS NULL;
+      CREATE INDEX outbox_unpublished_entity ON outbox (topic, entity, id) WHERE published_at IS NULL;
+      CREATE INDEX outbox_published ON outbox (topic, published_at) WHERE published_at IS NOT NULL;
+      CREATE TABLE consumed_messages (
+        consumer TEXT NOT NULL,
+        message_id TEXT NOT NULL,
+        consumed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        PRIMARY KEY (consumer, message_id)
+      );
+      CREATE TABLE order_totals (
+        currency TEXT PRIMARY KEY,
+        orders BIGINT NOT NULL,
+        amount_minor NUMERIC NOT NULL
+      );
+    `,
+  },
 ];

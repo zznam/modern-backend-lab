@@ -3,6 +3,8 @@ import type { DualModePostgresAdapter } from '../02-api-security-db/adapters/dua
 import { hashPayload, StorageFullError } from '../02-api-security-db/rest-standards/idempotency.js';
 import { orderPrice } from '../02-api-security-db/rest-standards/order-money.js';
 import { canChangeStatus, checkPage, cursorOrderNumber, normalizeOrder, orderCursor, orderId, orderTag, type OrderItem, type OrderStatus } from '../02-api-security-db/rest-standards/rest-controller.js';
+import { orderMessage } from './order-events.js';
+import { addToOutbox } from './outbox.js';
 import type { CreatedOrder, CursorPage, NewOrder, OffsetPage, OrderRepository, StatusChange } from './order-repository.js';
 
 interface OrderRow { order_number: string; customer_name: string; currency: string; amount_minor: string; status: OrderStatus; created_at: Date }
@@ -29,6 +31,8 @@ export interface PostgresOrderOptions {
   readonly keyTtlHours: number;
   /** How long a duplicate waits for the request that holds its key before it gets 409. */
   readonly keyWaitMs?: number;
+  /** Records a message for every change. Only useful with a relay, since nothing else removes them. */
+  readonly publishChanges?: boolean;
 }
 
 export class PostgresOrderRepository implements OrderRepository {
@@ -116,7 +120,9 @@ export class PostgresOrderRepository implements OrderRepository {
     );
     // Checking after the insert holds the limit exactly, however many requests race. The error rolls the row back.
     if (Number(rows[0].order_number) > this.options.maxStored) throw new StorageFullError('Order storage is full. Reads and existing key replays remain available.');
-    return fromRow(rows[0]);
+    const created = fromRow(rows[0]);
+    if (this.options.publishChanges) await addToOutbox(client, orderMessage('order.created', created));
+    return created;
   }
 
   async changeStatus(id: string, status: OrderStatus, ifMatch: string | undefined): Promise<StatusChange> {
@@ -127,7 +133,12 @@ export class PostgresOrderRepository implements OrderRepository {
     if (!canChangeStatus(current.status, status)) return { kind: 'forbidden' };
     // Status is the only field that changes and never returns to an earlier value, so comparing it
     // is enough to notice another writer.
-    const [order] = await this.rows(`UPDATE orders SET status = $2 WHERE order_number = $1 AND status = $3 RETURNING ${COLUMNS}`, [current.orderNumber, status, current.status]);
+    const order = await this.db.transaction(async client => {
+      const { rows } = await client.query<OrderRow>(`UPDATE orders SET status = $2 WHERE order_number = $1 AND status = $3 RETURNING ${COLUMNS}`, [current.orderNumber, status, current.status]);
+      const changed = rows[0] && fromRow(rows[0]);
+      if (changed && this.options.publishChanges) await addToOutbox(client, orderMessage('order.status-changed', changed));
+      return changed;
+    });
     return order ? { kind: 'updated', order } : { kind: 'stale' };
   }
 

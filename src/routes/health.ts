@@ -1,6 +1,6 @@
 import { catalog as artifactTools } from '../../public/artifact-tools/catalog.js';
 import { apiRoutes } from './api-routes.js';
-import { ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
+import { outboxPending, outboxLagSeconds, ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 import { MemoryDiagnostics } from '../01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { buildOpenApiDocument } from '../platform/openapi.js';
@@ -9,7 +9,7 @@ import type { AppRuntime } from '../app-runtime.js';
 
 export function healthRouter(runtime: AppRuntime) {
   const router = apiRoutes();
-  const { config, orders, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub, lagSampler, loadShedder, experimentRunner, jobQueue, packageVersion } = runtime;
+  const { config, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub, lagSampler, loadShedder, experimentRunner, jobQueue, packageVersion } = runtime;
   router.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));
   router.get('/api/v1/health', (req, res) => {
     res.json({
@@ -59,6 +59,11 @@ export function healthRouter(runtime: AppRuntime) {
     const [stored, keys] = await Promise.allSettled([(async () => orders.count())(), (async () => orders.keyCount())()]);
     ordersStored.set(stored.status === 'fulfilled' ? stored.value : NaN);
     orderIdempotencyRecords.set(keys.status === 'fulfilled' ? keys.value : NaN);
+    if (outboxRelay) {
+      const { pending, oldestSeconds } = await outboxRelay.lag().catch(() => ({ pending: NaN, oldestSeconds: NaN }));
+      outboxPending.set(pending);
+      outboxLagSeconds.set(oldestSeconds);
+    }
     for (const [state, count] of Object.entries(postgres.poolStats() ?? {})) dbPoolConnections.set({ state }, count);
     eventLoopLagMs.set(lagSampler.lagMs());
     eventStreamSubscribers.set(eventHub.subscriberCount());

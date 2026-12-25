@@ -2,11 +2,13 @@ import { type Request } from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
+import { outboxPublishedTotal, slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
 import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import type { OrderRepository } from './storage/order-repository.js';
 import { PostgresOrderRepository } from './storage/postgres-orders.js';
+import { ORDER_TOPIC, OrderTotalsConsumer } from './storage/order-events.js';
+import { OutboxRelay } from './storage/outbox.js';
 import { RedisEventBus } from './storage/redis-events.js';
 import { RedisResultCache, releaseId } from './storage/redis-result-cache.js';
 import { createRateLimiter } from './platform/rate-limit.js';
@@ -41,10 +43,10 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   const {
     shutdown = new GracefulShutdownCoordinator(),
     postgres = globalPostgresAdapter,
-    orders = postgres.getMode() === 'LIVE_DATABASE'
-      ? new PostgresOrderRepository(postgres, { maxStored: config.ordersMaxStored, keyTtlHours: config.idempotencyTtlHours })
-      : new OrderDatabase(undefined, config.ordersMaxStored),
     redis = globalRedisAdapter,
+    orders = postgres.getMode() === 'LIVE_DATABASE'
+      ? new PostgresOrderRepository(postgres, { maxStored: config.ordersMaxStored, keyTtlHours: config.idempotencyTtlHours, publishChanges: redis.isLive() })
+      : new OrderDatabase(undefined, config.ordersMaxStored),
     openWebSockets = () => 0,
     clock = Date.now,
   } = dependencies;
@@ -55,6 +57,11 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     onResult: (result, count) => otelSpansTotal.inc({ result }, count),
   }) : null;
   const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000, clock, config.slo.latencyMs);
+  const publishesOrders = postgres.getMode() === 'LIVE_DATABASE' && redis.isLive();
+  const outboxRelay = publishesOrders ? new OutboxRelay(postgres, redis, ORDER_TOPIC, { onPublished: count => outboxPublishedTotal.inc(count) }) : null;
+  const orderTotals = publishesOrders ? new OrderTotalsConsumer(postgres, redis) : null;
+  outboxRelay?.start();
+  orderTotals?.start();
   const eventBus = redis.isLive() ? new RedisEventBus(redis) : undefined;
   const eventHub = new EventStreamHub({ ...config.events, bus: eventBus, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
 
@@ -100,11 +107,13 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   shutdown.onDrainStart(() => eventHub.closeAll());
 
+  if (outboxRelay) shutdown.registerHook('Outbox relay', () => outboxRelay.stop());
+  if (orderTotals) shutdown.registerHook('Order totals consumer', () => orderTotals.stop());
   if (eventBus) shutdown.registerHook('Live event reader', async () => eventBus.stop());
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {
-    config, shutdown, orders, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
+    config, shutdown, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
     isProbe, isApi, lagSampler, loadShedder, rateLimiter, experimentRunner, jobQueue, packageVersion,
   };
 }

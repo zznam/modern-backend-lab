@@ -36,6 +36,7 @@ import { globalPostgresAdapter, globalRedisAdapter } from '../02-api-security-db
 import { setupCleanArchitectureLab } from '../03-architecture-distributed/clean-architecture/clean-architecture.js';
 import { getArchitecturePatternsMatrix } from '../03-architecture-distributed/system-patterns/architecture-comparison.js';
 import { MessageBrokerSimulator } from '../03-architecture-distributed/event-driven-broker/message-broker.js';
+import { runLiveOutbox } from '../storage/outbox-lab.js';
 import { TransactionalOutboxService } from '../03-architecture-distributed/distributed-tx/outbox-pattern.js';
 import { OrderSagaOrchestrator } from '../03-architecture-distributed/distributed-tx/saga-pattern.js';
 import { CachingEngineLab } from '../03-architecture-distributed/caching-strategies/caching-engine.js';
@@ -300,7 +301,11 @@ const definitions: ExperimentDefinition[] = [
     await outbox.createOrderAtomically('ord_101', 'cust_alpha', 199.99);
     const brokerDownRelay = await outbox.relayPendingEventsToBroker(true);
     const brokerRecoveredRelay = await outbox.relayPendingEventsToBroker(false);
-    return { brokerDownRelay, brokerRecoveredRelay, outboxStatus: outbox.getOutboxStatus() };
+    // The same pattern on real services, including the duplicate that a relay crash causes.
+    const live = globalPostgresAdapter.getMode() === 'LIVE_DATABASE' && globalRedisAdapter.isLive()
+      ? await runLiveOutbox(globalPostgresAdapter, globalRedisAdapter)
+      : null;
+    return { brokerDownRelay, brokerRecoveredRelay, outboxStatus: outbox.getOutboxStatus(), ...(live && { live }) };
   }),
   live(3, 'saga-pattern', 'Saga orchestration & compensation', [], async () => {
     const saga = new OrderSagaOrchestrator();
