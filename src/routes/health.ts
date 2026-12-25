@@ -1,4 +1,5 @@
-import express from 'express';
+import { catalog as artifactTools } from '../../public/artifact-tools/catalog.js';
+import { apiRoutes } from './api-routes.js';
 import { ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 import { MemoryDiagnostics } from '../01-runtime-systems/memory-gc/memory-leak-lab.js';
@@ -7,8 +8,9 @@ import { DependencyMonitor } from '../platform/readiness.js';
 import type { AppRuntime } from '../app-runtime.js';
 
 export function healthRouter(runtime: AppRuntime) {
-  const router = express.Router();
+  const router = apiRoutes();
   const { config, orders, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub, lagSampler, loadShedder, experimentRunner, jobQueue, packageVersion } = runtime;
+  router.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));
   router.get('/api/v1/health', (req, res) => {
     res.json({
       status: 'HEALTHY',
@@ -77,5 +79,5 @@ export function healthRouter(runtime: AppRuntime) {
   router.get('/api/telemetry/trace', (req, res) => {
     res.json(DistributedTracer.simulateDistributedOrderTrace());
   });
-  return router;
+  return router.build();
 }

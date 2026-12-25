@@ -27,6 +27,7 @@ interface ModelResult {
 }
 
 interface Computation {
+  controller: AbortController;
   promise: Promise<ModelResult>;
   waiters: number;
   settled: boolean;
@@ -34,13 +35,14 @@ interface Computation {
 
 export type RunOutcome =
   | { kind: 'ok'; body: ExperimentBody; etag: string; cache: CacheStatus }
+  | { kind: 'cancelled' }
   | { kind: 'busy' }
   | { kind: 'timeout'; timeoutMs: number }
   | { kind: 'error'; error: unknown };
 
 export interface HistoryEntry {
   experimentId: string;
-  outcome: 'ok' | 'busy' | 'timeout' | 'error';
+  outcome: 'cancelled' | 'ok' | 'busy' | 'timeout' | 'error';
   cache: CacheStatus | null;
   durationMs: number;
   correlationId: string;
@@ -115,6 +117,11 @@ export class ExperimentRunner {
       this.options.onFinish?.(entry, computeSeconds);
     };
 
+    const cancelled = (): RunOutcome => {
+      record('cancelled', null, null);
+      return { kind: 'cancelled' };
+    };
+    if (context.signal?.aborted) return cancelled();
     const key = definition.deterministic ? `${definition.id}?${JSON.stringify(controls)}` : null;
     const cached = key ? this.cache.get(key) : undefined;
     if (cached) {
@@ -136,13 +143,18 @@ export class ExperimentRunner {
       return { kind: 'timeout', timeoutMs: this.options.timeoutMs };
     };
     let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<typeof expired>(resolve => {
+    const stopped = Symbol('cancelled');
+    let stop: () => void;
+    const deadline = new Promise<typeof expired | typeof stopped>(resolve => {
+      stop = () => resolve(stopped);
+      context.signal?.addEventListener('abort', stop, { once: true });
       timer = setTimeout(() => resolve(expired), this.options.timeoutMs);
     });
     const computation = pending ?? this.compute(definition, params, context, started, key);
     computation.waiters++;
     try {
       const result = await Promise.race([computation.promise, deadline]);
+      if (result === stopped) return cancelled();
       if (result === expired || overdue()) return timeout();
       // Only an on-time waiter may publish the result, even if the initiator timed out.
       if (key && !this.cache.get(key)) this.cache.put(key, result);
@@ -155,7 +167,13 @@ export class ExperimentRunner {
       return { kind: 'error', error };
     } finally {
       clearTimeout(timer);
+      context.signal?.removeEventListener('abort', stop!);
       computation.waiters--;
+      // Each caller has a deadline. A remaining coalesced caller still owns the work.
+      if (!computation.settled && !computation.waiters) {
+        if (key && this.running.get(key) === computation) this.running.delete(key);
+        computation.controller.abort();
+      }
       if (key && computation.settled && !computation.waiters && this.running.get(key) === computation) {
         this.running.delete(key);
       }
@@ -165,19 +183,20 @@ export class ExperimentRunner {
   private compute(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext,
     started: number, key: string | null): Computation {
     this.active++;
+    const controller = new AbortController();
     const promise = (async () => {
-      const data = await definition.run(params, context);
+      const data = await definition.run(params, { ...context, signal: controller.signal });
       const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
       return { body, etag: etagFor(definition.id, data) };
     })();
-    const computation: Computation = { promise, waiters: 0, settled: false };
+    const computation: Computation = { controller, promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);
     const release = (succeeded: boolean) => {
       this.active--;
       computation.settled = true;
       // Keep a successful result joinable until the waiters can publish it.
       // If all callers timed out or the work failed, allow a fresh retry.
-      if (key && (!succeeded || !computation.waiters)) this.running.delete(key);
+      if (key && this.running.get(key) === computation && (!succeeded || !computation.waiters)) this.running.delete(key);
       for (const listener of this.slotListeners) listener();
     };
     promise.then(() => release(true), () => release(false));

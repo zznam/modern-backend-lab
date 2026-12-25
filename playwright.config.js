@@ -39,7 +39,7 @@ export default defineConfig({
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'mobile-chromium',
-      testMatch: ['**/operations.spec.js', '**/journey.spec.js', '**/studio.spec.js', '**/workbench.spec.js', '**/playground.spec.js', '**/artifacts.spec.js'],
+      testMatch: ['**/operations.spec.js', '**/queue.spec.js', '**/journey.spec.js', '**/studio.spec.js', '**/workbench.spec.js', '**/playground.spec.js', '**/artifacts.spec.js'],
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
   ],

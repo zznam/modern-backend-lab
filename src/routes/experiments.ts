@@ -1,3 +1,4 @@
+import { apiRoutes } from './api-routes.js';
 import express, { type Request } from 'express';
 import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, queryInteger } from '../http-validation.js';
 import { ContextLogger } from '../04-devops-reliability/observability/logger.js';
@@ -10,7 +11,7 @@ import type { AppRuntime } from '../app-runtime.js';
 import { fieldsForExperiment } from './fields.js';
 
 export function experimentsRouter(runtime: AppRuntime) {
-  const router = express.Router();
+  const router = apiRoutes();
   const { config, traceExporter, experimentRunner } = runtime;
   // Numeric control bounds the dispatcher enforces, so clients can validate before submitting.
   router.get('/api/experiments/controls', (req, res) => {
@@ -53,7 +54,12 @@ export function experimentsRouter(runtime: AppRuntime) {
     const correlationId = String(res.getHeader('X-Correlation-ID'));
     const spanStart = nowUnixNano();
     const trace = res.locals.trace;
-    const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled) });
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    const outcome = await experimentRunner.run(definition, params, {
+      correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled), signal: controller.signal,
+    }).finally(() => res.off('close', disconnect));
     if (traceExporter && trace) {
       trace.children.push({
         traceState: trace.traceState,
@@ -66,6 +72,7 @@ export function experimentsRouter(runtime: AppRuntime) {
     const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>
       sendProblem(req, res, status, type, detail, extensions);
     switch (outcome.kind) {
+      case 'cancelled': return; // The response socket closed.
       case 'busy':
         httpRequestsRejectedTotal.inc({ reason: 'concurrency_limit' });
         res.setHeader('Retry-After', '1');
@@ -106,5 +113,5 @@ export function experimentsRouter(runtime: AppRuntime) {
     const validated = experimentInput({ experimentId: definition.id, params }, fieldsForExperiment);
     await respondWithRun(req, res, definition.id, validated.params, true);
   });
-  return router;
+  return router.build();
 }

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 /**
  * Caching Strategies & Pitfalls Lab
  * Demonstrates:
@@ -15,7 +16,7 @@ export class CachingEngineLab {
 
   public dbQueryCount = 0;
 
-  constructor() {
+  constructor(private readonly signal?: AbortSignal) {
     this.seedDatabase();
   }
 
@@ -38,7 +39,7 @@ export class CachingEngineLab {
 
     // Cache Miss -> Query DB
     this.dbQueryCount++;
-    await new Promise((r) => setTimeout(r, 10)); // DB latency
+    await delay(10, undefined, { signal: this.signal }); // DB latency
     const dbData = this.database.get(key);
 
     if (dbData) {
@@ -90,7 +91,7 @@ export class CachingEngineLab {
     // First request: Create singleflight promise
     const fetchPromise = (async () => {
       this.dbQueryCount++;
-      await new Promise((r) => setTimeout(r, 10)); // Simulated DB latency
+      await delay(10, undefined, { signal: this.signal }); // Simulated DB latency
       const dbData = this.database.get(hotKey);
       if (dbData) {
         this.cache.set(hotKey, { value: dbData, expiresAt: Date.now() + ttlSeconds * 1000 });

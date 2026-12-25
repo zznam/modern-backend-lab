@@ -2,7 +2,7 @@ import express, { type ErrorRequestHandler } from 'express';
 import { existsSync } from 'node:fs';
 import { workbenchRouter } from './workbench/router.js';
 import { playgroundRouter } from './playground/router.js';
-import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
+import { problemRouter } from './routes/problems.js';
 import { InputError } from './http-validation.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -116,7 +116,7 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
   app.use(...staticAssets(existsSync(builtPages) ? builtPages : path.join(projectRoot, 'public')));
   app.use('/api/workbench', workbenchRouter);
   app.use('/api/playground', playgroundRouter);
-  app.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));
+  app.use(problemRouter());
   app.use(healthRouter(runtime));
   app.use(ordersRouter(runtime));
   app.use(experimentsRouter(runtime));

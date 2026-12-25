@@ -1,15 +1,28 @@
-import express from 'express';
-import { experimentInput, stringInput } from '../http-validation.js';
+import { apiRoutes } from './api-routes.js';
+import { experimentInput, stringInput, knownKeys, InputError, queryInteger } from '../http-validation.js';
 import { httpRequestsRejectedTotal } from '../04-devops-reliability/observability/metrics.js';
 import { sendProblem } from '../platform/problem-details.js';
 import { findExperiment } from '../experiments/registry.js';
-import { IdempotencyConflictError } from '../experiments/jobs.js';
+import { clientKey } from '../platform/rate-limit.js';
+import { IdempotencyConflictError, ClientQueueFull, jobStatuses } from '../experiments/jobs.js';
 import type { AppRuntime } from '../app-runtime.js';
 import { fieldsForExperiment } from './fields.js';
 
 export function jobsRouter(runtime: AppRuntime) {
-  const router = express.Router();
+  const router = apiRoutes();
   const { config, jobQueue } = runtime;
+  router.get('/api/experiments/jobs', (req, res) => {
+    knownKeys(req.query, 'query', ['status', 'experimentId', 'limit', 'cursor']);
+    const limit = queryInteger(req.query.limit, 'limit', 20, 1, 100);
+    const cursor = queryInteger(req.query.cursor, 'cursor', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER);
+    const status = req.query.status === undefined ? undefined : stringInput(req.query.status, 'status', 32);
+    if (status && !jobStatuses.some(value => value === status)) throw new InputError('Unknown job status');
+    const experimentId = req.query.experimentId === undefined ? undefined : stringInput(req.query.experimentId, 'experimentId', 100);
+    if (experimentId && !findExperiment(experimentId)) throw new InputError('Unknown experimentId');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(jobQueue.list({ limit, cursor, status, experimentId }));
+  });
+
   // Queued alternative to /run: 202 Accepted now, the result at the job URL once a slot frees.
   router.post('/api/experiments/jobs', (req, res) => {
     const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);
@@ -19,8 +32,13 @@ export function jobsRouter(runtime: AppRuntime) {
     if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
     let submitted;
     try {
-      submitted = jobQueue.submit(definition, params, String(res.getHeader('X-Correlation-ID')), idempotencyKey as string | undefined);
+      submitted = jobQueue.submit(definition, params, String(res.getHeader('X-Correlation-ID')), idempotencyKey as string | undefined, clientKey(req));
     } catch (err) {
+      if (err instanceof ClientQueueFull) {
+        httpRequestsRejectedTotal.inc({ reason: 'job_client_limit' });
+        res.setHeader('Retry-After', '5');
+        return sendProblem(req, res, 429, 'concurrency-limit', err.message);
+      }
       if (err instanceof IdempotencyConflictError) return sendProblem(req, res, 422, 'unprocessable', err.message);
       throw err;
     }
@@ -43,5 +61,12 @@ export function jobsRouter(runtime: AppRuntime) {
     if (job.status === 'queued' || job.status === 'running') res.setHeader('Retry-After', '1');
     res.json({ job });
   });
-  return router;
+  router.delete('/api/experiments/jobs/:id', (req, res) => {
+    const job = jobQueue.cancel(req.params.id);
+    if (!job) return sendProblem(req, res, 404, 'not-found', 'No such job; finished jobs expire');
+    if (job === 'finished') return sendProblem(req, res, 409, 'conflict', 'This job has already finished');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ job });
+  });
+  return router.build();
 }
