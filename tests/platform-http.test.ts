@@ -53,6 +53,14 @@ describe('server hardening', () => {
     expect(explicit.headers.get('x-correlation-id')).toBe('mine-1');
   });
 
+  it('shows the real trace of the request in the observability lab', async () => {
+    const response = await post('/api/experiments/run', { experimentId: 'observability' });
+    const { data } = await response.json() as { data: { requestTrace: { traceId: string; exported: boolean }; simulatedTrace: { traceId: string } } };
+    expect(response.headers.get('traceparent')!.split('-')[1]).toBe(data.requestTrace.traceId);
+    expect(data.requestTrace.exported).toBe(false);
+    expect(data.simulatedTrace.traceId).not.toBe(data.requestTrace.traceId);
+  });
+
   it('returns RFC 9457 Problem Details to clients that ask for them', async () => {
     const accept = { accept: 'application/problem+json' };
     const missing = await fetch(base + '/no/such/route?q=1', { headers: accept });
@@ -158,6 +166,10 @@ describe('experiment execution', () => {
     ['/api/experiments/no-such-lab/result', 404],
   ])('rejects %s with %i', async (path, status) => {
     expect((await fetch(base + path)).status).toBe(status);
+  });
+
+  it('accepts an even number of nodes for the Raft simulation', async () => {
+    expect((await fetch(base + '/api/experiments/raft-simulation/result?clusterSize=4')).status).toBe(200);
   });
 
   it('keeps experiments with side effects off GET', async () => {

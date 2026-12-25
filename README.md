@@ -397,7 +397,7 @@ docker compose up -d
 - **Web App:** `http://localhost:4000`
 - **Prometheus:** `http://localhost:9090`
 - **Grafana:** `http://localhost:3001` (user: `admin`, pass: `admin`)
-- **Jaeger UI:** `http://localhost:16686` (provisioned for exploration; the lab currently generates local simulated spans and does not export OTLP)
+- **Jaeger UI:** `http://localhost:16686` (receives a span for every request and experiment; the waterfall inside the observability lab is simulated)
 
 Compose ports are published on loopback only. Compose credentials are local examples. `/api/v1/ready` reports each adapter's mode and returns 503 when a configured service is unreachable. PostgreSQL schema initialization runs before the server accepts requests. Redis connects before live operations; visiting readiness first is unnecessary.
 
@@ -466,7 +466,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ### Advanced model boundaries and suggested experiments
 
-The advanced labs are deterministic in-memory models with logical schedules; they do not start a consensus cluster, persist an event store, run PostgreSQL SSI, execute real streams, or install live alert rules. Each result includes its model boundary next to the trace.
+The advanced labs are deterministic in-memory models with logical schedules; they do not start a consensus cluster, persist an event store, run PostgreSQL SSI, or execute real streams. The `acid-transactions` lab does run on PostgreSQL when `DATABASE_URL` is set, and the live alert rules are in [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml). Each result includes its model boundary next to the trace.
 
 - **Consensus:** With 5 members, change reachable voters from 2 to 3. A majority is based on fixed membership even when nodes are unavailable. This scripted Raft-inspired scenario begins with equal committed logs; it does not implement arbitrary leader elections, durable votes, or membership changes. See the [Raft paper](https://raft.github.io/raft.pdf).
 - **Fencing:** Compare worker pauses of 999 and 1000 ms against a 1000 ms lease. A newer accepted token fences the stale owner; checking the token must be atomic with the resource write. See [Martin Kleppmann on distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html).
