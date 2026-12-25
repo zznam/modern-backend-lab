@@ -1,0 +1,7 @@
+{
+  // Vercel compiles only what src/server.ts reaches, so a declaration file that nothing references
+  // is missing there even though tsconfig.json includes it. This check fails in CI instead.
+  "extends": "./tsconfig.json",
+  "files": ["src/server.ts"],
+  "include": []
+}

@@ -85,3 +85,26 @@ button:disabled { opacity: .55; cursor: default; }
   #compare th, #compare td { padding: .55rem .18rem; }
   #compare button { padding: .45rem .55rem; }
 }
+#sweep { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: 1rem; margin-bottom: 1rem; }
+.sweep-chart { margin-top: 1rem; }
+.sweep-title { font-weight: 650; margin-bottom: .4rem; }
+.sweep-chart svg { display: block; max-width: 100%; }
+.sweep-chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sweep-chart .sweep-missing { fill: var(--ink); font-size: 15px; }
+.sweep-grid { stroke: var(--line); stroke-width: 1; }
+.sweep-line { fill: none; stroke: var(--mint); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.sweep-crosshair { stroke: var(--muted); stroke-width: 1; }
+.sweep-dot { fill: var(--mint); stroke: var(--panel); stroke-width: 2; }
+/* The offsets match the chart margins, so the thumb sits under the crosshair. */
+.sweep-chart input[type=range] { display: block; margin: 0 10px 0 70px; width: calc(100% - 80px); padding: 0; border: 0; background: none; accent-color: var(--mint); }
+.sweep-reading { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; margin: .3rem 0 .8rem; }
+#feed { margin-top: 1.25rem; }
+#feed button, #chain-append, #chain-copy { margin-top: .6rem; }
+#chain-steps { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: 1rem; }
+.chain-step .field { margin-top: 1rem; }
+.chain-step select { margin-top: .4rem; }
+.chain-result { margin-top: 1.2rem; padding-top: .8rem; border-top: 1px solid var(--line); font-size: 1.15rem; font-weight: 650; overflow-wrap: anywhere; }
+#chain-status { color: var(--mint); margin: 1rem 0; min-height: 1.5em; overflow-wrap: anywhere; }
+#chain .panel + .panel, #chain-share { margin-top: 1rem; }
+#chain-steps .panel + .panel { margin-top: 0; }
+@media (max-width: 680px) { #sweep { grid-template-columns: 1fr 1fr; } }

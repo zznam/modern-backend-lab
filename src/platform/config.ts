@@ -98,8 +98,11 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       maxClients: int('RATE_LIMIT_MAX_CLIENTS', 10000, 1, 1000000),
       store: 'memory',
     },
+    // Event-loop delay only means overload when the process runs continuously. Vercel suspends the
+    // instance between requests, and the sampler reads each pause as seconds of delay, so an idle
+    // site would shed every request. Vercel scales instances itself; shedding is opt-in there.
     loadShedding: {
-      enabled: bool('LOAD_SHEDDING_ENABLED', !isTest),
+      enabled: bool('LOAD_SHEDDING_ENABLED', !isTest && !env.VERCEL),
       maxEventLoopLagMs: int('LOAD_SHEDDING_MAX_LAG_MS', 250, 10, 60000),
     },
     http: {

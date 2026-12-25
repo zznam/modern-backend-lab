@@ -5,7 +5,7 @@
  * 503 keeps latency bounded for the requests already accepted, and lets a load balancer retry
  * elsewhere. Health and metrics endpoints are exempt so probes keep reporting while shedding.
  */
-import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { Request, RequestHandler } from 'express';
 import { sendProblem } from './problem-details.js';
 
@@ -20,7 +20,7 @@ export interface LagSampler {
  * shedder reacts to sustained overload rather than one slow request.
  */
 export function createEventLoopLagSampler(windowMs = 1000): LagSampler {
-  const histogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
+  const histogram = monitorEventLoopDelay({ resolution: 20 });
   histogram.enable();
   let last = 0;
   const timer = setInterval(() => {

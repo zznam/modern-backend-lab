@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 const CAPACITY = 64; // All sizes and offsets are in KiB.
 interface Block { start: number; size: number }
@@ -87,6 +87,21 @@ export const buddyAllocator = defineLab<Arena>({
   id: 'buddy-allocator', area: 'Operating systems', title: 'Buddy memory allocator',
   description: 'Manage a 64-KiB arena of aligned power-of-two blocks, down to 1 KiB. A name acts as a stable handle when compaction or relocation moves its block. Fixed-address reservations stay in place.',
   initial: () => ({ capacityKiB: CAPACITY, free: [{ start: 0, size: CAPACITY }], allocations: [] }),
+  invariants: [
+    rule('Free and allocated blocks cover memory exactly once', s => {
+      const blocks = [...s.free, ...s.allocations].sort((a, b) => a.start - b.start);
+      let end = 0;
+      for (const block of blocks) {
+        if (block.start !== end) return false;
+        end += block.size;
+      }
+      return end === s.capacityKiB;
+    }),
+    rule('Every block is a power of two, aligned to its size', s => [...s.free, ...s.allocations].every(block =>
+      Number.isInteger(Math.log2(block.size)) && block.start % block.size === 0)),
+    rule('Two free buddies are always merged', s => s.free.every(block => block.size === s.capacityKiB
+      || !s.free.some(other => other.size === block.size && other.start === (block.start ^ block.size)))),
+  ],
   actions: [
     memory('allocate', 'Allocate memory', 'Split the smallest fitting free block. Break equal-size ties by lowest address.', [name, size],
       (state, args) => allocate(state, String(args.name), Number(args.kib))),

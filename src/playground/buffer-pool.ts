@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 
 type Policy = 'LRU' | 'FIFO';
 interface DiskPage { page: string; value: string }
@@ -45,6 +45,11 @@ export const bufferPool = defineLab<Pool>({
   id: 'buffer-pool', area: 'Storage internals', title: 'Database buffer pool',
   description: 'Pin disk pages into a bounded pool, modify their in-memory values and follow dirty writebacks. LRU uses the last successful pin. FIFO uses the original load time. Each operation runs to completion before the next.',
   initial: () => ({ capacity: 2, policy: 'LRU', clock: 0, disk: [], frames: [], hits: 0, pageReads: 0, writebacks: 0 }),
+  invariants: [
+    rule('A clean page matches the disk', s => s.frames.every(frame => frame.dirty || s.disk.find(row => row.page === frame.page)?.value === frame.value)),
+    rule('A pinned page is never evicted', (s, before) => before.frames.every(old => !old.pins || s.frames.some(frame => frame.page === old.page))),
+    rule('The pool never holds more pages than its capacity', s => s.frames.length <= s.capacity),
+  ],
   actions: [
     op('allocate', 'Allocate a disk page', 'Create a page on disk with an initial value, outside the frame pool. Up to twelve pages are available. Page reads and writebacks count buffer I/O only.',
       [page, textField('value', 'Initial value', 'pending')], (s, a) => {
