@@ -17,7 +17,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A06-07](#a06-07) | Pin every image and action | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
 | [A06-08](#a06-08) | Test every Node version the project supports | S | None | todo |
 | [A06-09](#a06-09) | Monitor the pods in Kubernetes | S | [A06-03](#a06-03) | todo |
-| [A06-10](#a06-10) | Notice when production checks stop running | M | None | review [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
+| [A06-10](#a06-10) | Notice when production checks stop running | M | None | done [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
 
 ### A06-01
 

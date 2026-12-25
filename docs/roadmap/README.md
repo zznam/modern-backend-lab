@@ -97,27 +97,21 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Review order
 
-The area tables link each submitted item to its PR. Review stacked changes from left to right. Each later branch includes the earlier work.
+Read the area tables for individual PRs. Review stacked branches from left to right. The lab and playground stacks have landed. The following sequences include any merged prerequisites.
 
 | Area | Order |
 | --- | --- |
-| Labs and web client | [#73](https://github.com/zznam/modern-backend-lab/pull/73) → [#74](https://github.com/zznam/modern-backend-lab/pull/74) → [#75](https://github.com/zznam/modern-backend-lab/pull/75) → [#76](https://github.com/zznam/modern-backend-lab/pull/76) → [#79](https://github.com/zznam/modern-backend-lab/pull/79) → [#80](https://github.com/zznam/modern-backend-lab/pull/80) → [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
-| Playground and calculators | [#50](https://github.com/zznam/modern-backend-lab/pull/50) → [#51](https://github.com/zznam/modern-backend-lab/pull/51) → [#55](https://github.com/zznam/modern-backend-lab/pull/55) → [#58](https://github.com/zznam/modern-backend-lab/pull/58) → [#59](https://github.com/zznam/modern-backend-lab/pull/59) → [#77](https://github.com/zznam/modern-backend-lab/pull/77) → [#78](https://github.com/zznam/modern-backend-lab/pull/78) |
+| Web client | [#79](https://github.com/zznam/modern-backend-lab/pull/79) → [#80](https://github.com/zznam/modern-backend-lab/pull/80) → [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
 | Readiness and Kubernetes | [#69](https://github.com/zznam/modern-backend-lab/pull/69) → [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
-| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
-| Production checks | [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
+| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) → [#85](https://github.com/zznam/modern-backend-lab/pull/85) → [#87](https://github.com/zznam/modern-backend-lab/pull/87) |
 
-A05-06 still needs trace exemplars. A06-01 and A06-02 have container measurements and still need cluster verification.
+A06-01 and A06-02 have container measurements and still need cluster verification. The CLI and quiz coverage changes are independent. [#86](https://github.com/zznam/modern-backend-lab/pull/86) stabilizes an event test. A02-08 still needs server changes.
 
 ## Priority fixes
 
 | Item | Problem |
 | --- | --- |
-| [A06-10](A06-delivery.md#a06-10) | Production checks have not completed since 2026-12-02 because their runner is offline, and nothing reports it |
 | [A03-08](A03-durable-state.md#a03-08) | A Redis outage makes every replica unready, although the API can run without Redis |
 | [A03-04](A03-durable-state.md#a03-04) | With three replicas, polling a job usually reaches a replica that has never heard of it |
 | [A01-01](A01-experiment-runtime.md#a01-01) | A CPU-bound lab blocks every other request, and its deadline cannot interrupt it |
 | [A06-01](A06-delivery.md#a06-01) | The Kubernetes manifests never set `REDIS_URL`, so each pod applies its own rate limit |
-| [A05-01](A05-observability.md#a05-01) | Two exported metrics are never updated |
-| [A05-08](A05-observability.md#a05-08) | The README says every alert has a unit test, but four of ten have none |
-| [A07-02](A07-lab-content.md#a07-02) | Lab text says the server has no trace export or alert rules, but PR 37 adds both |

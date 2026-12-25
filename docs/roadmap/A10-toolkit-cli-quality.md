@@ -11,11 +11,11 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A10-01](#a10-01) | Add a linter | M | None | todo |
 | [A10-02](#a10-02) | Track test coverage | S | None | todo |
 | [A10-03](#a10-03) | Type-check the browser code | L | None | todo |
-| [A10-04](#a10-04) | Run every lab from the command line | M | None | todo |
+| [A10-04](#a10-04) | Run every lab from the command line | M | None | review [#83](https://github.com/zznam/modern-backend-lab/pull/83) |
 | [A10-05](#a10-05) | Add property-based tests | M | None | todo |
 | [A10-06](#a10-06) | Test in Firefox and Safari's engine | M | None | todo |
 | [A10-07](#a10-07) | Catch performance regressions | M | None | todo |
-| [A10-08](#a10-08) | Give the Go companion a real comparison | M | None | todo |
+| [A10-08](#a10-08) | Give the Go companion a real comparison | M | None | review [#88](https://github.com/zznam/modern-backend-lab/pull/88) |
 | [A10-09](#a10-09) | Add a Terraform plan collection | M | None | todo |
 | [A10-10](#a10-10) | Write the contributor documents (needs owner) | S | None | todo |
 

@@ -15,7 +15,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A03-05](#a03-05) | Share live events between replicas | M | [A03-10](#a03-10), [A02-08](A02-http-api.md#a02-08) | todo |
 | [A03-06](#a03-06) | Share cached results between replicas | S | [A03-10](#a03-10) | todo |
 | [A03-07](#a03-07) | Make the PostgreSQL pool configurable | S | None | todo |
-| [A03-08](#a03-08) | Keep serving when Redis is down | S | None | review [#69](https://github.com/zznam/modern-backend-lab/pull/69) |
+| [A03-08](#a03-08) | Keep serving when Redis is down | S | None | done [#69](https://github.com/zznam/modern-backend-lab/pull/69) |
 | [A03-09](#a03-09) | Run a real transactional outbox | L | [A03-02](#a03-02) | todo |
 | [A03-10](#a03-10) | Run Redis features on one tested connection | M | None | todo |
 

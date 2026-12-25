@@ -8,16 +8,16 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A07-01](#a07-01) | Register a lab in one place | M | None | review [#73](https://github.com/zznam/modern-backend-lab/pull/73) |
-| [A07-02](#a07-02) | Correct outdated lab text | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | review [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
-| [A07-03](#a07-03) | Show isolation anomalies on real PostgreSQL | M | None | review [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
-| [A07-04](#a07-04) | Add a Raft lab with elections and message loss | L | None | review [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
-| [A07-05](#a07-05) | Compare B-trees with LSM trees | M | None | review [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
-| [A07-06](#a07-06) | Add a failure detection lab | M | None | review [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
-| [A07-07](#a07-07) | Add a retry storm lab | M | None | review [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
-| [A07-08](#a07-08) | Measure HTTP/1.1 against HTTP/2 | M | None | review [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
-| [A07-09](#a07-09) | Add a hybrid logical clock lab | M | None | review [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
-| [A07-10](#a07-10) | Add a hot shard lab | M | None | review [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
+| [A07-01](#a07-01) | Register a lab in one place | M | None | done [#73](https://github.com/zznam/modern-backend-lab/pull/73) |
+| [A07-02](#a07-02) | Correct outdated lab text | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | done [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
+| [A07-03](#a07-03) | Show isolation anomalies on real PostgreSQL | M | None | done [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
+| [A07-04](#a07-04) | Add a Raft lab with elections and message loss | L | None | done [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
+| [A07-05](#a07-05) | Compare B-trees with LSM trees | M | None | done [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
+| [A07-06](#a07-06) | Add a failure detection lab | M | None | done [#75](https://github.com/zznam/modern-backend-lab/pull/75) |
+| [A07-07](#a07-07) | Add a retry storm lab | M | None | done [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
+| [A07-08](#a07-08) | Measure HTTP/1.1 against HTTP/2 | M | None | done [#76](https://github.com/zznam/modern-backend-lab/pull/76) |
+| [A07-09](#a07-09) | Add a hybrid logical clock lab | M | None | done [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
+| [A07-10](#a07-10) | Add a hot shard lab | M | None | done [#74](https://github.com/zznam/modern-backend-lab/pull/74) |
 
 ### A07-01
 
