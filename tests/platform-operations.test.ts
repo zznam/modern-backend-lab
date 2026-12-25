@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import express, { type RequestHandler } from 'express';
 import { createServer, request as httpRequest, type Server, type IncomingHttpHeaders } from 'node:http';
 import { once } from 'node:events';
@@ -237,18 +237,21 @@ describe('event stream hub', () => {
     expect(resumed.text).toContain('id: 2\nevent: run\ndata: {"n":2}\n\n');
     expect(resumed.text).not.toContain('"n":1');
     resumed.close();
-    await expect.poll(() => hub.subscriberCount()).toBe(0);
+    // Wait for the subscription itself: an event published before the client connects is not
+    // delivered to it, and a fixed delay loses that race on a busy machine.
+    const subscribers = (count: number) => vi.waitFor(() => expect(hub.subscriberCount()).toBe(count), { timeout: 5000, interval: 5 });
+    await subscribers(0);
 
     const live = readEvents(base + '/events', {}, 1);
-    await expect.poll(() => hub.subscriberCount()).toBe(1);
+    await subscribers(1);
     hub.publish('job', { n: 3 });
     const received = await live;
     expect(received.text).toContain('id: 3\nevent: job\ndata: {"n":3}');
     received.close();
-    await expect.poll(() => hub.subscriberCount()).toBe(0);
+    await subscribers(0);
 
     const ending = readEvents(base + '/events', {}, 99);
-    await expect.poll(() => hub.subscriberCount()).toBe(1);
+    await subscribers(1);
     hub.closeAll();
     await ending;
     expect(hub.subscriberCount()).toBe(0);
