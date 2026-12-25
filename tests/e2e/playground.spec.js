@@ -4,9 +4,9 @@ import { expect, test } from './fixtures.js';
 test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
-  await expect(page.locator('#matches')).toHaveText('25 of 25 simulators');
+  await expect(page.locator('#matches')).toHaveText('27 of 27 simulators');
   await page.getByLabel('Find a simulator or operation').fill('quarantine a job');
-  await expect(page.locator('#matches')).toHaveText('1 of 25 simulators');
+  await expect(page.locator('#matches')).toHaveText('1 of 27 simulators');
   await page.getByRole('link', { name: /Leased work queue/ }).click();
   const select = page.getByLabel('Operation', { exact: true });
   const submit = page.getByRole('button', { name: 'Run operation' });
@@ -336,4 +336,39 @@ test('branch a run, compare both outcomes, switch, reload and undo without losin
   await expect(panel).toBeVisible();
   await page.getByRole('button', { name: 'Switch to the other timeline' }).click();
   await expect(count).toHaveCount(7);
+});
+
+test('solve a challenge with a hint, and see why a longer or unfinished one does not count', async ({ page }) => {
+  await page.goto('/playground.html#circuit-breaker');
+  const check = page.getByRole('button', { name: 'Check my solution' });
+  const result = page.locator('#challenge-result');
+  await expect(check).toBeDisabled();
+  await page.getByRole('button', { name: 'Start challenge' }).click();
+  await expect(page.locator('#status')).toHaveText('Set up the challenge with 4 steps.');
+  await check.click();
+  await expect(result).toHaveText('Not solved yet. You used 0 of 3 steps.');
+  await page.getByRole('button', { name: 'Show a hint' }).click();
+  await expect(page.locator('#challenge-hints li')).toHaveCount(1);
+  const step = async (operation, fields = {}) => {
+    await page.getByLabel('Operation', { exact: true }).selectOption(operation);
+    for (const [label, value] of Object.entries(fields)) await page.getByLabel(label).fill(value);
+    const count = await page.locator('#step option').count();
+    await page.getByRole('button', { name: 'Run operation' }).click();
+    await expect(page.locator('#step option')).toHaveCount(count + 1);
+  };
+  await step('advance');
+  await step('start');
+  await step('succeed', { 'Request ID': '3' });
+  await expect(result).toHaveText('');
+  await check.click();
+  await expect(result).toHaveText('Solved with 3 of 3 steps.');
+  await step('report');
+  await check.click();
+  await expect(result).toHaveText('You reached the goal, but used 4 of 3 steps. Try a shorter way.');
+  await page.goto('/playground.html#work-queue');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#status')).toContainText('Ran 6 steps');
+  await check.click();
+  await expect(result).toContainText('does not begin with the challenge setup');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

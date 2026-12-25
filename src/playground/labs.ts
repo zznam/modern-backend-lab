@@ -11,9 +11,11 @@ import { streamLabs } from './streams.js';
 import { trafficLabs } from './traffic.js';
 import { transactionalOutbox } from './transactional-outbox.js';
 import { circuitBreaker } from './circuit-breaker.js';
+import { replicatedLog } from './replicated-log.js';
+import { apiGateway } from './api-gateway.js';
 import type { Lab } from './model.js';
 
 export const labs: Lab[] = [
   ...streamLabs, ...dataLabs, ...operationsLabs, ...recoveryLabs, ...trafficLabs, ...controlPlaneLabs,
-  lsmTree, bufferPool, transactionalOutbox, consumerGroup, buddyAllocator, diskElevator, circuitBreaker,
+  lsmTree, bufferPool, transactionalOutbox, consumerGroup, buddyAllocator, diskElevator, circuitBreaker, replicatedLog, apiGateway,
 ];
