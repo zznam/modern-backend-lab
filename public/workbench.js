@@ -13,7 +13,6 @@ const element = (tag, text, className) => {
   return node;
 };
 
-/** @typedef {Omit<import('../src/workbench/types.js').Calculator, 'calculate'> & { domain: string }} CatalogEntry */
 /** @type {CatalogEntry[]} */
 let catalog = [];
 let chain;

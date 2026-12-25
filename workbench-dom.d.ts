@@ -5,3 +5,5 @@ type WorkbenchElement<Id extends string> =
   Id extends 'pin' | 'chain-remove' ? HTMLButtonElement :
   Id extends 'share' | 'compare' ? HTMLDetailsElement :
   Id extends 'parameters' | 'chain-form' ? HTMLFormElement : HTMLElement;
+
+type CatalogEntry = Omit<import('./src/workbench/types.js').Calculator, 'calculate'> & { domain: string };
