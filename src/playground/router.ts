@@ -9,12 +9,12 @@ const catalog = labs.map(({ start, initial, ...metadata }) => ({ ...metadata, in
 const byId = new Map(labs.map(lab => [lab.id, lab]));
 const routes = apiRoutes();
 
-routes.get('/', (_req, res) => {
+routes.get('/', 'read', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.json({ maxSteps: MAX_STEPS, labs: catalog });
 });
 
-routes.post('/:id/replay', (req, res) => {
+routes.post('/:id/replay', 'run', (req, res) => {
   const lab = byId.get(req.params.id);
   if (!lab) return sendProblem(req, res, 404, 'not-found', 'Unknown simulator');
   const body = objectInput(req.body, 'Replay request');
@@ -22,7 +22,7 @@ routes.post('/:id/replay', (req, res) => {
   res.json(replay(lab, body.commands));
 });
 
-routes.post('/:id/challenge', (req, res) => {
+routes.post('/:id/challenge', 'run', (req, res) => {
   const lab = byId.get(req.params.id);
   if (!lab) return sendProblem(req, res, 404, 'not-found', 'Unknown simulator');
   const body = objectInput(req.body, 'Challenge request');

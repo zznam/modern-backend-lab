@@ -13,6 +13,7 @@
     "dev": "tsx watch src/server.ts",
     "dev:memory": "env -u DATABASE_URL -u REDIS_URL npm run dev",
     "migrate": "tsx src/storage/migrate-cli.ts",
+    "keys": "tsx src/platform/auth/keys-cli.ts",
     "lab": "tsx src/cli.ts",
     "test": "vitest run",
     "test:watch": "vitest",

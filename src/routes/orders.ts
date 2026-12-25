@@ -8,7 +8,7 @@ import type { AppRuntime } from '../app-runtime.js';
 export function ordersRouter(runtime: AppRuntime) {
   const router = apiRoutes();
   const { orders } = runtime;
-  router.get('/api/v1/orders', async (req, res) => {
+  router.get('/api/v1/orders', 'read', async (req, res) => {
     knownKeys(req.query, 'order query', ['limit', 'offset', 'cursor', 'status']);
     const { cursor, status } = req.query;
     const limit = queryInteger(req.query.limit, 'limit', 10, 1, 100);
@@ -26,7 +26,7 @@ export function ordersRouter(runtime: AppRuntime) {
     res.json(await orders.getWithOffsetPagination(offset, limit, status as string));
   });
 
-  router.post('/api/v1/orders', async (req, res) => {
+  router.post('/api/v1/orders', 'run', async (req, res) => {
     knownKeys(objectInput(req.body, 'Order'), 'order', ['customerName', 'amount', 'amountMinor', 'currency']);
     const idempotencyKey = req.headers['idempotency-key'];
     if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
@@ -47,7 +47,7 @@ export function ordersRouter(runtime: AppRuntime) {
     }
   });
 
-  router.get('/api/v1/orders/:id', async (req, res) => {
+  router.get('/api/v1/orders/:id', 'read', async (req, res) => {
     const { id } = req.params;
     if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
     const order = await orders.getById(id);
@@ -58,7 +58,7 @@ export function ordersRouter(runtime: AppRuntime) {
     res.json(order);
   });
 
-  router.patch('/api/v1/orders/:id', async (req, res) => {
+  router.patch('/api/v1/orders/:id', 'run', async (req, res) => {
     const { id } = req.params;
     if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
     knownKeys(objectInput(req.body, 'Order update'), 'order update', ['status']);

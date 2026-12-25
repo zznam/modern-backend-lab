@@ -1,3 +1,5 @@
+import { parseApiKeys, readApiKeysFile, type ApiKeyRecord } from './auth/api-keys.js';
+import type { AuthMode } from './auth/access.js';
 import { readStorageSettings, type StorageSettings } from '../storage/settings.js';
 
 /**
@@ -31,6 +33,7 @@ export interface RuntimeConfig {
   readonly http: { readonly headersTimeoutMs: number; readonly requestTimeoutMs: number; readonly keepAliveTimeoutMs: number };
   readonly experiments: { readonly maxConcurrent: number; readonly timeoutMs: number; readonly cacheEntries: number; readonly historySize: number };
   readonly websocket: { readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
+  readonly auth: { readonly mode: AuthMode; readonly keys: readonly ApiKeyRecord[] };
   readonly hsts: boolean;
   readonly compression: { readonly enabled: boolean; readonly thresholdBytes: number };
   readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
@@ -67,6 +70,13 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     return fallback;
   };
 
+  // The value can hold key hashes, so problems describe it without repeating it.
+  const loadKeys = (name: string, load: (value: string) => ApiKeyRecord[]): ApiKeyRecord[] => {
+    const raw = env[name]?.trim();
+    if (!raw) return [];
+    try { return load(raw); } catch (error) { problems.push(`${name} ${(error as Error).message}`); return []; }
+  };
+
   const ratio = env.OTEL_TRACES_SAMPLER_ARG?.trim() || '1';
   if (!/^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)$/.test(ratio)) problems.push('OTEL_TRACES_SAMPLER_ARG must be between 0 and 1');
 
@@ -92,6 +102,12 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
 
   const storage = readStorageSettings(env);
   problems.push(...storage.problems);
+  const authMode = (env.AUTH_MODE?.trim().toLowerCase() || 'off') as AuthMode;
+  if (!['off', 'optional', 'required'].includes(authMode)) problems.push(`AUTH_MODE must be off, optional or required (received "${env.AUTH_MODE}")`);
+  const apiKeys = [...loadKeys('API_KEYS', parseApiKeys), ...loadKeys('API_KEYS_FILE', readApiKeysFile)];
+  if (new Set(apiKeys.map(key => key.id)).size !== apiKeys.length) problems.push('API_KEYS and API_KEYS_FILE hold the same key');
+  if (authMode === 'required' && !apiKeys.some(key => !key.revokedAt)) problems.push('AUTH_MODE=required needs an active key in API_KEYS or API_KEYS_FILE');
+
   const config: RuntimeConfig = {
     storage: storage.settings,
     idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
@@ -134,6 +150,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       messagesPerSecond: int('WS_MESSAGES_PER_SECOND', 20, 1, 10000),
       messageBurst: int('WS_MESSAGE_BURST', 40, 1, 10000),
     },
+    auth: { mode: authMode, keys: apiKeys },
     hsts: bool('HSTS_ENABLED', isProduction),
     compression: {
       enabled: bool('COMPRESSION_ENABLED', true),

@@ -9,6 +9,7 @@ import { globalShutdownCoordinator } from './04-devops-reliability/resilience/gr
 import { loadRuntimeConfig } from './platform/config.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { attachEventSocket } from './platform/event-socket.js';
+import { refusal } from './platform/auth/access.js';
 import { createApp } from './app.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,7 +24,14 @@ const server = createServer(app);
 server.headersTimeout = config.http.headersTimeoutMs;
 server.requestTimeout = config.http.requestTimeoutMs;
 server.keepAliveTimeout = config.http.keepAliveTimeoutMs;
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024,
+  // The socket carries the same events as the event stream, so it needs the same scope.
+  verifyClient: ({ req }, done) => {
+    const refused = refusal(app.authenticate(req.headers.authorization), 'read');
+    if (refused) done(false, refused.status, refused.detail, { 'WWW-Authenticate': refused.challenge });
+    else done(true);
+  },
+});
 const wsGuard = createWebSocketGuard(wss, {
   ...config.websocket,
   onEvent: event => {

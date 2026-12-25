@@ -6,6 +6,7 @@
 import { orderIdPattern, orderStatuses } from '../02-api-security-db/rest-standards/rest-controller.js';
 import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
 import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
+import type { DeclaredRoute } from '../routes/api-routes.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -26,7 +27,26 @@ const experimentResult = {
   },
 };
 
-export function buildOpenApiDocument(version: string) {
+export function buildOpenApiDocument(version: string, routes: readonly DeclaredRoute[]) {
+  return describeAccess(describeApi(version), routes);
+}
+
+interface Operation { summary: string; responses: Record<string, unknown>; security?: Record<string, readonly string[]>[] }
+
+/** Adds the scope of each operation, from the declaration that the server enforces. */
+function describeAccess<Document extends { paths: object }>(document: Document, routes: readonly DeclaredRoute[]): Document {
+  const paths = document.paths as Record<string, Record<string, Operation> | undefined>;
+  for (const { path, method, access } of routes) {
+    const operation = paths[path.replace(/:(\w+)/g, '{$1}')]?.[method];
+    if (!operation) continue;
+    // An empty requirement means that anonymous access can be enough, depending on AUTH_MODE.
+    operation.security = access === 'public' ? [] : [{ apiKey: [access] }, {}];
+    if (access !== 'public') Object.assign(operation.responses, { 401: error('An API key is needed, or the one sent does not work'), 403: error(`The API key lacks the ${access} scope`) });
+  }
+  return document;
+}
+
+function describeApi(version: string) {
   const orderResponse = (description: string) => ({
     ...ok(description, { $ref: '#/components/schemas/Order' }),
     headers: { ETag: { schema: { type: 'string' }, description: 'Strong validator for status changes' } },
@@ -234,6 +254,9 @@ export function buildOpenApiDocument(version: string) {
       '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },
     },
     components: {
+      securitySchemes: {
+        apiKey: { type: 'http', scheme: 'bearer', description: 'An API key. Its scopes are `read` (list and show), `run` (compute and change) and `operate` (operational detail). The server setting AUTH_MODE decides what works without a key.' },
+      },
       schemas: {
         Error: { type: 'object', required: ['error'], properties: { error: { type: 'string' } } },
         Problem: {

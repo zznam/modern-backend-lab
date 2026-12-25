@@ -22,6 +22,7 @@ import { ExperimentRunner } from './experiments/runner.js';
 import { findExperiment } from './experiments/registry.js';
 import { ExperimentJobQueue, type JobQueue, type JobQueueOptions } from './experiments/jobs.js';
 import { GracefulShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
+import { createAuthenticator } from './platform/auth/access.js';
 import { type RuntimeConfig } from './platform/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -52,6 +53,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     openWebSockets = () => 0,
     clock = Date.now,
   } = dependencies;
+  const authenticate = createAuthenticator(config.auth.mode, config.auth.keys);
   const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
     ...config.tracing,
     endpoint: config.tracing.endpoint,
@@ -120,7 +122,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {
-    config, shutdown, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
+    config, shutdown, authenticate, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
     isProbe, isApi, lagSampler, loadShedder, rateLimiter, experimentRunner, jobQueue, packageVersion,
   };
 }

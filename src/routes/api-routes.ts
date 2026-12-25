@@ -1,13 +1,21 @@
 import { Router, type RequestHandler } from 'express';
 import { sendProblem } from '../platform/problem-details.js';
+import { admits, type RouteAccess } from '../platform/auth/access.js';
+import { SCOPES } from '../platform/auth/api-keys.js';
+
+export interface DeclaredRoute { method: string; path: string; access: RouteAccess }
 
 /** Store the verbs when installing a handler. No inspection of Express internals or second path list. */
 export function apiRoutes() {
   const router = Router();
   const methods = new Map<string, Set<string>>();
+  const declared: DeclaredRoute[] = [];
   const register = (method: 'get' | 'post' | 'patch' | 'delete') =>
-    (path: string, handler: RequestHandler<Record<string, string>>) => {
-      router[method](path, handler);
+    (path: string, access: RouteAccess, handler: RequestHandler<Record<string, string>>) => {
+      // Fail at startup: a route without a scope would be open to everyone.
+      if (access !== 'public' && !SCOPES.includes(access)) throw new Error(`${method.toUpperCase()} ${path} declares no valid scope`);
+      declared.push({ method, path, access });
+      router[method]<Record<string, string>>(path, (req, res, next) => { if (admits(access, req, res)) next(); }, handler);
       const allowed = methods.get(path) ?? new Set<string>();
       allowed.add(method.toUpperCase());
       if (method === 'get') allowed.add('HEAD');
@@ -29,7 +37,7 @@ export function apiRoutes() {
           sendProblem(req, res, 405, 'method-not-allowed', 'This resource accepts ' + allow);
         });
       }
-      return router;
+      return Object.assign(router, { declared });
     },
   };
 }

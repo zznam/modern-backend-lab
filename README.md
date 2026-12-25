@@ -144,6 +144,8 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | --- | --- | --- |
 | `PORT`, `HOST` | `4000`, `127.0.0.1` | Listen address |
 | `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
+| `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
+| `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Per-client token bucket |
 | `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on (off on Vercel and in tests), `250` | Event-loop delay threshold |
 | `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `20000`, `60000`, `5000` | Slow-client bounds |
@@ -175,6 +177,7 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 
 ### Operating it
 
+- **API keys.** `npm run keys -- create ci --scopes read,run` prints a new key once and adds its hash to `api-keys.json`. Start the server with `AUTH_MODE=optional API_KEYS_FILE=api-keys.json`, and send `Authorization: Bearer <key>`. The scopes are `read`, `run` and `operate`. `/api/openapi.json` lists the scope of every operation. `npm run keys -- revoke <id>` withdraws a key; restart the server to apply it. The browser pages send no key, so with `required` they load but cannot run anything.
 - **Trace exemplars.** Request `/metrics` with `Accept: application/openmetrics-text` to see a recent `trace_id` on HTTP duration buckets. Trace IDs are exemplars and do not create new time series. A trace may be unavailable if export is disabled. Plain Prometheus scrapes remain the default.
 - **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a firing and a quiet case in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
 - **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/policies.yaml`](k8s/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Create `backend-lab-secrets` yourself; the committed values are placeholders that the server refuses.

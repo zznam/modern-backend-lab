@@ -11,7 +11,7 @@ import { fieldsForExperiment } from './fields.js';
 export function jobsRouter(runtime: AppRuntime) {
   const router = apiRoutes();
   const { config, jobQueue } = runtime;
-  router.get('/api/experiments/jobs', async (req, res) => {
+  router.get('/api/experiments/jobs', 'read', async (req, res) => {
     knownKeys(req.query, 'query', ['status', 'experimentId', 'limit', 'cursor']);
     const limit = queryInteger(req.query.limit, 'limit', 20, 1, 100);
     const cursor = queryInteger(req.query.cursor, 'cursor', Number.MAX_SAFE_INTEGER, 1, Number.MAX_SAFE_INTEGER);
@@ -24,7 +24,7 @@ export function jobsRouter(runtime: AppRuntime) {
   });
 
   // Queued alternative to /run: 202 Accepted now, the result at the job URL once a slot frees.
-  router.post('/api/experiments/jobs', async (req, res) => {
+  router.post('/api/experiments/jobs', 'run', async (req, res) => {
     const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);
     const definition = findExperiment(experimentId);
     if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
@@ -54,14 +54,14 @@ export function jobsRouter(runtime: AppRuntime) {
     res.status(202).json({ job: submitted.job, url: location });
   });
 
-  router.get('/api/experiments/jobs/:id', async (req, res) => {
+  router.get('/api/experiments/jobs/:id', 'read', async (req, res) => {
     const job = /^[0-9a-f-]{36}$/.test(req.params.id) ? await jobQueue.get(req.params.id) : undefined;
     if (!job) return sendProblem(req, res, 404, 'not-found', 'No such job; finished jobs expire');
     res.setHeader('Cache-Control', 'no-store');
     if (job.status === 'queued' || job.status === 'running') res.setHeader('Retry-After', '1');
     res.json({ job });
   });
-  router.delete('/api/experiments/jobs/:id', async (req, res) => {
+  router.delete('/api/experiments/jobs/:id', 'run', async (req, res) => {
     const job = await jobQueue.cancel(req.params.id);
     if (!job) return sendProblem(req, res, 404, 'not-found', 'No such job; finished jobs expire');
     if (job === 'finished') return sendProblem(req, res, 409, 'conflict', 'This job has already finished');
