@@ -77,7 +77,7 @@ curl -s http://localhost:4000/api/playground/work-queue/replay \
 
 ## Engineering workbench
 
-Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 159 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
+Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 160 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
 
 | Engineering area | Calculators | Example decisions |
 | --- | ---: | --- |
@@ -91,6 +91,10 @@ Open **Engineering workbench** from the dashboard or visit `/workbench.html` to 
 For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
 
 Open **Compare input values** below a result to vary one field across 2–12 values. For example, compare round trips of `10, 20, 40, 80` ms and choose **Use** to apply a row. The changes are relative to the current worksheet. The API accepts `POST /api/workbench/:id/compare` with `{"inputs":{"rate":1000,"rtt":40},"field":"rtt","values":[10,20,40,80]}` for the bandwidth-delay product.
+
+To see how an input changes a result, choose **Plot range** in the same panel. It draws 2–100 evenly spaced points, and marks points where the model has no finite result. Move the slider under the chart to read a point, or open the table. In the API, send `"range": {"from": 1, "to": 100, "points": 50}` instead of `values`.
+
+To feed one calculator into another, choose **Start a chain** below a result. A step can use the result of any earlier step whose unit matches the input exactly. A chain has up to eight steps, and its link stores them all. The API is `POST /api/workbench/chain`.
 
 API clients can discover field names, units, bounds, and defaults with `GET /api/workbench`. Post a JSON object to the calculator's endpoint to override individual defaults. The response includes the effective inputs, numeric result, label, and unit.
 

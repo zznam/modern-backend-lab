@@ -121,7 +121,7 @@ describe('Engineering workbench HTTP contract', () => {
   });
 
   it('discovers and executes every published calculator with its example inputs', async () => {
-    expect(catalog).toHaveLength(159);
+    expect(catalog).toHaveLength(160);
     for (const domain of ['Messaging systems', 'Search engineering', 'Media delivery']) {
       expect(catalog.filter(tool => tool.domain === domain), domain).toHaveLength(18);
     }
@@ -156,6 +156,82 @@ describe('Engineering workbench HTTP contract', () => {
     const invalid = await post('/api/workbench/partition-remap/compare', { inputs: {}, field: 'before', values: [3, 4.5] });
     expect(invalid.status).toBe(400);
     expect(await invalid.json()).toMatchObject({ error: expect.stringContaining('Value 2') });
+  });
+
+  it('sweeps a range with the same results as single calculations', async () => {
+    for (const [id, field, range] of [
+      ['bandwidth-delay-product', 'rtt', { from: 0, to: 80, points: 100 }],
+      ['btree-lookup-height', 'fanout', { from: 2, to: 9, points: 40 }],
+    ] as const) {
+      const path = `/api/workbench/${id}`;
+      const { rows, reference } = await (await post(path + '/compare', { inputs: {}, field, range })).json() as
+        { reference: number; rows: { input: number; value: number; delta: number }[] };
+      expect(rows[0].input).toBe(range.from);
+      expect(rows.at(-1)!.input).toBe(range.to);
+      expect(rows).toHaveLength(field === 'rtt' ? 100 : 8); // whole numbers from 2 to 9, without repeats
+      for (const row of rows) {
+        const single = await (await post(path, { [field]: row.input })).json() as { value: number };
+        expect(row).toEqual({ input: row.input, value: single.value, delta: single.value - reference });
+      }
+    }
+  });
+
+  it('marks range points that have no finite result and rejects an invalid range', async () => {
+    let found = 0;
+    for (const tool of catalog) for (const input of tool.inputs) {
+      const response = await post(`/api/workbench/${tool.id}/compare`, { inputs: {}, field: input.key, range: { from: input.min, to: input.max, points: 3 } });
+      expect(response.status, `${tool.id} ${input.key}`).toBe(200);
+      for (const row of (await response.json() as { rows: { input: number; value: number | null; delta: number | null }[] }).rows) {
+        if (row.value !== null) continue;
+        found++;
+        expect(row.delta).toBeNull();
+        expect((await post('/api/workbench/' + tool.id, { [input.key]: row.input })).status).toBe(400);
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+    const body = { inputs: {}, field: 'rtt', range: { from: 0, to: 80, points: 10 } };
+    for (const range of [{ ...body.range, points: 101 }, { ...body.range, points: 1 }, { ...body.range, from: 80 }, { ...body.range, from: -1 },
+      { ...body.range, to: null }, { ...body.range, step: 1 }, 'all']) {
+      expect((await post('/api/workbench/bandwidth-delay-product/compare', { ...body, range })).status).toBe(400);
+    }
+    expect((await post('/api/workbench/bandwidth-delay-product/compare', { ...body, values: [1, 2] })).status).toBe(400);
+  });
+
+  it('chains request rate, storage growth and restore time', async () => {
+    type Chain = { steps: { value: number; inputs: Record<string, number> }[] };
+    const run = async (clients: number) => (await (await post('/api/workbench/chain', { steps: [
+      { id: 'closed-loop-throughput', inputs: { clients } },
+      { id: 'request-storage-growth', from: { rate: 0 } },
+      { id: 'database-restore-time', inputs: { log: 0 }, from: { base: 1 } },
+    ] })).json() as Chain).steps;
+    const steps = await run(200);
+    // 200 clients / 200 ms = 1,000 requests/s; 20% store 600 B for 90 days; restored at 200 MiB/s.
+    const stored = 1000 * 0.2 * 600 * 90 * 86400 / 1024 ** 3;
+    expect(steps[0].value).toBeCloseTo(1000, 9);
+    expect(steps[1].value).toBeCloseTo(stored, 6);
+    expect(steps[2].value).toBeCloseTo(stored * 1024 / 200 / 60, 6);
+    expect(steps[2].inputs.base).toBe(steps[1].value);
+    expect((await run(400))[2].value).toBeCloseTo(steps[2].value * 2, 6);
+  });
+
+  it('refuses cycles, unit mismatches and invalid steps, naming the step', async () => {
+    const rate = { id: 'closed-loop-throughput' };
+    const storage = { id: 'request-storage-growth', from: { rate: 0 } };
+    for (const [steps, message] of [
+      [[{ ...storage, from: { rate: 1 } }, rate], 'Step 1: .*cycle'],
+      [[rate, { ...storage, from: { rate: 1 } }], 'Step 2: .*cycle'],
+      [[rate, { id: 'database-restore-time', from: { base: 0 } }], 'Step 2: .*needs GiB, but step 1 gives requests/s'],
+      [[rate, { ...storage, from: { rate: 5 } }], 'Step 2: .*does not exist'],
+      [[rate, { ...storage, from: { nothing: 0 } }], 'Step 2: Unknown input'],
+      [[{ id: 'missing' }], 'Step 1: Unknown calculator'],
+      [[{ ...rate, inputs: { clients: -1 } }], 'Step 1: '],
+      [[], '1 to 8'], [Array(9).fill(rate), '1 to 8'],
+    ] as const) {
+      const response = await post('/api/workbench/chain', { steps });
+      expect(response.status, message).toBe(400);
+      expect((await response.json() as { error: string }).error).toMatch(new RegExp(message));
+    }
+    expect((await post('/api/workbench/chain', { steps: Array(8).fill(rate) })).status).toBe(200);
   });
 
   it('rejects out-of-range, fractional integer, mistyped, and unknown inputs', async () => {

@@ -21,6 +21,7 @@ const examples: Example[] = [
   ['checkpoint-flush-rate', { pages: 10240, page: 4, window: 20 }, 2],
   ['wal-outage-retention', { rate: 32, outage: 2, margin: 25 }, 281.25],
   ['incremental-backup-chain', { full: 100, change: 5, increments: 4, chains: 3 }, 360],
+  ['request-storage-growth', { rate: 1024, writes: 50, record: 1024, retention: 2 }, 86.4 * 1000 * 2 / 2 / 1024],
   ['database-restore-time', { base: 60, baseRate: 256, log: 15, replayRate: 128 }, 6],
   ['backfill-batch-pause', { batch: 400, rate: 1000, work: 90 }, 310],
   ['snapshot-changed-blocks', { blocks: 4, writes: 2 }, 1.75],
@@ -50,8 +51,8 @@ function calculate(id: string, values: Record<string, number>): number {
 
 describe('Data engineering workbench', () => {
   it('has a worked example for every distinct calculator', () => {
-    expect(examples).toHaveLength(35);
-    expect(new Set(examples.map(([id]) => id)).size).toBe(35);
+    expect(examples).toHaveLength(36);
+    expect(new Set(examples.map(([id]) => id)).size).toBe(36);
     expect(dataCalculators.map(tool => tool.id).sort()).toEqual(examples.map(([id]) => id).sort());
   });
 
