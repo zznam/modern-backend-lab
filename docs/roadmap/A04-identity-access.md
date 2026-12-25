@@ -8,8 +8,8 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A04-01](#a04-01) | Optional API key authentication (needs owner) | M | [A02-01](A02-http-api.md#a02-01) | todo |
-| [A04-02](#a04-02) | Give keys scopes | M | [A04-01](#a04-01) | todo |
+| [A04-01](#a04-01) | Optional API key authentication (needs owner) | M | [A02-01](A02-http-api.md#a02-01) | review [#114](https://github.com/zznam/modern-backend-lab/pull/114) |
+| [A04-02](#a04-02) | Give keys scopes | M | [A04-01](#a04-01) | review [#114](https://github.com/zznam/modern-backend-lab/pull/114) |
 | [A04-03](#a04-03) | Stop publishing operational detail (needs owner) | S | [A02-01](A02-http-api.md#a02-01) | todo |
 | [A04-04](#a04-04) | Limit by key instead of address | S | [A04-01](#a04-01) | todo |
 | [A04-05](#a04-05) | Verify tokens, and rotate signing keys | M | None | todo |
