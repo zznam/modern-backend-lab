@@ -2,7 +2,7 @@
 
 The design starts with five learner needs: choose a useful next lab, practice with intent, check understanding, see meaningful progress, and keep ownership of personal notes and progress. Rewards encourage exploring different concepts and finishing explicit goals. They do not turn repeated clicks into an unlimited reward source.
 
-The Quest Hub adds **56 user-facing mechanics**, plus **12 scenario campaigns**, **12 knowledge checks**, **eight claimable milestones**, and **seven cosmetic rewards**. Content entries are counted separately from mechanics: twelve campaign cards are not twelve additional software features.
+The Quest Hub adds **56 user-facing mechanics**, plus **13 scenario campaigns**, **one knowledge check per lab**, **eight claimable milestones**, and **seven cosmetic rewards**. Content entries are counted separately from mechanics: twelve campaign cards are not twelve additional software features.
 
 Open **Learning journey → Quest Hub**. Its Overview, Campaigns, Knowledge, Practice, Profile, and Progress tabs keep related activities together. The original lab runner, learning paths, and journey activities remain the source of real lab activity.
 
@@ -94,9 +94,9 @@ Campaign records live in `QUEST_CAMPAIGNS` in `public/quest-catalog.js`. The sto
 
 ## Knowledge checks and rewards
 
-The twelve questions cover Bloom-filter false positives, TCP message framing, idempotency-key conflicts, request-scoped DataLoader caches, duplicate outbox delivery, saga compensation, half-open breaker probes, replica overlap, storage-side fencing, LSM tombstones, durable two-phase-commit decisions, and five-node majorities. Every question has four choices, one correct answer, and an explanation grounded in the repository's existing teaching material.
+Every lab has a question with four choices, one correct answer and an explanation grounded in the lab output. The original twelve IDs remain stable. A previously claimed Knowledge keeper award survives when all twelve original successes have valid answers and dates. New claims require the entire catalog.
 
-Quorum, fencing, and two-phase-commit answers are also checked against executable lab results in `tests/quest-catalog.test.ts`. Explanations retain the labs' boundaries: quorum arithmetic is not a complete linearizability protocol, the consensus script is not a complete Raft implementation, and a simulated recovery does not provision infrastructure.
+Seventeen additional model results and the original quorum, fencing and two-phase-commit answers are also checked against executable lab results in `tests/quest-catalog.test.ts`. Explanations retain the labs' boundaries: quorum arithmetic is not a complete linearizability protocol, the consensus script is not a complete Raft implementation, and a simulated recovery does not provision infrastructure.
 
 | Activity | XP | Coins | Repeat rule |
 | --- | --- | --- | --- |
@@ -120,7 +120,7 @@ The October 30, 2026 validation pass covers these changes with real browser and 
 
 The reflection editor shows its character count and whether changes are saved. Unsaved drafts survive Quest Hub tab changes, periodic refreshes, and backup imports within the current page. **Discard unsaved changes** returns to the saved reflection. Closing or reloading a page with an unsaved reflection requests the browser's standard leave-page confirmation where supported. Drafts remain in memory until saved; backups include saved reflections only, so use **Save reflection** before exporting or leaving the page.
 
-Mastery tiers summarize three signals: a successful run, an explicit completion mark, and a solved knowledge check when the topic has one. Confidence is a separate self-assessment. Only twelve topics have knowledge checks in this release, so topics without a check cannot earn that additional mastery signal.
+Mastery tiers summarize three signals: a successful run, an explicit completion mark, and a solved knowledge check. Confidence is a separate self-assessment.
 
 Dates use the learner's local browser calendar. Weekly progress counts distinct successful labs since Monday; monthly activity counts unique lab/day pairs, not every repeat invocation. Sprints are daily goals rather than speed contests, and their history retains the latest twenty completions.
 

@@ -1,3 +1,20 @@
+import { runBackpressureLab } from '../src/05-advanced-systems/backpressure.js';
+import { runSloLab } from '../src/05-advanced-systems/slo-burn.js';
+import { runSnapshotLab } from '../src/05-advanced-systems/snapshot-isolation.js';
+import { runStreamWatermarkLab } from '../src/05-advanced-systems/stream-watermarks.js';
+import { runAntiEntropyLab } from '../src/05-advanced-systems/merkle-anti-entropy.js';
+import { runTcpCongestionLab } from '../src/05-advanced-systems/tcp-congestion.js';
+import { runHedgedRequestsLab } from '../src/05-advanced-systems/hedged-requests.js';
+import { runPoolQueueingLab } from '../src/05-advanced-systems/pool-queueing.js';
+import { runCacheEvictionLab } from '../src/05-advanced-systems/cache-eviction.js';
+import { runWalDurabilityLab } from '../src/05-advanced-systems/wal-durability.js';
+import { runRetryStormLab } from '../src/05-advanced-systems/retry-storm.js';
+import { runHybridClocksLab } from '../src/05-advanced-systems/hybrid-clocks.js';
+import { runHotShardsLab } from '../src/05-advanced-systems/hot-shards.js';
+import { runRaftSimulationLab } from '../src/05-advanced-systems/raft-simulation.js';
+import { runBtreeVsLsmLab } from '../src/05-advanced-systems/btree-vs-lsm.js';
+import { runGossipMembershipLab } from '../src/05-advanced-systems/gossip-membership.js';
+import { runEventSourcingLab } from '../src/05-advanced-systems/event-sourcing.js';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
@@ -40,9 +57,9 @@ describe('Quest learning content contract', () => {
   });
 
   it('gives every quiz a valid lab, one addressable answer, distinct choices, and an explanation', () => {
-    expect(catalog.quizzes).toHaveLength(12);
-    expect(new Set(catalog.quizzes.map(quiz => quiz.id)).size).toBe(12);
-    expect(new Set(catalog.quizzes.map(quiz => quiz.topic)).size).toBe(12);
+    expect(catalog.quizzes).toHaveLength(catalog.topics.length);
+    expect(new Set(catalog.quizzes.map(quiz => quiz.id)).size).toBe(catalog.topics.length);
+    expect(new Set(catalog.quizzes.map(quiz => quiz.topic)).size).toBe(catalog.topics.length);
     for (const quiz of catalog.quizzes) {
       expect(catalog.topics).toContain(quiz.topic);
       expect(quiz.options).toHaveLength(4);
@@ -53,6 +70,32 @@ describe('Quest learning content contract', () => {
       expect(quiz.answer).toBeLessThan(quiz.options.length);
       expect(quiz.question.length).toBeGreaterThan(25);
       expect(quiz.explanation.length).toBeGreaterThan(50);
+    }
+  });
+
+  it('matches the answers to the metrics learners see in the advanced labs', () => {
+    const cases = [
+      ['backpressure', runBackpressureLab().metrics[2].value],
+      ['slo-burn-rate', runSloLab(9990, 200, 0).metrics[2].value],
+      ['snapshot-isolation', runSnapshotLab(2).metrics[0].value],
+      ['stream-watermarks', runStreamWatermarkLab(8, 2).metrics[2].value],
+      ['merkle-anti-entropy', runAntiEntropyLab(1, 4).metrics[1].value],
+      ['tcp-congestion', runTcpCongestionLab(8, 1).metrics[2].value],
+      ['hedged-requests', runHedgedRequestsLab(60, 5).metrics[0].value],
+      ['pool-queueing', runPoolQueueingLab(240, 40, 10).metrics[0].value],
+      ['cache-eviction', runCacheEvictionLab(50, 10).metrics[1].value],
+      ['wal-durability', runWalDurabilityLab(2000, 5, 2, 5).metrics[2].value],
+      ['retry-storm', runRetryStormLab(3, 70, 5).metrics[2].value],
+      ['hybrid-clocks', runHybridClocksLab(200, 20).metrics[0].value],
+      ['hot-shards', runHotShardsLab(2, 1, 20, 90).metrics[2].value],
+      ['raft-simulation', runRaftSimulationLab().metrics[2].value],
+      ['btree-vs-lsm', runBtreeVsLsmLab(50, 0, 32).metrics[0].value],
+      ['gossip-membership', runGossipMembershipLab().metrics[1].value],
+      ['event-sourcing', runEventSourcingLab(2).metrics[0].value],
+    ] as const;
+    for (const [topic, metric] of cases) {
+      const quiz = catalog.quizzes.find(item => item.topic === topic)!;
+      expect(quiz.options[quiz.answer], topic).toBe(String(metric));
     }
   });
 
