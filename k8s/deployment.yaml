@@ -73,6 +73,8 @@ spec:
                 name: backend-lab-config
             - secretRef:
                 name: backend-lab-secrets
+          # Working set measured in this image on Linux at 0.5 CPU: 37 MiB idle, 65 MiB after every lab
+          # ran once, 55 MiB while serving 20 concurrent clients. The autoscaler acts above 102 MiB.
           resources:
             requests:
               cpu: "100m"
