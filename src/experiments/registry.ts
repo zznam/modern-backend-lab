@@ -63,6 +63,9 @@ import { runWalDurabilityLab } from '../05-advanced-systems/wal-durability.js';
 import { runRetryStormLab } from '../05-advanced-systems/retry-storm.js';
 import { runHybridClocksLab } from '../05-advanced-systems/hybrid-clocks.js';
 import { runHotShardsLab } from '../05-advanced-systems/hot-shards.js';
+import { runRaftSimulationLab } from '../05-advanced-systems/raft-simulation.js';
+import { runBtreeVsLsmLab } from '../05-advanced-systems/btree-vs-lsm.js';
+import { runGossipMembershipLab } from '../05-advanced-systems/gossip-membership.js';
 import { runTwoPhaseCommitLab } from '../05-advanced-systems/two-phase-commit.js';
 import { runStreamWatermarkLab } from '../05-advanced-systems/stream-watermarks.js';
 
@@ -123,6 +126,9 @@ const definitions: ExperimentDefinition[] = [
   model('retry-storm', 'Retry storms & metastable failure', ['retryPolicy', 'loadPercent', 'faultSeconds'], p => runRetryStormLab(p.retryPolicy, p.loadPercent, p.faultSeconds)),
   model('hybrid-clocks', 'Clock skew & hybrid logical clocks', ['clockSkewMs', 'messageDelayMs'], p => runHybridClocksLab(p.clockSkewMs, p.messageDelayMs)),
   model('hot-shards', 'Hot shards & hot keys', ['shardStrategy', 'rangeSharding', 'skewTenths', 'writePercent'], p => runHotShardsLab(p.shardStrategy, p.rangeSharding, p.skewTenths, p.writePercent)),
+  model('raft-simulation', 'Raft elections & log replication', ['clusterSize', 'packetLossPercent', 'isolateLeader', 'raftSeed'], p => runRaftSimulationLab(p.clusterSize, p.packetLossPercent, p.isolateLeader, p.raftSeed)),
+  model('btree-vs-lsm', 'B-trees vs LSM trees', ['writePercent', 'sequentialKeys', 'cachePages'], p => runBtreeVsLsmLab(p.writePercent, p.sequentialKeys, p.cachePages)),
+  model('gossip-membership', 'Failure detection with gossip', ['members', 'packetLossPercent', 'suspicionRounds', 'indirectProbes'], p => runGossipMembershipLab(p.members, p.packetLossPercent, p.suspicionRounds, p.indirectProbes)),
   model('two-phase-commit', 'Two-phase commit & recovery', ['crashPoint', 'rejectVote'], p => runTwoPhaseCommitLab(p.crashPoint, p.rejectVote)),
   model('stream-watermarks', 'Event-time windows & watermarks', ['watermarkLag', 'allowedLateness'], p => runStreamWatermarkLab(p.watermarkLag, p.allowedLateness)),
 
