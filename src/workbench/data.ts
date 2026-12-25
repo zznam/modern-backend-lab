@@ -146,6 +146,14 @@ export const dataCalculators: Calculator[] = [
   ], 'Backup storage', 'GiB', v => v.chains * v.full * (1 + v.increments * v.change / 100),
   'Each chain has one full backup. Backup sizes already reflect compression, and each chain occupies its own storage.'),
 
+  storage('request-storage-growth', 'Storage growth from requests', 'Turn a request rate into the data stored over a retention period.', [
+    field('rate', 'Request rate', 'requests/s', 500, 0, 1e7),
+    field('writes', 'Requests that store data', '%', 20, 0, 100),
+    field('record', 'Stored size per write, including indexes', 'B', 600, 0, 1e9),
+    field('retention', 'Retention', 'days', 90, 0, 36500),
+  ], 'Stored data', 'GiB', v => v.rate * (v.writes / 100) * v.record * v.retention * 86400 / 1024 ** 3,
+  'The rate is constant, no row is updated or deleted before its retention ends, and replicas are not counted.'),
+
   recovery('database-restore-time', 'Database restore time', 'Combine a base backup restore and sequential log replay into a recovery estimate.', [
     field('base', 'Base backup to restore', 'GiB', 512, 0, 1e7),
     field('baseRate', 'Effective restore rate', 'MiB/s', 200, 0.001, 1e7),

@@ -261,6 +261,26 @@ const EXPERIMENTS_CONFIG = {
 };
 
 // Every navigation item has learning material, including the original labs.
+document.getElementById('topic-sections').replaceChildren(...TOPIC_SECTIONS.map(({ title, topics: entries }) => {
+  const section = document.createElement('div');
+  section.className = 'nav-section';
+  const heading = document.createElement('h3');
+  heading.className = 'section-title';
+  heading.textContent = title;
+  section.append(heading, ...entries.map(([id, symbol, label]) => {
+    const button = document.createElement('button');
+    button.className = 'nav-item';
+    button.dataset.exp = id;
+    if (id === 'event-loop') button.classList.add('active');
+    const icon = document.createElement('span');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = symbol;
+    button.append(icon, ` ${label}`);
+    return button;
+  }));
+  return section;
+}));
 const navItems = [...document.querySelectorAll('.nav-item')];
 for (const item of navItems) {
   const key = item.dataset.exp;
@@ -871,7 +891,7 @@ function escapeHtml(value) {
 function renderVisualStage(key, data, durationMs) {
   metricsGrid.innerHTML = '';
 
-  if (ADVANCED_TOPICS[key]) {
+  if (ADVANCED_TOPICS[key] || (data.summary && data.metrics && data.steps && data.model)) {
     metricsGrid.innerHTML = data.metrics.map(metric => `<div class="metric-card"><div class="metric-label">${escapeHtml(metric.label)}</div><div class="metric-value">${escapeHtml(metric.value)}</div><div class="metric-sub">${escapeHtml(metric.hint)}</div></div>`).join('');
     stageViewport.innerHTML = `<div class="advanced-result"><p class="result-summary">${escapeHtml(data.summary)}</p><ol class="sequence-flow trace-list">${data.steps.map((step, index) => `<li class="flow-step trace-${['ok', 'warning', 'blocked'].includes(step.state) ? step.state : 'ok'}"><span class="step-num">${index + 1}</span><div class="step-content"><div class="step-phase">${escapeHtml(step.state)}</div><div class="step-title">${escapeHtml(step.title)}</div><p class="step-desc">${escapeHtml(step.detail)}</p></div></li>`).join('')}</ol><p class="model-note"><strong>Model boundary:</strong> ${escapeHtml(data.model)}</p></div>`;
     return;

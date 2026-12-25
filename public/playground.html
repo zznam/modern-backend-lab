@@ -32,8 +32,10 @@
         <button type="button" id="import">Import timeline</button>
         <input type="file" id="timeline-file" accept=".json,application/json" hidden>
         <button type="button" id="export">Export timeline</button>
+        <button type="button" id="share">Copy timeline link</button>
         <button type="button" id="restart">Start over</button>
       </div>
+      <input id="manual-link" aria-label="Timeline link to copy" readonly hidden>
       <p id="status" role="status" class="feedback"></p>
       <button id="retry" type="button" hidden>Retry saved timeline</button>
       <div class="simulator">
@@ -54,15 +56,43 @@
           </div>
           <label for="step">Inspect a step</label><select id="step"></select>
           <p id="observation"></p>
+          <p id="violations" role="alert" hidden></p>
           <div class="actions">
             <button type="button" id="rewind" hidden>Continue from this step</button>
+            <button type="button" id="branch" hidden>Branch from this step</button>
             <button type="button" id="export-step" hidden>Export through this step</button>
           </div>
           <details id="inputs"><summary>Operation inputs</summary><dl id="step-inputs"></dl></details>
           <details id="changes"><summary>What changed</summary><div id="diff"></div></details>
+          <details id="rules"><summary>Rules checked at every step</summary><ul id="invariants"></ul></details>
           <details id="snapshot" open><summary>System state</summary><pre id="state" tabindex="0" aria-label="State at selected step"></pre></details>
         </section>
       </div>
+      <section class="panel" id="branches" aria-labelledby="branches-title" hidden>
+        <h2 id="branches-title">Compare two timelines</h2>
+        <p id="branch-summary"></p>
+        <div class="actions">
+          <button type="button" id="switch-branch">Switch to the other timeline</button>
+          <button type="button" id="discard-branch">Discard the other timeline</button>
+        </div>
+        <table id="branch-table">
+          <caption>Where the latest states differ</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">This timeline</th><th scope="col">Other timeline</th></tr></thead>
+          <tbody id="branch-differences"></tbody>
+        </table>
+      </section>
+      <section class="panel" id="challenge" aria-labelledby="challenge-title">
+        <p class="topic">Challenge</p>
+        <h2 id="challenge-title"></h2>
+        <p id="challenge-goal"></p>
+        <div class="actions">
+          <button type="button" id="challenge-start">Start challenge</button>
+          <button type="button" id="challenge-check">Check my solution</button>
+          <button type="button" id="challenge-hint">Show a hint</button>
+        </div>
+        <p id="challenge-result" aria-live="polite" class="feedback"></p>
+        <ol id="challenge-hints"></ol>
+      </section>
       <p class="muted" id="save-note"></p>
     </section>
   </main>

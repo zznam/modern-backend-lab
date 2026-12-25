@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { topicIds } from './support/curriculum.js';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
@@ -81,8 +82,8 @@ describe('Studio cross-tab recovery', () => {
 });
 
 describe('Study studio data and workflows',()=>{
-  it('covers all 52 current labs using real curriculum material',()=>{
-    const {ctx}=setup(); expect(Object.keys(ctx.catalog)).toHaveLength(52);
+  it('covers every current lab using real curriculum material',()=>{
+    const {ctx}=setup(); expect(Object.keys(ctx.catalog)).toHaveLength(topicIds.length);
     for(const t of Object.values(ctx.catalog) as any[]) {expect(t.title).toBeTruthy();expect(t.objective).toBeTruthy();expect(t.mechanics).toBeTruthy();}
     for(const q of ctx.quizzes) expect(ctx.catalog[q.topic]).toBeDefined();
   });

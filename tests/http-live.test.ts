@@ -67,7 +67,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: {
       dualModeTransfer: { success: true, mode: 'LIVE_DATABASE', balances: { acc_alice: 900, acc_bob: 600 } },
-      crashRollback: { success: false, rolledBack: true },
+      crashRollback: { success: false, rolledBack: true }, isolationMode: 'LIVE_DATABASE',
     } });
     const actual = await admin.query(`SELECT id, balance FROM ${schema}.accounts ORDER BY id`);
     expect(actual.rows.map(row => [row.id, Number(row.balance)])).toEqual([['acc_alice', 900], ['acc_bob', 600]]);

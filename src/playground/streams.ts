@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 import type { Lab } from './model.js';
 
 // A receipt is monotonic even across redrives, so stale acknowledgements cannot finish a new lease.
@@ -28,6 +28,10 @@ const queueLab = defineLab<Queue>({
   id: 'work-queue', title: 'Leased work queue', area: 'Messaging & workflows',
   description: 'Dispatch jobs by priority, recover expired leases, and inspect dead letters under a manual clock.',
   initial: () => ({ clock: 0, jobs: [] }),
+  invariants: [
+    rule('Only a leased job has a lease deadline', s => s.jobs.every(job => (job.status === 'leased') === (job.leaseUntil !== null))),
+    rule('A job is delivered at most three times before it is redriven', s => s.jobs.every(job => job.attempts <= 3)),
+  ],
   actions: [
     queueAction('enqueue', 'Enqueue a job', 'Add a unique job to the ready queue. Larger priorities dispatch first.', [
       jobField, intField('priority', 'Priority', 1, 0, 9),
@@ -126,6 +130,16 @@ const logLab = defineLab<EventLog>({
   id: 'partitioned-log', title: 'Partitioned event log', area: 'Messaging & workflows',
   description: 'Publish keyed records and track how independent consumer positions survive restarts, compaction, and retention.',
   initial: () => ({ partitions: [emptyPartition()], groups: [] }),
+  invariants: [
+    rule('Offsets rise within a partition and stay inside its bounds', s => s.partitions.every(log =>
+      log.records.every((record, i) => record.offset >= log.floor && record.offset < log.next && (!i || record.offset > log.records[i - 1].offset)))),
+    rule('No group reads or commits past the end of a partition', s => s.groups.every(group =>
+      group.cursors.every((cursor, i) => Math.max(cursor.position, cursor.committed) <= s.partitions[i].next))),
+    rule('A stored record never changes', (s, before) => before.partitions.every((log, i) => log.records.every(old => {
+      const kept = s.partitions[i].records.find(record => record.offset === old.offset);
+      return !kept || (kept.key === old.key && kept.value === old.value);
+    }))),
+  ],
   actions: [
     logAction('append', 'Append a record', 'Publish a keyed record and allocate the next offset in its partition.', [
       partField, textField('key', 'Record key', 'customer-7'), textField('value', 'Record value', 'created'),
@@ -241,6 +255,14 @@ const workflowLab = defineLab<Workflow>({
   id: 'workflow-dag', title: 'Workflow scheduler', area: 'Messaging & workflows',
   description: 'Build a dependency graph, allocate worker slots, and recover failed or invalidated tasks.',
   initial: () => ({ capacity: 1, tasks: [] }),
+  invariants: [
+    rule('A task runs only after everything it requires has finished', s => s.tasks.every(task =>
+      !['running', 'succeeded'].includes(task.status) || task.requires.every(id => ['succeeded', 'skipped'].includes(s.tasks.find(t => t.id === id)!.status)))),
+    rule('No operation starts more tasks than there are workers', (s, before) => {
+      const running = (state: typeof s) => state.tasks.filter(task => task.status === 'running').length;
+      return running(s) <= Math.max(s.capacity, running(before));
+    }),
+  ],
   actions: [
     workflowAction('register', 'Register a task', 'Create an independent task and choose whether a scheduler may skip it.', [
       taskField, choiceField('kind', 'Task kind', 'required', ['required', 'optional']),
@@ -357,6 +379,13 @@ const windowLab = defineLab<Windows>({
   id: 'event-windows', title: 'Event-time windows', area: 'Messaging & workflows',
   description: 'Aggregate timestamped records from two sources and examine provisional, late, final, and backfilled results.',
   initial: () => ({ width: 10, grace: 5, watermark: -1, finished: false, sources: sources.map(name => ({ name, watermark: -1, idle: false })), events: [], panes: [] }),
+  invariants: [
+    rule('Each window counts and sums exactly the events accepted into it', s => s.panes.every(pane => {
+      const inside = s.events.filter(e => ['applied', 'backfilled'].includes(e.status) && e.key === pane.key && e.time >= pane.start && e.time < pane.end);
+      return pane.count === inside.length && pane.sum === inside.reduce((sum, e) => sum + e.value, 0);
+    })),
+    rule('The watermark never moves back', (s, before) => s.watermark >= before.watermark),
+  ],
   actions: [
     windowAction('configure', 'Configure window policy', 'Choose the tumbling window width and late-arrival grace before processing begins.', [
       intField('width', 'Window width', 20, 1, 1000), intField('grace', 'Grace period', 5, 0, 1000),

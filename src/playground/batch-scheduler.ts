@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 
 type Resources = { cpu: number; memory: number };
 type Worker = Resources & { name: string; accepting: boolean };
@@ -80,6 +80,13 @@ export const batchScheduler = defineLab<Cluster>({
     { action: 'submit', args: { job: 'urgent', cpu: 3, priority: 9 } },
     { action: 'explain', args: { job: 'urgent' } }, { action: 'preempt', args: { job: 'urgent' } },
     { action: 'register-node' }, { action: 'schedule' },
+  ],
+  invariants: [
+    rule('Running jobs fit inside their node', s => s.nodes.every(node => {
+      const jobs = s.jobs.filter(job => job.node === node.name);
+      return jobs.reduce((sum, job) => sum + job.cpu, 0) <= node.cpu && jobs.reduce((sum, job) => sum + job.memory, 0) <= node.memory;
+    })),
+    rule('Exactly the running jobs have a node', s => s.jobs.every(job => (job.phase === 'running') === (job.node !== null))),
   ],
   actions: [
     op('register-node', 'Register a worker', 'Add an empty, schedulable node with independent CPU and memory capacity.',

@@ -22,6 +22,22 @@ python3 ops/local-runner/manage.py remove
 
 `stop` and `remove` refuse to interrupt a busy runner. `remove` unregisters only this repository's named runner and deletes only its container; images and other repositories' runners are untouched.
 
+## Recover stalled checks
+
+An issue titled "Production checks are not running" means queued checks have no runner, or no check was started. Start Docker Desktop, then run `status`:
+
+| `status` shows | Do this |
+| --- | --- |
+| Container `not created`, GitHub `not registered` | `start` |
+| Container `exited`, GitHub `offline` | `start` |
+| Container exists, GitHub `not registered` | `remove`, then `start`. GitHub drops runners that stay offline for a long time, and the old registration cannot be reused. |
+| Container `not created`, GitHub `offline` | `remove`, then `start` |
+| GitHub `online` | Run `logs`. If the runner is idle and nothing is queued, check that Vercel still sends repository dispatch events. |
+
+Queued checks start by themselves once the runner is online. GitHub cancels a job that has waited 24 hours, so start a cancelled check again from Actions → Production deployment E2E → Re-run all jobs. The issue closes when a check passes.
+
+## Security
+
 Only trusted production deployment verification should target this label. Keep pull-request jobs on GitHub-hosted runners, and keep the `production-e2e` GitHub environment restricted to `main`. Store the Vercel automation bypass token only as a secret of that protected environment, and expose it only to the verification step. Runner labels select machines; they are not an authorization boundary for a public repository. Do not add host mounts or a Docker socket to this container.
 
 Pinned upstream sources:
