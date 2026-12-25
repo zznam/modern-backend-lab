@@ -38,13 +38,13 @@ metricsRegistry.registerMetric(httpRequestDurationSeconds);
 
 export const ordersStored = new client.Gauge({
   name: 'orders_stored',
-  help: 'Orders in this process, including seeded records',
+  help: 'Orders in the store, including seeded records. Replicas that share a database all report the same number',
   registers: [metricsRegistry],
 });
 
 export const orderIdempotencyRecords = new client.Gauge({
   name: 'order_idempotency_records',
-  help: 'Unexpired order idempotency records in this process',
+  help: 'Unexpired order idempotency keys in the store. Replicas that share a database all report the same number',
   registers: [metricsRegistry],
 });
 

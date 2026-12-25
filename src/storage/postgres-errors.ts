@@ -1,4 +1,12 @@
+/** Thrown instead of the driver's error, whose message can name hosts and users. The original is in `cause`. */
+export class DatabaseUnavailableError extends Error {
+  constructor(cause?: unknown) { super('PostgreSQL is configured but unavailable', { cause }); }
+}
+
 const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN']);
+
+/** Every connection stayed busy for the whole time limit. Overload here, not an outage of the database. */
+export const isPoolExhausted = (error: unknown): boolean => error instanceof Error && error.message === 'timeout exceeded when trying to connect';
 
 /**
  * True when an error means the database itself is unreachable. A rejected statement, a deadlock or a

@@ -46,7 +46,7 @@ export function buildOpenApiDocument(version: string) {
     currency: { type: 'string', enum: orderCurrencies, default: 'USD' },
     amount: { type: 'number', deprecated: true, exclusiveMinimum: 0, description: 'Major units, exact to the currency precision' },
   };
-  const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
+  const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded, shutting down, or missing a required service; see Retry-After') };
 
   return {
     openapi: '3.1.0',
@@ -101,7 +101,7 @@ export function buildOpenApiDocument(version: string) {
         get: {
           summary: 'Read one order; supports If-None-Match',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } }],
-          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
+          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order'), ...admission },
         },
       },
       '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },

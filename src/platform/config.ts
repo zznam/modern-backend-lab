@@ -16,6 +16,8 @@ export interface RuntimeConfig {
   readonly storage: StorageSettings;
   readonly port: number;
   readonly ordersMaxStored: number;
+  /** How long PostgreSQL remembers an order's Idempotency-Key. The in-memory store keeps keys for a minute. */
+  readonly idempotencyTtlHours: number;
   readonly host: string;
   readonly env: string;
   /** Express `trust proxy` hop count, so the rate limiter keys on the real client address. */
@@ -92,6 +94,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   problems.push(...storage.problems);
   const config: RuntimeConfig = {
     storage: storage.settings,
+    idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,

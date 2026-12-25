@@ -10,9 +10,9 @@ import crypto from 'node:crypto';
 import { RedisEngineSimulator } from '../polyglot-storage/polyglot-manager.js';
 import { AcidSimulator } from '../rdbms-acid/acid-transactions.js';
 import { runIsolationAnomalies, type LevelResult } from '../rdbms-acid/isolation-anomalies.js';
-import { CircuitBreaker } from '../../04-devops-reliability/resilience/circuit-breaker.js';
+import { CircuitBreaker, CircuitOpenError } from '../../04-devops-reliability/resilience/circuit-breaker.js';
 import { migrate, MigrationHistoryError } from '../../storage/migrate.js';
-import { isDatabaseUnavailable } from '../../storage/postgres-errors.js';
+import { DatabaseUnavailableError, isDatabaseUnavailable, isPoolExhausted } from '../../storage/postgres-errors.js';
 import { readStorageSettings, type StorageSettings } from '../../storage/settings.js';
 
 export interface AdapterHealthStatus {
@@ -64,8 +64,10 @@ export class DualModePostgresAdapter {
           max: settings.poolMax,
         });
 
-        // Suppress unhandled error events on idle clients
+        // The pool reports errors of idle connections only. One that dies while a transaction holds it
+        // emits its own event, and without a listener that would end the process.
         this.pool.on('error', () => {});
+        this.pool.on('connect', client => client.on('error', () => {}));
       } catch (err) {
         this.pool = null;
       }
@@ -79,8 +81,9 @@ export class DualModePostgresAdapter {
   /** Runs work on the pool unless the database is known to be down. */
   private async guarded<T>(work: (pool: pg.Pool) => Promise<T>): Promise<T> {
     const pool = this.pool;
-    if (!pool) throw new Error('PostgreSQL is configured but unavailable');
-    return (await this.breaker.execute(() => work(pool))).result;
+    if (!pool) throw new DatabaseUnavailableError();
+    try { return (await this.breaker.execute(() => work(pool))).result; }
+    catch (error) { throw error instanceof CircuitOpenError || isDatabaseUnavailable(error) || isPoolExhausted(error) ? new DatabaseUnavailableError(error) : error; }
   }
 
   /**
@@ -115,6 +118,26 @@ export class DualModePostgresAdapter {
       ].filter(Boolean),
       rowCount: 2,
     };
+  }
+
+  /** Commits what `work` did, or rolls all of it back if it throws. Only for a live database. */
+  public async transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    return this.guarded(async pool => {
+      const client = await pool.connect();
+      let broken = false;
+      try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        // Report the original failure. A connection that cannot roll back must not be reused.
+        await client.query('ROLLBACK').catch(() => { broken = true; });
+        throw error;
+      } finally {
+        client.release(broken);
+      }
+    });
   }
 
   /** What each isolation level really allows, or null when no database is configured. */

@@ -10,6 +10,9 @@
 
 export type CircuitBreakerState = 'CLOSED' | 'OPEN' | 'HALF_OPEN';
 
+/** The call was refused without reaching the dependency. */
+export class CircuitOpenError extends Error {}
+
 export class CircuitBreaker {
   private state: CircuitBreakerState = 'CLOSED';
   private failureCount = 0;
@@ -44,7 +47,7 @@ export class CircuitBreaker {
         const fbResult = await fallback();
         return { result: fbResult, fromFallback: true };
       }
-      throw new Error('503 Service Unavailable: Circuit Breaker is OPEN or a recovery probe is in flight (Fast Fail)');
+      throw new CircuitOpenError('503 Service Unavailable: Circuit Breaker is OPEN or a recovery probe is in flight (Fast Fail)');
     }
 
     const generation = this.generation;

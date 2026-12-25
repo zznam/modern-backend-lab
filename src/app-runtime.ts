@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
 import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
+import type { OrderRepository } from './storage/order-repository.js';
+import { PostgresOrderRepository } from './storage/postgres-orders.js';
 import { createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
 import { OtlpTraceExporter } from './platform/otlp-exporter.js';
@@ -26,7 +28,7 @@ function packageVersion(): string {
 
 export interface AppDependencies {
   shutdown?: GracefulShutdownCoordinator;
-  orders?: OrderDatabase;
+  orders?: OrderRepository;
   postgres?: typeof globalPostgresAdapter;
   redis?: typeof globalRedisAdapter;
   openWebSockets?: () => number;
@@ -36,8 +38,10 @@ export interface AppDependencies {
 export function createRuntime(config: RuntimeConfig, dependencies: AppDependencies) {
   const {
     shutdown = new GracefulShutdownCoordinator(),
-    orders = new OrderDatabase(undefined, config.ordersMaxStored),
     postgres = globalPostgresAdapter,
+    orders = postgres.getMode() === 'LIVE_DATABASE'
+      ? new PostgresOrderRepository(postgres, { maxStored: config.ordersMaxStored, keyTtlHours: config.idempotencyTtlHours })
+      : new OrderDatabase(undefined, config.ordersMaxStored),
     redis = globalRedisAdapter,
     openWebSockets = () => 0,
     clock = Date.now,

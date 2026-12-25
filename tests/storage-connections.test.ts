@@ -68,11 +68,20 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a PostgreSQL outage', () => {
     // The first one may only find that its idle connection was cut.
     for (let index = 0; index < 4; index++) await attempt();
     for (let index = 0; index < 5; index++) expect(await elapsed(attempt)).toBeLessThan(10);
-    await expect(db.executeAtomicTransfer('acc_alice', 'acc_bob', 1)).rejects.toThrow('Circuit Breaker is OPEN');
+    await expect(db.executeAtomicTransfer('acc_alice', 'acc_bob', 1)).rejects.toThrow('PostgreSQL is configured but unavailable');
     expect((await db.healthCheck()).status).toBe('DISCONNECTED');
     proxy.set('forward');
     await expect.poll(async () => (await db.healthCheck()).status, { timeout: 5000 }).toBe('CONNECTED');
     expect((await db.query('SELECT 7 AS n')).rows).toEqual([{ n: 7 }]);
+  });
+
+  it('reports a full pool as unavailable without opening the breaker', async () => {
+    const db = new DualModePostgresAdapter(process.env.TEST_DATABASE_URL, { poolMax: 2, connectTimeoutMs: 300, statementTimeoutMs: 5000 });
+    cleanups.push(() => db.close());
+    const busy = [db.query('SELECT pg_sleep(1.5)'), db.query('SELECT pg_sleep(1.5)')];
+    await Promise.all(Array.from({ length: 5 }, () => expect(db.query('SELECT 1')).rejects.toThrow('PostgreSQL is configured but unavailable')));
+    await Promise.all(busy);
+    expect((await db.query('SELECT 1 AS n')).rows).toEqual([{ n: 1 }]);
   });
 
   it('cancels a slow statement on the server and keeps serving', async () => {

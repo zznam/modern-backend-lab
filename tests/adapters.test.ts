@@ -85,7 +85,7 @@ describe('Configured services must not silently switch data stores', () => {
       if (sql === 'ROLLBACK') throw new Error('Connection terminated');
       return { rows: [] };
     });
-    await expect(db.executeAtomicTransfer('acc_alice', 'missing', 50)).rejects.toThrow('Connection terminated');
+    await expect(db.executeAtomicTransfer('acc_alice', 'missing', 50)).rejects.toMatchObject({ message: 'PostgreSQL is configured but unavailable', cause: { message: 'Connection terminated' } });
     expect(mocks.connection.release).toHaveBeenCalledExactlyOnceWith(true);
   });
   it('lazily connects Redis without requiring a readiness request first', async () => {

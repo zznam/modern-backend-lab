@@ -55,8 +55,10 @@ export function healthRouter(runtime: AppRuntime) {
   });
 
   router.get('/metrics', async (req, res) => {
-    ordersStored.set(orders.count());
-    orderIdempotencyRecords.set(orders.keyCount());
+    // Without its database this metric is unknown. The rest of the page must still be served.
+    const [stored, keys] = await Promise.allSettled([(async () => orders.count())(), (async () => orders.keyCount())()]);
+    ordersStored.set(stored.status === 'fulfilled' ? stored.value : NaN);
+    orderIdempotencyRecords.set(keys.status === 'fulfilled' ? keys.value : NaN);
     for (const [state, count] of Object.entries(postgres.poolStats() ?? {})) dbPoolConnections.set({ state }, count);
     eventLoopLagMs.set(lagSampler.lagMs());
     eventStreamSubscribers.set(eventHub.subscriberCount());
