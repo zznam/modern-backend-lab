@@ -25,18 +25,19 @@ export class DistributedTracer {
     return crypto.randomBytes(8).toString('hex');
   }
 
-  // W3C TraceContext: format `00-${traceId}-${spanId}-01`
-  public static createTraceparent(traceId: string, spanId: string): string {
-    return `00-${traceId}-${spanId}-01`;
+  // W3C TraceContext: format `00-${traceId}-${spanId}-${sampled ? '01' : '00'}`
+  public static createTraceparent(traceId: string, spanId: string, sampled = true): string {
+    return `00-${traceId}-${spanId}-${sampled ? '01' : '00'}`;
   }
 
-  public static parseTraceparent(header: string): { traceId: string; parentSpanId: string } | null {
+  public static parseTraceparent(header: string): { traceId: string; parentSpanId: string; sampled: boolean } | null {
     const parts = header.split('-');
     if (!/^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$/.test(header)
       || /^0+$/.test(parts[1]) || /^0+$/.test(parts[2])) return null;
     return {
       traceId: parts[1],
       parentSpanId: parts[2],
+      sampled: Boolean(parseInt(parts[3], 16) & 1),
     };
   }
 

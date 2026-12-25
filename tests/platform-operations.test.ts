@@ -230,11 +230,11 @@ describe('event stream hub', () => {
     const server = express();
     server.get('/events', hub.handle);
     const base = await listen(server);
-    hub.publish('run', { n: 1 });
-    hub.publish('run', { n: 2 });
-    const resumed = await readEvents(base + '/events', { 'last-event-id': '1' }, 1);
+    const first = hub.publish('run', { n: 1 });
+    const second = hub.publish('run', { n: 2 });
+    const resumed = await readEvents(base + '/events', { 'last-event-id': first }, 1);
     expect(resumed.text).toContain('retry: 3000');
-    expect(resumed.text).toContain('id: 2\nevent: run\ndata: {"n":2}\n\n');
+    expect(resumed.text).toContain('id: ' + second + '\nevent: run\ndata: {"n":2}\n\n');
     expect(resumed.text).not.toContain('"n":1');
     resumed.close();
     // Wait for the subscription itself: an event published before the client connects is not
@@ -244,9 +244,9 @@ describe('event stream hub', () => {
 
     const live = readEvents(base + '/events', {}, 1);
     await subscribers(1);
-    hub.publish('job', { n: 3 });
+    const third = hub.publish('job', { n: 3 });
     const received = await live;
-    expect(received.text).toContain('id: 3\nevent: job\ndata: {"n":3}');
+    expect(received.text).toContain('id: ' + third + '\nevent: job\ndata: {"n":3}');
     received.close();
     await subscribers(0);
 
@@ -337,6 +337,41 @@ describe('experiment jobs', () => {
   }
   const settle = () => new Promise(resolve => setTimeout(resolve, 10));
 
+  it('lists 250 jobs once across completions, tied clocks and a newer submission', async () => {
+    const { queue } = setup({ maxQueued: 300, maxStored: 310, maxPerClient: 300 });
+    const work = definition();
+    const ids = Array.from({ length: 250 }, (_, n) => queue.submit(work, { n }, 'id')!.job.id);
+    const seen: string[] = [];
+    let cursor: number | undefined;
+    do {
+      const page = queue.list({ cursor, limit: 49 });
+      for (const row of page.jobs) {
+        expect(row).not.toHaveProperty('result');
+        seen.push(row.id);
+      }
+      if (cursor === undefined) {
+        await vi.waitFor(() => expect(queue.get(ids[249])?.status).toBe('succeeded'));
+        queue.submit(definition({ id: 'extra' }), {}, 'new');
+      }
+      cursor = page.nextCursor ? Number(page.nextCursor) : undefined;
+    } while (cursor);
+    expect(seen).toEqual(ids.reverse());
+    expect(queue.list({ limit: 1, status: 'succeeded', experimentId: 'demo' }).jobs[0].id).toBe(ids[0]);
+  });
+
+  it('caps waiting jobs, permits replay and gives a second client the next slot', async () => {
+    const { queue } = setup({ maxQueued: 10, maxStored: 20 });
+    const order: number[] = [];
+    const work = definition({ run: p => { order.push(p.n); return p.n; } });
+    const submit = (n: number, client: string) => queue.submit(work, { n }, 'id', String(n), client)!;
+    for (let n = 1; n <= 6; n++) submit(n, 'first');
+    expect(() => submit(7, 'first')).toThrow(/Per-client.*5/);
+    expect(submit(6, 'first').created).toBe(false);
+    expect(submit(8, 'second').job.position).toBe(1);
+    expect(submit(9, 'third').job.position).toBe(2);
+    await vi.waitFor(() => expect(order).toEqual([1, 8, 9, 2, 3, 4, 5, 6]));
+  });
+
   it('queues work behind busy slots in FIFO order and reports positions', async () => {
     const { queue } = setup();
     const gates: Array<() => void> = [];
@@ -417,4 +452,24 @@ describe('logging and configuration', () => {
     expect(loadRuntimeConfig({ NODE_ENV: 'production' }).env).toBe('production');
     expect(loadRuntimeConfig({ JWT_SECRET: 'REPLACE_ME' }).env).toBe('development');
   });
+});
+
+it('tracks latency independently of successful responses and reports when this process started observing', () => {
+  let now = Date.UTC(2026, 0, 1);
+  const tracker = new SloTracker(0.999, () => now);
+  for (let i = 0; i < 100; i++) tracker.record(200, i < 5 ? 300 : 299);
+  tracker.record(200); // Experiment with no latency sample
+  const snapshot = tracker.snapshot();
+  expect(snapshot.observedSince).toBe('2026-01-01T00:00:00.000Z');
+  expect(snapshot.windows[0]).toMatchObject({ requests: 101, availability: 1 });
+  expect(snapshot.alerts.fastBurn).toBe(false);
+  expect(snapshot.latency.alerts).toEqual({ fastBurn: true, slowBurn: true });
+  for (const window of snapshot.latency.windows) {
+    expect(window).toMatchObject({ requests: 100, slow: 5, fractionUnderTarget: 0.95, burnRate: 50 });
+  }
+  now += 6 * 60000;
+  tracker.record(503, 100);
+  expect(tracker.snapshot().latency.alerts.fastBurn).toBe(false);
+  expect(tracker.snapshot().observedSince).toBe(snapshot.observedSince);
+  expect(new SloTracker(0.999, () => now, 400).record(200, 300)).toBe('fast');
 });

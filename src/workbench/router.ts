@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { apiRoutes } from '../routes/api-routes.js';
 import { InputError, integerInput, objectInput } from '../http-validation.js';
 import { sendProblem } from '../platform/problem-details.js';
 import { dataCalculators } from './data.js';
@@ -120,16 +120,16 @@ function runChain(raw: unknown) {
   return { steps: results };
 }
 
-export const workbenchRouter = Router();
+const routes = apiRoutes();
 
-workbenchRouter.post('/chain', (req, res) => { res.json(runChain(req.body)); });
+routes.post('/chain', (req, res) => { res.json(runChain(req.body)); });
 
-workbenchRouter.get('/', (_req, res) => {
+routes.get('/', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.json({ calculators: catalog });
 });
 
-workbenchRouter.post('/:id', (req, res) => {
+routes.post('/:id', (req, res) => {
   const calculator = byId.get(req.params.id);
   if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const inputs = readValues(calculator, req.body);
@@ -137,7 +137,7 @@ workbenchRouter.post('/:id', (req, res) => {
   res.json({ id: calculator.id, inputs, ...calculator.output, value });
 });
 
-workbenchRouter.post('/:id/compare', (req, res) => {
+routes.post('/:id/compare', (req, res) => {
   const calculator = byId.get(req.params.id);
   if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const body = objectInput(req.body, 'Comparison');
@@ -167,3 +167,5 @@ workbenchRouter.post('/:id/compare', (req, res) => {
   });
   res.json({ id: calculator.id, inputs, field: field.key, ...calculator.output, reference, rows });
 });
+
+export const workbenchRouter = routes.build();

@@ -32,7 +32,7 @@ const MINUTE = 60_000;
 const BUCKETS = 360;
 const WINDOWS: Array<[string, number]> = [['5m', 5], ['30m', 30], ['1h', 60], ['6h', 360]];
 
-export class SloTracker {
+class RollingBudget {
   private readonly totals = new Float64Array(BUCKETS);
   private readonly errors = new Float64Array(BUCKETS);
   private readonly minuteOf = new Float64Array(BUCKETS).fill(-1);
@@ -41,7 +41,7 @@ export class SloTracker {
     if (!(objective > 0 && objective < 1)) throw new Error('SLO objective must be between 0 and 1');
   }
 
-  record(statusCode: number): void {
+  record(missed: boolean): void {
     const minute = Math.floor(this.clock() / MINUTE);
     const slot = minute % BUCKETS;
     if (this.minuteOf[slot] !== minute) {
@@ -50,7 +50,7 @@ export class SloTracker {
       this.errors[slot] = 0;
     }
     this.totals[slot]++;
-    if (statusCode >= 500) this.errors[slot]++;
+    if (missed) this.errors[slot]++;
   }
 
   private sum(minutes: number): { requests: number; errors: number } {
@@ -94,4 +94,38 @@ export class SloTracker {
 function round(value: number, digits: number): number {
   const factor = 10 ** digits;
   return Math.round(value * factor) / factor;
+}
+
+export class SloTracker {
+  private readonly observedSince: string;
+  private readonly availability: RollingBudget;
+  private readonly latency: RollingBudget;
+
+  constructor(objective: number, clock: () => number = Date.now, private readonly targetMs = 300) {
+    this.observedSince = new Date(clock()).toISOString();
+    this.availability = new RollingBudget(objective, clock);
+    this.latency = new RollingBudget(0.999, clock);
+  }
+
+  /** Omit duration for experiment execution, persistent streams and untimed observations. */
+  record(statusCode: number, durationMs?: number): 'fast' | 'slow' | undefined {
+    this.availability.record(statusCode >= 500);
+    if (durationMs === undefined) return;
+    const slow = durationMs >= this.targetMs;
+    this.latency.record(slow);
+    return slow ? 'slow' : 'fast';
+  }
+
+  snapshot() {
+    const { windows, ...budget } = this.latency.snapshot();
+    return {
+      ...this.availability.snapshot(),
+      observedSince: this.observedSince,
+      latency: {
+        ...budget, targetMs: this.targetMs,
+        windows: windows.map(({ window, requests, errors, availability, burnRate }) =>
+          ({ window, requests, slow: errors, fractionUnderTarget: availability, burnRate })),
+      },
+    };
+  }
 }

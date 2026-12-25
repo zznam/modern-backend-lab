@@ -123,8 +123,24 @@ export function buildOpenApiDocument(version: string) {
           },
         },
       },
-      '/api/v1/slo': { get: { summary: 'Live availability SLO: per-window availability, burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
+      '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
       '/api/experiments/jobs': {
+        get: {
+          summary: 'Newest retained jobs first, without results',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'cursor', in: 'query', schema: { type: 'string', pattern: '^[0-9]+$' } },
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] } },
+            { name: 'experimentId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            200: ok('Job summaries', { type: 'object', required: ['jobs', 'nextCursor'], properties: {
+              jobs: { type: 'array', items: { $ref: '#/components/schemas/Job', not: { required: ['result'] } } },
+              nextCursor: { type: ['string', 'null'] },
+            } }),
+            400: error('Invalid filter or page'),
+          },
+        },
         post: {
           summary: 'Queue an experiment; the result appears at the returned URL',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
@@ -136,6 +152,12 @@ export function buildOpenApiDocument(version: string) {
         },
       },
       '/api/experiments/jobs/{id}': {
+        delete: {
+          summary: 'Cancel a queued or running job',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          responses: { 200: ok('Cancelled', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' } } }),
+            404: error('Unknown or expired job'), 409: error('Already finished') },
+        },
         get: {
           summary: 'Job status, queue position and, once finished, the result',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
@@ -145,7 +167,7 @@ export function buildOpenApiDocument(version: string) {
       '/api/experiments/events': {
         get: {
           summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
-          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'integer' }, description: 'Replays newer buffered events after a reconnect' }],
+          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID including the server epoch. An unavailable cursor causes a reset event.' }],
           responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
         },
       },
@@ -222,7 +244,7 @@ export function buildOpenApiDocument(version: string) {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
-            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout'] },
+            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] },
             position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
             createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
             cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },
