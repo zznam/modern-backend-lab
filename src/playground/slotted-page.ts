@@ -1,4 +1,4 @@
-import { action, defineLab, intField, textField, reject } from './model.js';
+import { action, defineLab, intField, textField, reject, rule } from './model.js';
 
 const PAGE_BYTES = 128;
 const HEADER_BYTES = 8;
@@ -38,6 +38,13 @@ export const slottedPage = defineLab<Page>({
   id: 'slotted-page', area: 'Storage internals', title: 'Slotted data page',
   description: 'Pack UTF-8 tuples into a 128-byte page. Its 8-byte header and 4-byte slots grow toward payloads allocated from the opposite edge.',
   initial: () => ({ payloadStart: PAGE_BYTES, slots: [], insertReserve: 0 }),
+  invariants: [
+    rule('Records never overlap', s => {
+      const records = s.slots.filter(slot => slot !== null).sort((a, b) => a.offset - b.offset);
+      return records.every((record, i) => record.offset >= (i ? records[i - 1].offset + records[i - 1].bytes : s.payloadStart));
+    }),
+    rule('Each slot records the true length of its value', s => s.slots.every(slot => !slot || slot.bytes === Buffer.byteLength(slot.value))),
+  ],
   actions: [
     pageAction('insert', 'Insert tuple', 'Write text at the free-space boundary and point a vacant or newly allocated slot to it.', [value], (page, args) => {
       const contents = String(args.value);

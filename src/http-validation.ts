@@ -55,6 +55,12 @@ export const EXPERIMENT_PARAM_BOUNDS: Readonly<Record<string, readonly [number, 
   arrivalPerSecond: [1, 1000], serviceMs: [1, 500], poolSize: [1, 128],
   cacheSize: [1, 500], skewTenths: [0, 20],
   writesPerSecond: [10, 5000], fsyncMs: [1, 20], commitMode: [0, 2], windowMs: [1, 50],
+  retryPolicy: [0, 3], loadPercent: [10, 95], faultSeconds: [1, 20],
+  clockSkewMs: [0, 1000], messageDelayMs: [1, 500],
+  shardStrategy: [0, 3], rangeSharding: [0, 1], writePercent: [0, 100],
+  packetLossPercent: [0, 50], isolateLeader: [0, 1], raftSeed: [1, 1000],
+  sequentialKeys: [0, 1], cachePages: [4, 512],
+  members: [5, 30], suspicionRounds: [1, 20], indirectProbes: [0, 3],
 } satisfies Record<string, [number, number]>);
 
 /** Public description of the numeric controls, generated from the same table the validator uses. */

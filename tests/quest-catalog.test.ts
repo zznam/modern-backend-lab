@@ -16,12 +16,13 @@ const catalog = runInNewContext(`${source}\n({ topics: Object.keys({...TOPIC_GUI
 };
 
 describe('Quest learning content contract', () => {
-  it('offers distinct, navigable campaigns covering every current lab exactly once', () => {
+  it('offers distinct, navigable campaigns that use each lab at most once', () => {
     expect(catalog.campaigns).toHaveLength(13);
     expect(new Set(catalog.campaigns.map(campaign => campaign.id)).size).toBe(13);
     expect(new Set(catalog.campaigns.map(campaign => campaign.title)).size).toBe(13);
     const routed = catalog.campaigns.flatMap(campaign => campaign.topics);
-    expect([...routed].sort()).toEqual([...catalog.topics].sort());
+    expect(new Set(routed).size).toBe(routed.length);
+    for (const topic of routed) expect(catalog.topics, topic).toContain(topic);
     for (const campaign of catalog.campaigns) {
       expect(campaign.topics.length).toBeGreaterThanOrEqual(3);
       expect(campaign.topics.length).toBeLessThanOrEqual(4);

@@ -5,6 +5,7 @@ import { WebSocket } from 'ws';
 import { server, startServer } from '../src/server.js';
 import { globalShutdownCoordinator } from '../src/04-devops-reliability/resilience/graceful-shutdown.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../src/http-validation.js';
+import { curriculum, topicIds } from './support/curriculum.js';
 import { runReplicationLab } from '../src/05-advanced-systems/replication-quorums.js';
 
 let base: string;
@@ -52,6 +53,14 @@ describe('server hardening', () => {
     expect(explicit.headers.get('x-correlation-id')).toBe('mine-1');
   });
 
+  it('shows the real trace of the request in the observability lab', async () => {
+    const response = await post('/api/experiments/run', { experimentId: 'observability' });
+    const { data } = await response.json() as { data: { requestTrace: { traceId: string; exported: boolean }; simulatedTrace: { traceId: string } } };
+    expect(response.headers.get('traceparent')!.split('-')[1]).toBe(data.requestTrace.traceId);
+    expect(data.requestTrace.exported).toBe(false);
+    expect(data.simulatedTrace.traceId).not.toBe(data.requestTrace.traceId);
+  });
+
   it('returns RFC 9457 Problem Details to clients that ask for them', async () => {
     const accept = { accept: 'application/problem+json' };
     const missing = await fetch(base + '/no/such/route?q=1', { headers: accept });
@@ -85,14 +94,12 @@ describe('experiment catalog and OpenAPI document', () => {
     const response = await fetch(base + '/api/experiments');
     expect(response.status).toBe(200);
     const catalog = await response.json() as Catalog;
-    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-    const dashboardIds = [...html.matchAll(/data-exp="([^"]+)"/g)].map(match => match[1]);
     const ids = catalog.experiments.map(e => e.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids.length).toBe(52);
-    for (const id of dashboardIds) expect(ids, id).toContain(id);
+    // A difference names the lab that is missing from the dashboard or from the registry.
+    expect([...ids].sort()).toEqual([...topicIds].sort());
     expect(catalog.limits).toEqual({ maxConcurrent: 2, timeoutMs: 30000 });
-    expect(catalog.experiments.filter(e => e.deterministic)).toHaveLength(16);
+    expect(catalog.experiments.filter(e => e.deterministic).map(e => e.id).sort()).toEqual(Object.keys(curriculum.advanced).sort());
     for (const experiment of catalog.experiments) {
       expect(catalog.tracks[experiment.track]).toBeTruthy();
       expect(experiment.resultUrl).toBe(experiment.deterministic ? `/api/experiments/${experiment.id}/result` : null);
@@ -159,6 +166,10 @@ describe('experiment execution', () => {
     ['/api/experiments/no-such-lab/result', 404],
   ])('rejects %s with %i', async (path, status) => {
     expect((await fetch(base + path)).status).toBe(status);
+  });
+
+  it('accepts an even number of nodes for the Raft simulation', async () => {
+    expect((await fetch(base + '/api/experiments/raft-simulation/result?clusterSize=4')).status).toBe(200);
   });
 
   it('keeps experiments with side effects off GET', async () => {

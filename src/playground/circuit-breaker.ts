@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject } from './model.js';
+import { action, choiceField, defineLab, intField, reject, rule } from './model.js';
 
 interface Breaker {
   phase: 'closed' | 'open' | 'half-open';
@@ -53,6 +53,13 @@ export const circuitBreaker = defineLab<Breaker>({
     failures: 0, fallback: 'reject', started: 0, pending: [], generation: 0,
     succeeded: 0, failed: 0, timedOut: 0, blocked: 0, fallbacks: 0,
   }),
+  invariants: [
+    rule('Every request is still pending or has exactly one outcome', s =>
+      s.started === s.pending.length + s.succeeded + s.failed + s.timedOut),
+    rule('An open breaker sends nothing upstream', (s, before) => before.phase !== 'open' || s.phase !== 'open' || s.started === before.started),
+    rule('A half-open breaker allows one probe at a time', s => s.phase !== 'half-open'
+      || s.pending.filter(call => call.generation === s.generation).length <= 1),
+  ],
   actions: [
     op('start', 'Start a request', 'Admit a normal request or one recovery probe. A blocked call never reaches the dependency.', [], s => {
       if (s.phase === 'open' || (s.phase === 'half-open' && s.pending.some(c => c.generation === s.generation))) {

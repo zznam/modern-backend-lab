@@ -49,7 +49,7 @@ The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, an
 
 ## Systems playground
 
-Open **Systems playground** from the dashboard or visit `/playground.html`. Its 25 simulators offer **225 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
+Open **Systems playground** from the dashboard or visit `/playground.html`. Its 27 simulators offer **243 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs. Each simulator also has a challenge with a goal, a step limit and hints; the server checks your solution by replaying it.
 
 | Area | Simulators | Example decisions |
 | --- | --- | --- |
@@ -57,16 +57,17 @@ Open **Systems playground** from the dashboard or visit `/playground.html`. Its 
 | Data management | Ledger transactions, index builder and query planner, schema rollout, versioned object bucket | Roll back to a savepoint, finish an index build, verify a backfill before switching reads, or restore an object version. |
 | Service operations | Staged deployment, incident command, feature flag release, service discovery | Shift canary traffic, assign an incident task, evaluate a targeting rule, or route around an unavailable zone. |
 | Storage internals | Point-in-time recovery, slotted page, LSM tree, buffer pool | Restore to a log position, compact a fragmented page, follow a deletion through compaction, or try to evict a pinned frame. |
-| Traffic management | HTTP cache revalidation, connection pool, circuit breaker recovery | Test a half-open probe, compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
+| Traffic management | HTTP cache revalidation, connection pool, circuit breaker recovery, API gateway policies | Test a half-open probe, see retries trip a breaker, compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
 | Control planes | Cluster scheduler, alert evaluator | Place a workload within node capacity or follow an alert from its first threshold breach to notification. |
 | Message delivery | Transactional outbox, consumer group | Replay a delivery after a relay crash or hand a partition to a new consumer after a rebalance. |
+| Consensus | Replicated log | Deliver, delay or drop each message between three nodes and see which entries survive a crash or a partition. |
 | Operating systems | Buddy allocator, disk elevator | Follow a split block through coalescing or compare disk-head travel for the same request queue. |
 
 Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Undo and Redo revisit the last 20 edits, including imports, branches and resets. Reloading or changing simulators clears the undo history. Each tab keeps its current commands when you reload. Simulations run in memory and use a deterministic starting state.
 
 Use **Export timeline** to download all executed steps and their inputs as JSON. To try a different decision, inspect an earlier step and choose **Export through this step**. Import that file in another tab to continue from the selected state while keeping the original run. A failed import preserves the current timeline.
 
-Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number.
+Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number. `POST /api/playground/:id/challenge` takes the same body and reports whether it solves the challenge.
 
 ```sh
 curl -s http://localhost:4000/api/playground/work-queue/replay \
@@ -76,7 +77,7 @@ curl -s http://localhost:4000/api/playground/work-queue/replay \
 
 ## Engineering workbench
 
-Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 159 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
+Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 160 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
 
 | Engineering area | Calculators | Example decisions |
 | --- | ---: | --- |
@@ -90,6 +91,10 @@ Open **Engineering workbench** from the dashboard or visit `/workbench.html` to 
 For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
 
 Open **Compare input values** below a result to vary one field across 2–12 values. For example, compare round trips of `10, 20, 40, 80` ms and choose **Use** to apply a row. The changes are relative to the current worksheet. The API accepts `POST /api/workbench/:id/compare` with `{"inputs":{"rate":1000,"rtt":40},"field":"rtt","values":[10,20,40,80]}` for the bandwidth-delay product.
+
+To see how an input changes a result, choose **Plot range** in the same panel. It draws 2–100 evenly spaced points, and marks points where the model has no finite result. Move the slider under the chart to read a point, or open the table. In the API, send `"range": {"from": 1, "to": 100, "points": 50}` instead of `values`.
+
+To feed one calculator into another, choose **Start a chain** below a result. A step can use the result of any earlier step whose unit matches the input exactly. A chain has up to eight steps, and its link stores them all. The API is `POST /api/workbench/chain`.
 
 API clients can discover field names, units, bounds, and defaults with `GET /api/workbench`. Post a JSON object to the calculator's endpoint to override individual defaults. The response includes the effective inputs, numeric result, label, and unit.
 
@@ -107,7 +112,7 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 | Rate limiting | Each client address gets a token bucket (120-request burst, 20 requests per second). Over the limit, the API answers 429 with `Retry-After`. Every API response carries `RateLimit-Policy` and `RateLimit` headers. Buckets are stored in a bounded LRU table, so traffic from many addresses cannot exhaust memory. When `REDIS_URL` is set, buckets live in Redis, so all replicas share one limit per client. If Redis fails, a circuit breaker switches to per-process buckets for 5 s at a time, so requests never wait on a dead dependency. |
 | Load shedding | When p99 event-loop delay exceeds 250 ms, the API answers 503 with `Retry-After`. `/api/v1/ready` reports `OVERLOADED` so a load balancer stops routing to the instance. Health, readiness, metrics and static files are never shed. Shedding is off by default on Vercel, which suspends idle instances: the pause would be read as event-loop delay. |
 | Experiment admission | At most 2 experiments compute at once, each with a 30-second deadline. A run past its deadline returns 504. Its slot stays occupied until the computation actually stops. Unknown experiment IDs return 404 without taking a slot. |
-| Result caching | The 16 advanced-systems models are deterministic, so their results are cached by their controls. Identical concurrent runs share one slot and result, with a separate deadline per request. `X-Cache` reports `MISS` for new work, `COALESCED` for waiters, `HIT` for a cached result or `BYPASS` for live labs. Deterministic results carry a strong `ETag`. |
+| Result caching | The advanced-systems models are deterministic, so their results are cached by their controls. Identical concurrent runs share one slot and result, with a separate deadline per request. `X-Cache` reports `MISS` for new work, `COALESCED` for waiters, `HIT` for a cached result or `BYPASS` for live labs. Deterministic results carry a strong `ETag`. |
 | Cacheable GET results | `GET /api/experiments/:id/result?control=value` serves a deterministic result with `Cache-Control: immutable`, so browsers and CDNs can store it. `If-None-Match` returns 304. Experiments with side effects return 405 here and stay POST-only. |
 | Run history | `GET /api/experiments/history?limit=50` lists recent runs, newest first. Each entry has its outcome, cache result, duration, controls and correlation ID. |
 | Error documents | Errors keep the `{ "error": "..." }` body. Send `Accept: application/problem+json` to get an RFC 9457 document with `type`, `title`, `status`, `detail`, `instance` and `correlationId`. |
@@ -155,7 +160,7 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 
 ### Operating it
 
-- **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a unit test in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
+- **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a firing and a quiet case in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
 - **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/policies.yaml`](k8s/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Create `backend-lab-secrets` yourself; the committed values are placeholders that the server refuses.
 - **CI.** Every pull request that changes more than documentation runs the typecheck, the test suite against live PostgreSQL and Redis, and the desktop browser tests. Changes to the image, dependencies, `k8s/` or `infra/` also validate the manifests (kubeconform), check and unit-test the alert rules (promtool), and build the image. CI then starts the image as Kubernetes would (read-only, no capabilities) and checks readiness, compression and security headers, a clean `SIGTERM` exit, and refusal of a placeholder secret. Finally it scans the image for fixable critical CVEs (Trivy). `main` runs all of this plus the mobile browser tests; when several merges land together, only the newest waiting run is kept. CodeQL scans the JavaScript/TypeScript, Python, Go and workflow code every night. Dependabot proposes grouped weekly updates for npm, Actions, Docker and Go.
 
@@ -236,7 +241,7 @@ npm start
 ```
 Then visit: **`http://localhost:4000`**. No external services are required: the lab uses in-memory adapters when database URLs are absent.
 
-The dashboard includes **52 runnable topics**. Search by concept (for example, `raft`, `write skew`, or `watermarks`), filter by difficulty or completion, or choose a guided path: **Backend foundations**, **Distributed correctness**, **Production reliability**, or **Advanced data systems**. Every topic includes a learning objective, prerequisites, mechanics, production considerations, and a practice prompt. The sixteen advanced topics also include adjustable parameters, summary metrics, execution traces, and primary references.
+The dashboard lists every runnable topic; see [how to add a lab](docs/adding-a-lab.md). Search by concept (for example, `raft`, `write skew`, or `watermarks`), filter by difficulty or completion, or choose a guided path: **Backend foundations**, **Distributed correctness**, **Production reliability**, or **Advanced data systems**. Every topic includes a learning objective, prerequisites, mechanics, production considerations, and a practice prompt. The advanced topics also include adjustable parameters, summary metrics, execution traces, and primary references.
 
 The four new data-systems labs include **scenario presets** that populate the controls and explain what to look for before you run. Run an advanced lab twice to compare the previous and current parameters and metrics. Comparisons keep successful runs for each topic in memory during the current page session; reloading clears them.
 
@@ -256,7 +261,7 @@ Open **Learning journey** in the header (or `/#journey`) for:
 - **Achievement showcase:** feature any earned badge at the top of your journey, replace it, or unpin it. Your selection survives reloads. If you undo the completion needed for that badge, it stays hidden until earned again. Section shortcuts let you jump to challenges, review, weekly missions, and achievements while keeping the journey URL.
 - **Skill tracks:** see explored and completed counts for foundations, applied engineering, and advanced systems. Continue at the first unfinished lab, with conflicting filters cleared, or revisit a completed track.
 - **Achievements:** ten milestones with earned/locked filters and visible requirements. New milestones reward a three-day best streak, a weekly claim, exploring all difficulty levels, and five advanced completions. Completion-based badges reflect current progress, including undo; historical streak and claim badges remain earned.
-- **Quest hub:** six tabs add [56 documented gamification features](docs/GAMIFICATION.md), with 13 campaigns covering all 52 labs, 12 knowledge checks, daily featured labs, focus sprints, eight claimable milestones, and seven cosmetic rewards. Personalize a profile, earn coins, organize favorites and a practice queue, rate confidence, write searchable reflections, and inspect mastery, weekly goals, and monthly activity. The lab toolbar opens the current topic's notebook and shows active campaign/sprint progress. Successful runs advance the queue; failed or abandoned requests never advance quests.
+- **Quest hub:** six tabs add [56 documented gamification features](docs/GAMIFICATION.md), with 13 campaigns, 12 knowledge checks, daily featured labs, focus sprints, eight claimable milestones, and seven cosmetic rewards. Personalize a profile, earn coins, organize favorites and a practice queue, rate confidence, write searchable reflections, and inspect mastery, weekly goals, and monthly activity. The lab toolbar opens the current topic's notebook and shows active campaign/sprint progress. Successful runs advance the queue; failed or abandoned requests never advance quests.
 
 **Copy settings link** shares the selected lab’s numeric controls in the URL fragment. For example, `/#lsm-compaction?memtableLimit=2&compaction=0` opens with compaction disabled. Recipients can review settings before selecting Run. Invalid or repeated settings restore the lab defaults. **Copy topic link** always opens the default example.
 
@@ -329,7 +334,7 @@ Run the real browser E2E suite after installing Chromium once:
 npx playwright install chromium
 npm run test:e2e
 ```
-Playwright builds and starts an isolated compiled server on `127.0.0.1:4179`, then exercises all 52 labs and all 30 scenario presets through their UI and real HTTP API. Desktop and mobile flows cover filters, keyboard navigation, completion persistence, campaign and sprint rewards, quizzes, private notes, backup download/import, failure recovery, and narrow layouts. A browser WebSocket test checks the `/ws` upgrade, welcome message, JSON acknowledgement, and connection cleanup. Cancellation and timeout tests deliberately delay a response to verify that abandoned runs earn no progress and can be retried. External font requests are blocked so unavailable font services cannot break local tests. Each test gets fresh browser storage; database URLs are cleared for these simulator-based tests. The live PostgreSQL and Redis tests below validate real storage separately.
+Playwright builds and starts an isolated compiled server on `127.0.0.1:4179`, then exercises every lab and every scenario preset through their UI and real HTTP API. Desktop and mobile flows cover filters, keyboard navigation, completion persistence, campaign and sprint rewards, quizzes, private notes, backup download/import, failure recovery, and narrow layouts. A browser WebSocket test checks the `/ws` upgrade, welcome message, JSON acknowledgement, and connection cleanup. Cancellation and timeout tests deliberately delay a response to verify that abandoned runs earn no progress and can be retried. External font requests are blocked so unavailable font services cannot break local tests. Each test gets fresh browser storage; database URLs are cleared for these simulator-based tests. The live PostgreSQL and Redis tests below validate real storage separately.
 
 Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` to test with installed Google Chrome, or `E2E_PORT=4180 npm run test:e2e` if the default port is occupied. The runner refuses to reuse an existing server. Run `npm run check && npm run test:e2e` for both validation gates. Inspect the HTML report with `npm run test:e2e:report`; failing tests retain screenshots and traces under `test-results/`. CI runs the same desktop/mobile Chromium suite and uploads its report.
 
@@ -392,7 +397,7 @@ docker compose up -d
 - **Web App:** `http://localhost:4000`
 - **Prometheus:** `http://localhost:9090`
 - **Grafana:** `http://localhost:3001` (user: `admin`, pass: `admin`)
-- **Jaeger UI:** `http://localhost:16686` (provisioned for exploration; the lab currently generates local simulated spans and does not export OTLP)
+- **Jaeger UI:** `http://localhost:16686` (receives a span for every request and experiment; the waterfall inside the observability lab is simulated)
 
 Compose ports are published on loopback only. Compose credentials are local examples. `/api/v1/ready` reports each adapter's mode and returns 503 when PostgreSQL is configured but unreachable. Redis is optional: without it the status is `DEGRADED` with 200, rate limits apply per process, and only the live Redis labs fail. Probes within one second share a check, and a check that takes longer than a second counts as a failure. PostgreSQL schema initialization runs before the server accepts requests. Redis connects before live operations; visiting readiness first is unnecessary.
 
@@ -445,7 +450,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ## API behavior and teaching boundaries
 
-- All 52 dashboard navigation items have runnable handlers. Results return after the experiment completes; there is no SSE stream. `/ws` is a separate echo demonstration.
+- Every dashboard topic has a runnable handler. Results return after the experiment completes; there is no SSE stream. `/ws` is a separate echo demonstration.
 - `GET /api/experiments/controls` lists every numeric experiment control as `{ type: 'integer', min, max }`, generated from the table the run endpoint validates against.
 - `POST /api/experiments/run` requires an `experimentId` string and optional object `params`. Numeric controls are checked on the server (up to 80,000 primes, 100 concurrent tasks, 5,000 requests/keys, or 100,000 serialization iterations). At most two experiments run concurrently; additional runs receive 429 and `Retry-After`.
 - Unknown fields in order requests, history queries and experiment runs return 400 with the field name and accepted names. Experiment parameters are checked against the selected lab. A control from a different lab cannot silently change the meaning of a run.
@@ -461,7 +466,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ### Advanced model boundaries and suggested experiments
 
-The advanced labs are deterministic in-memory models with logical schedules; they do not start a consensus cluster, persist an event store, run PostgreSQL SSI, execute real streams, or install live alert rules. Each result includes its model boundary next to the trace.
+The advanced labs are deterministic in-memory models with logical schedules; they do not start a consensus cluster, persist an event store, run PostgreSQL SSI, or execute real streams. The `acid-transactions` lab does run on PostgreSQL when `DATABASE_URL` is set, and the live alert rules are in [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml). Each result includes its model boundary next to the trace.
 
 - **Consensus:** With 5 members, change reachable voters from 2 to 3. A majority is based on fixed membership even when nodes are unavailable. This scripted Raft-inspired scenario begins with equal committed logs; it does not implement arbitrary leader elections, durable votes, or membership changes. See the [Raft paper](https://raft.github.io/raft.pdf).
 - **Fencing:** Compare worker pauses of 999 and 1000 ms against a 1000 ms lease. A newer accepted token fences the stale owner; checking the token must be atomic with the resource write. See [Martin Kleppmann on distributed locking](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html).

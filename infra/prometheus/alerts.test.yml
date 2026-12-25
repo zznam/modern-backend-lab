@@ -104,3 +104,112 @@ tests:
       - eval_time: 25m
         alertname: BackendLabTraceExportFailing
         exp_alerts: []
+
+  # 1% of requests fail for seven hours: ten times the budget. Too slow to page, but it needs a ticket.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="200", instance="a"}'
+        values: '0+99x420'
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="500", instance="a"}'
+        values: '0+1x420'
+    alert_rule_test:
+      - eval_time: 400m
+        alertname: BackendLabErrorBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: API error budget is burning at least 6 times too fast over six hours
+      - eval_time: 400m
+        alertname: BackendLabErrorBudgetFastBurn
+        exp_alerts: []
+
+  # Load just above each remaining threshold.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_rejected_total{reason="rate_limited", instance="a"}'
+        values: '0+600x30'
+      - series: 'experiment_runs_total{experiment="worker-threads", outcome="timeout", cache="NONE", instance="a"}'
+        values: '0+1x30'
+      - series: 'experiment_jobs_queued{instance="a"}'
+        values: '20x30'
+      - series: 'otel_spans_total{result="failed", instance="a"}'
+        values: '0+5x30'
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: BackendLabRateLimitSurge
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: More than 5 requests per second are being rate limited
+              description: A client may be misbehaving or a legitimate integration may need a higher limit.
+      - eval_time: 20m
+        alertname: BackendLabExperimentTimeouts
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: Experiments are exceeding their deadline
+      - eval_time: 10m
+        alertname: BackendLabJobQueueBacklog
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+              instance: a
+            exp_annotations:
+              summary: 'a has a persistent experiment job backlog'
+      - eval_time: 25m
+        alertname: BackendLabTraceExportFailing
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: Spans are being dropped or rejected by the OTLP collector
+
+  # Normal operation: a few refusals, one timeout, a short queue and a healthy scrape.
+  - interval: 1m
+    input_series:
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="200", instance="a"}'
+        values: '0+9999x420'
+      - series: 'http_requests_total{route="/api/experiments/run", status_code="500", instance="a"}'
+        values: '0+1x420'
+      - series: 'http_requests_rejected_total{reason="rate_limited", instance="a"}'
+        values: '0+60x420'
+      - series: 'http_requests_rejected_total{reason="overloaded", instance="a"}'
+        values: '7x420'
+      - series: 'experiment_runs_total{experiment="worker-threads", outcome="timeout", cache="NONE", instance="a"}'
+        values: '0x395 1x25'
+      - series: 'experiment_jobs_queued{instance="a"}'
+        values: '10x420'
+      - series: 'event_loop_lag_ms{instance="a"}'
+        values: '120x420'
+      - series: 'rate_limit_store_fallback_total{instance="a"}'
+        values: '4x420'
+      - series: 'up{job="backend-lab", instance="a"}'
+        values: '1x420'
+    alert_rule_test:
+      - eval_time: 400m
+        alertname: BackendLabErrorBudgetSlowBurn
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabDown
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabLoadShedding
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabEventLoopLag
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabRateLimitSurge
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabExperimentTimeouts
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabJobQueueBacklog
+        exp_alerts: []
+      - eval_time: 400m
+        alertname: BackendLabRateLimitStoreUnavailable
+        exp_alerts: []

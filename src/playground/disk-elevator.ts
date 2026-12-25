@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 
 const LAST_CYLINDER = 199;
 const QUEUE_LIMIT = 16;
@@ -61,6 +61,11 @@ export const diskElevator = defineLab<Disk>({
     head: 50, tick: 0, direction: 'up', policy: 'LOOK', agingTicks: 0,
     queue: [], totalTravel: 0, completed: 0, maxQueueWait: 0, lastService: null,
   }),
+  invariants: [
+    rule('The head never travels farther than the time allows', s => s.totalTravel <= s.tick),
+    rule('Each queued request appears once and arrived in the past', s => new Set(s.queue.map(item => item.id)).size === s.queue.length
+      && s.queue.every(item => item.arrived <= s.tick)),
+  ],
   actions: [
     io('enqueue', 'Enqueue a request', 'Record a request at the current tick. Equal-distance and equal-arrival ties follow insertion order.', [
       requestId, intField('cylinder', 'Target cylinder', 80, 0, LAST_CYLINDER),

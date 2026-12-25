@@ -26,7 +26,8 @@ export const httpRequestDurationSeconds = new client.Histogram({
   name: 'http_request_duration_seconds',
   help: 'HTTP request duration in seconds',
   labelNames: ['method', 'route'],
-  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5],
+  // Experiments may run for 30 seconds. A percentile above the last bucket is reported as that bucket.
+  buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30],
   registers: [metricsRegistry],
 });
 
@@ -42,18 +43,11 @@ export const orderIdempotencyRecords = new client.Gauge({
   registers: [metricsRegistry],
 });
 
-// 3. Gauge: Database Pool Active Connections
-export const dbPoolActiveConnections = new client.Gauge({
-  name: 'db_connection_pool_active',
-  help: 'Number of active database connections currently checked out of pool',
-  registers: [metricsRegistry],
-});
-
-// 4. Counter: Cache Hits & Misses
-export const cacheEventsTotal = new client.Counter({
-  name: 'cache_events_total',
-  help: 'Total cache lookups tagged by hit or miss',
-  labelNames: ['result'], // 'hit' | 'miss'
+// 3. Gauge: PostgreSQL pool. Without a live pool it has no samples, so zero never looks like "idle".
+export const dbPoolConnections = new client.Gauge({
+  name: 'db_pool_connections',
+  help: 'PostgreSQL pool connections: active (checked out), idle, and requests waiting for one',
+  labelNames: ['state'], // 'active' | 'idle' | 'waiting'
   registers: [metricsRegistry],
 });
 

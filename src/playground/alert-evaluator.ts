@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 type Rule = { thresholdMs: number; windowMinutes: number; consecutive: number };
 type Sample = { minute: number; latencyMs: number };
@@ -51,6 +51,12 @@ export const alertEvaluator = defineLab<Monitor>({
     { action: 'record' }, { action: 'evaluate' }, { action: 'record' }, { action: 'evaluate' },
     { action: 'notify' }, { action: 'acknowledge' }, { action: 'record', args: { latencyMs: 50 } },
     { action: 'evaluate' }, { action: 'backtest', args: { consecutive: 1 } },
+  ],
+  invariants: [
+    rule('Samples are kept in time order and never come from the future', s => s.samples.every((sample, i) =>
+      sample.minute <= s.minute && (!i || sample.minute >= s.samples[i - 1].minute))),
+    rule('A notification is sent only while the alert is firing', (s, before) =>
+      s.deliveries.length <= before.deliveries.length || before.lastEvaluation?.status === 'firing'),
   ],
   actions: [
     op('record', 'Record a latency sample', 'Append an observation in the current logical minute. Each sample has equal weight in the window.',

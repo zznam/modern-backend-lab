@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 interface Member { id: string; deadline: number }
 interface Assignment { owner: string | null; position: number; committed: number }
@@ -48,6 +48,13 @@ export const consumerGroup = defineLab<Coordinator>({
   id: 'consumer-group', title: 'Consumer group coordination', area: 'Message delivery',
   description: 'Coordinate independent groups on one three-partition topic. Membership changes revoke all assignments in the affected group. Follow uncommitted reads through a new assignment epoch.',
   initial: () => ({ now: 0, logEnd: [0, 0, 0], groups: [] }),
+  invariants: [
+    rule('A partition belongs to at most one current member', s => s.groups.every(group =>
+      group.partitions.every(partition => partition.owner === null || group.members.some(member => member.id === partition.owner)))),
+    rule('A commit never passes the read position or the end of the log', s => s.groups.every(group =>
+      group.partitions.every((partition, i) => partition.committed <= partition.position && partition.position <= s.logEnd[i]))),
+    rule('A group epoch never goes back', (s, before) => before.groups.every(old => (s.groups.find(g => g.name === old.name)?.epoch ?? -1) >= old.epoch)),
+  ],
   actions: [
     op('append', 'Append a record batch', 'Advance one partition’s log end by the batch size. Every group can read the same offsets.', [
       partitionField, intField('count', 'Record count', 3, 1, 100),
