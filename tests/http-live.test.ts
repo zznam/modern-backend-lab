@@ -1,26 +1,14 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import net from 'node:net';
 import pg from 'pg';
+import { startTcpProxy } from './support/tcp-proxy.js';
 
 // Every run has its own schema so this suite can run beside postgres-live tests.
 describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('HTTP → live PostgreSQL and Redis', () => {
   const schema = `http_e2e_${randomUUID().replaceAll('-', '')}`;
   let admin: pg.Pool;
   let base: string;
-  const redisSockets = new Set<net.Socket>();
-  let redisUp = true;
-  // Stands in front of Redis so a test can cut it off without touching the shared service.
-  const redisProxy = net.createServer(client => {
-    if (!redisUp) { client.destroy(); return; }
-    const target = new URL(process.env.TEST_REDIS_URL!);
-    const upstream = net.connect(Number(target.port || 6379), target.hostname);
-    for (const socket of [client, upstream]) {
-      redisSockets.add(socket);
-      socket.on('error', () => socket.destroy()).on('close', () => { redisSockets.delete(socket); client.destroy(); upstream.destroy(); });
-    }
-    client.pipe(upstream).pipe(client);
-  });
+  let redisProxy: Awaited<ReturnType<typeof startTcpProxy>>;
   let adapters: typeof import('../src/02-api-security-db/adapters/dual-mode-adapters.js');
   let shutdown: typeof import('../src/04-devops-reliability/resilience/graceful-shutdown.js');
 
@@ -30,11 +18,8 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
     const databaseUrl = new URL(process.env.TEST_DATABASE_URL!);
     databaseUrl.searchParams.set('options', `${databaseUrl.searchParams.get('options') || ''} -c search_path=${schema}`.trim());
     vi.stubEnv('DATABASE_URL', databaseUrl.toString());
-    await new Promise<void>(resolve => redisProxy.listen(0, '127.0.0.1', resolve));
-    const redisUrl = new URL(process.env.TEST_REDIS_URL!);
-    redisUrl.hostname = '127.0.0.1';
-    redisUrl.port = String((redisProxy.address() as net.AddressInfo).port);
-    vi.stubEnv('REDIS_URL', redisUrl.toString());
+    redisProxy = await startTcpProxy(process.env.TEST_REDIS_URL!, 6379);
+    vi.stubEnv('REDIS_URL', redisProxy.url);
     const { server, startServer } = await import('../src/server.js');
     adapters = await import('../src/02-api-security-db/adapters/dual-mode-adapters.js');
     shutdown = await import('../src/04-devops-reliability/resilience/graceful-shutdown.js');
@@ -53,7 +38,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
       if (shutdown) expect((await shutdown.globalShutdownCoordinator.triggerShutdown('MANUAL')).success).toBe(true);
     } finally {
       vi.unstubAllEnvs();
-      redisProxy.close();
+      await redisProxy?.close();
       if (admin) {
         try { await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`); }
         finally { await admin.end(); }
@@ -137,8 +122,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
   });
 
   it('keeps serving while Redis is down and reports when it returns', async () => {
-    redisUp = false;
-    for (const socket of redisSockets) socket.destroy();
+    redisProxy.set('refuse');
     try {
       await expect.poll(readiness, { timeout: 4000 }).toMatchObject({ httpStatus: 200, status: 'DEGRADED', adapters: {
         postgres: { status: 'CONNECTED' }, redis: { status: 'DISCONNECTED', required: false },
@@ -146,7 +130,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
       expect((await fetch(`${base}/api/v1/orders?limit=1`)).status).toBe(200);
       expect((await run('acid-transactions')).status).toBe(200);
     } finally {
-      redisUp = true;
+      redisProxy.set('forward');
     }
     await expect.poll(readiness, { timeout: 15_000 }).toMatchObject({ httpStatus: 200, status: 'READY' });
   }, 30_000);

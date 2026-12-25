@@ -149,6 +149,8 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `WS_MAX_CONNECTIONS`, `WS_HEARTBEAT_MS`, `WS_MESSAGES_PER_SECOND`, `WS_MESSAGE_BURST` | `500`, `30000`, `20`, `40` | WebSocket limits |
 | `HSTS_ENABLED` | on in production | Send `Strict-Transport-Security` |
 | `RATE_LIMIT_STORE` | `redis` when `REDIS_URL` is set, else `memory` | Where token buckets live |
+| `PG_POOL_MAX`, `PG_CONNECT_TIMEOUT_MS`, `PG_STATEMENT_TIMEOUT_MS` | `10`, `3000`, `3000` | PostgreSQL connections per process (at least 2) and time limits |
+| `REDIS_KEY_PREFIX` | empty | Put before every Redis key, so environments can share a server. Changing it leaves the old keys behind. |
 | `COMPRESSION_ENABLED`, `COMPRESSION_THRESHOLD_BYTES` | on, `1024` | Response compression |
 | `ACCESS_LOG_ENABLED`, `SLOW_REQUEST_MS` | on (off in tests), `1000` | Per-request logs |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `JAEGER_ENDPOINT` | unset | Trace collector, checked in this order |
@@ -404,6 +406,8 @@ docker compose up -d
 - **Jaeger UI:** `http://localhost:16686` (receives a span for every request and experiment; the waterfall inside the observability lab is simulated)
 
 Compose ports are published on loopback only. Compose credentials are local examples. `/api/v1/ready` reports each adapter's mode and returns 503 when PostgreSQL is configured but unreachable. Redis is optional: without it the status is `DEGRADED` with 200, rate limits apply per process, and only the live Redis labs fail. Probes within one second share a check, and a check that takes longer than a second counts as a failure. PostgreSQL schema initialization runs before the server accepts requests. Redis connects before live operations; visiting readiness first is unnecessary.
+
+After three failed connections in a row, PostgreSQL calls fail at once for a second, then one call tests the database again. Rejected statements and statement timeouts do not count, because they show that the database is answering. A lost Redis connection is restored in the background, at most two seconds between attempts. Until then Redis commands fail at once. A command that was cut off is not sent again, because the server may already have run it.
 
 With no URL, each adapter uses the simulator. With `DATABASE_URL` or `REDIS_URL` configured, failed live operations return errors instead of switching to an unrelated in-memory store. PostgreSQL transfers lock both existing accounts in stable order, validate funds, and roll back simulated failures in the live transaction.
 
