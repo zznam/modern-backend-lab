@@ -7,20 +7,28 @@
  * connections open through proxies. Subscribers are capped, and every stream is closed when the
  * server starts draining so that shutdown is not held up by long-lived connections.
  */
+import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { RingBuffer } from '../01-runtime-systems/data-structures/data-structures.js';
 import { sendProblem } from './problem-details.js';
 
-interface StoredEvent { id: number; event: string; data: string }
+export type Topic = 'run' | 'job';
+interface StoredEvent { id: string; event: Topic; data: string }
+type Listener = (message: StoredEvent) => void;
+export const MAX_PENDING_BYTES = 256 * 1024;
 
 export interface EventStreamOptions {
   maxSubscribers: number;
   heartbeatMs: number;
   replaySize?: number;
+  maxPendingBytes?: number;
+  onDrop?: () => void;
 }
 
 export class EventStreamHub {
   private nextId = 1;
+  private readonly epoch = randomUUID();
+  private readonly listeners = new Set<Listener>();
   private readonly recent: RingBuffer<StoredEvent>;
   private readonly subscribers = new Set<Response>();
   private timer: NodeJS.Timeout | undefined;
@@ -33,10 +41,17 @@ export class EventStreamHub {
     return this.subscribers.size;
   }
 
-  publish(event: string, payload: unknown): number {
-    const stored = { id: this.nextId++, event, data: JSON.stringify(payload) };
+  subscribe(listener: Listener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  publish(event: Topic, payload: unknown): string {
+    const stored = { id: this.epoch + ":" + this.nextId++, event, data: JSON.stringify(payload) };
     this.recent.enqueue(stored);
-    for (const res of this.subscribers) res.write(format(stored));
+    const frame = format(stored);
+    for (const res of this.subscribers) this.write(res, frame);
+    for (const listener of this.listeners) listener(stored);
     return stored.id;
   }
 
@@ -54,20 +69,42 @@ export class EventStreamHub {
     // Ask nginx-style proxies not to buffer the stream.
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
-    res.write(`retry: 3000\n\n`);
-
-    const lastEventId = Number(req.headers['last-event-id']);
-    if (Number.isSafeInteger(lastEventId) && lastEventId > 0) {
-      for (const stored of this.recent.toArray()) if (stored.id > lastEventId) res.write(format(stored));
-    }
-
     this.subscribers.add(res);
+    res.once('close', () => this.remove(res));
+    if (!this.write(res, 'retry: 3000\n\n')) return;
+
+    const cursor = req.headers['last-event-id'];
+    if (cursor) {
+      const history = this.recent.toArray();
+      const index = history.findIndex(item => item.id === cursor);
+      if (index === -1) {
+        // An empty id clears EventSource's cursor. The client must reload its snapshot.
+        if (!this.write(res, 'id:\nevent: reset\ndata: {"reason":"history-unavailable"}\n\n')) return;
+      } else {
+        for (const stored of history.slice(index + 1)) if (!this.write(res, format(stored))) return;
+      }
+    }
     this.ensureHeartbeat();
-    res.once('close', () => {
-      this.subscribers.delete(res);
-      if (this.subscribers.size === 0 && this.timer) { clearInterval(this.timer); this.timer = undefined; }
-    });
   };
+
+  private remove(res: Response): void {
+    this.subscribers.delete(res);
+    if (!this.subscribers.size && this.timer) { clearInterval(this.timer); this.timer = undefined; }
+  }
+
+  private write(res: Response, frame: string): boolean {
+    const limit = this.options.maxPendingBytes ?? MAX_PENDING_BYTES;
+    if (res.destroyed) { this.remove(res); return false; }
+    if (res.writableLength + Buffer.byteLength(frame) <= limit) {
+      // A false write means backpressure. Continue only within our bounded queue.
+      const accepted = res.write(frame);
+      if (accepted || res.writableLength <= limit) return true;
+    }
+    this.remove(res);
+    this.options.onDrop?.();
+    res.destroy();
+    return false;
+  }
 
   /** Ends every open stream; clients reconnect elsewhere with their last event ID. */
   closeAll(): void {
@@ -79,7 +116,7 @@ export class EventStreamHub {
   private ensureHeartbeat(): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      for (const res of this.subscribers) res.write(': heartbeat\n\n');
+      for (const res of this.subscribers) this.write(res, ': heartbeat\n\n');
     }, this.options.heartbeatMs);
     this.timer.unref();
   }

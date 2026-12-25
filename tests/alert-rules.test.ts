@@ -17,7 +17,7 @@ it('only references metrics the server exports', async () => {
   const referenced = new Set([...expressions.matchAll(/\b[a-z_][a-z0-9_]*\b/g)].map(match => match[0]).filter(name => !keywords.has(name)));
   expect([...referenced].sort()).toEqual([
     'event_loop_lag_ms', 'experiment_jobs_queued', 'experiment_runs_total', 'http_requests_rejected_total',
-    'http_requests_total', 'otel_spans_total', 'rate_limit_store_fallback_total',
+    'http_requests_total', 'otel_spans_total', 'rate_limit_store_fallback_total', 'slo_latency_requests_total',
   ]);
   for (const name of referenced) expect(exported, name).toContain(name);
 });

@@ -1,0 +1,48 @@
+:root {
+  color-scheme: dark;
+  --bg: #0e1623; --surface: #172336; --line: #34445c; --ink: #edf3fa;
+  --muted: #b2c3d9; --accent: #80e8ce; --warning: #ffd283;
+  font: 16px/1.5 'Plus Jakarta Sans', system-ui, sans-serif;
+  background: var(--bg); color: var(--ink);
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f3f7fa; --surface: white; --line: #c8d4df; --ink: #12223b;
+    --muted: #425973; --accent: #006657; --warning: #874100;
+  }
+}
+* { box-sizing: border-box; }
+body, h1, h2, p, dl, dd, ol { margin: 0; }
+header { border-bottom: 1px solid var(--line); }
+nav, main { width: min(1100px, 92%); margin: auto; }
+nav, .heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem; }
+nav { padding: 1rem 0; }
+a, #connection, dd { color: var(--accent); }
+a { text-underline-offset: .25em; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+main { padding: 2rem 0 4rem; font-variant-numeric: tabular-nums; }
+h1 { font-size: clamp(1.8rem, 5vw, 2.6rem); letter-spacing: -.04em; }
+h2 { font-size: 1.1rem; margin-bottom: .75rem; }
+p, dt, time, th { font-size: .86rem; color: var(--muted); }
+#connection { font-weight: 700; }
+#connection.stale { color: var(--warning); }
+section { margin-top: 2rem; min-width: 0; }
+dl, .split { display: grid; gap: 1rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
+dl { grid-template-columns: repeat(4,minmax(0,1fr)); }
+dl div, .scroll, ol { background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; }
+dl div { padding: 1rem; }
+dd { margin-top: .4rem; font-weight: 700; font-size: clamp(1rem, 2vw, 1.35rem); overflow-wrap: anywhere; }
+.scroll { overflow: auto; margin: .75rem 0; }
+table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+th, td { text-align: right; padding: .7rem 1rem; }
+th:first-child { text-align: left; }
+ol { list-style: none; padding: 0; }
+li { display: flex; align-items: baseline; gap: .75rem; padding: .9rem; font-size: .9rem; overflow-wrap: anywhere; }
+li + li, tbody tr { border-top: 1px solid var(--line); }
+time { flex: none; font-family: monospace; }
+@media (max-width: 760px) {
+  dl { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .5rem; }
+  .split { display: block; }
+  dl div { padding: .75rem; }
+}

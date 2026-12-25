@@ -114,8 +114,14 @@ body {
   color: var(--text-dim);
 }
 
-.system-status {
+.metrics-quick-bar, .system-status {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.system-status {
+  justify-content: flex-end;
   align-items: center;
   gap: 16px;
 }
@@ -148,6 +154,7 @@ body {
 }
 
 .nav-btn {
+  white-space: nowrap;
   background-color: var(--bg-tertiary);
   color: var(--text-muted);
   border: 1px solid var(--border-color);

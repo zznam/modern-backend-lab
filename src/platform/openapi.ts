@@ -123,7 +123,7 @@ export function buildOpenApiDocument(version: string) {
           },
         },
       },
-      '/api/v1/slo': { get: { summary: 'Live availability SLO: per-window availability, burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
+      '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
       '/api/experiments/jobs': {
         post: {
           summary: 'Queue an experiment; the result appears at the returned URL',
@@ -145,7 +145,7 @@ export function buildOpenApiDocument(version: string) {
       '/api/experiments/events': {
         get: {
           summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
-          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'integer' }, description: 'Replays newer buffered events after a reconnect' }],
+          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID including the server epoch. An unavailable cursor causes a reset event.' }],
           responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
         },
       },

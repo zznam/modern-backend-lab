@@ -16,6 +16,7 @@ export const SpanStatus = { UNSET: 0, OK: 1, ERROR: 2 } as const;
 
 export interface SpanRecord {
   traceId: string;
+  traceState?: string;
   spanId: string;
   parentSpanId: string | null;
   name: string;
@@ -115,6 +116,7 @@ export class OtlpTraceExporter {
           scope: { name: 'modern-backend-lab/http' },
           spans: spans.map(span => ({
             traceId: span.traceId,
+            traceState: span.traceState,
             spanId: span.spanId,
             ...(span.parentSpanId ? { parentSpanId: span.parentSpanId } : {}),
             name: span.name,
