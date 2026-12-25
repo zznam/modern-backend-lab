@@ -8,7 +8,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A03-01](#a03-01) | Versioned schema migrations | M | [A02-01](A02-http-api.md#a02-01) | todo |
+| [A03-01](#a03-01) | Versioned schema migrations | M | [A02-01](A02-http-api.md#a02-01) | review [#102](https://github.com/zznam/modern-backend-lab/pull/102) |
 | [A03-02](#a03-02) | Store orders in PostgreSQL | M | [A03-01](#a03-01), [A02-05](A02-http-api.md#a02-05), [A02-06](A02-http-api.md#a02-06) | todo |
 | [A03-03](#a03-03) | Make idempotency keys durable | M | [A03-02](#a03-02) | todo |
 | [A03-04](#a03-04) | Share jobs between replicas | L | [A03-10](#a03-10) | todo |
