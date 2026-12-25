@@ -433,7 +433,7 @@ With no URL, each adapter uses the simulator. With `DATABASE_URL` or `REDIS_URL`
 Optional environment variables:
 - `DATABASE_URL`: PostgreSQL connection string; omitted for the ACID simulator.
 - `REDIS_URL`: Redis connection string; omitted for the Redis simulator.
-- `JWT_SECRET`: signing key for the token lab. If omitted, a random process-local key is generated; tokens are not portable across restarts.
+- `JWT_SECRET`: the token lab derives its ES256 signing key from this. If omitted, each run uses a new random key.
 - `LOG_LEVEL`: Pino verbosity, default `info`.
 - `HOST`, `PORT`: listening address and port.
 

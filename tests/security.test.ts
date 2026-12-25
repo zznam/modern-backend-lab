@@ -6,35 +6,35 @@ import { IdempotencyStore } from '../src/02-api-security-db/rest-standards/idemp
 
 describe('Pillar 2: Security & Authentication', () => {
   describe('Authentication & Token Rotation', () => {
-    it('Creates and validates stateful sessions', () => {
+    it('Creates and validates stateful sessions', async () => {
       const auth = new AuthService();
-      const { sessionId, cookieHeader } = auth.createSession('usr_123', 'test@example.com');
+      const { sessionId, cookieHeader } = await auth.createSession('usr_123', 'test@example.com');
       expect(cookieHeader).toContain('HttpOnly');
       expect(cookieHeader).toContain('SameSite=Strict');
 
-      const session = auth.validateSession(sessionId);
+      const session = await auth.validateSession(sessionId);
       expect(session?.userId).toBe('usr_123');
 
-      auth.revokeSession(sessionId);
-      expect(auth.validateSession(sessionId)).toBeNull();
+      await auth.revokeSession(sessionId);
+      expect(await auth.validateSession(sessionId)).toBeNull();
     });
 
-    it('Rotates Refresh Tokens and triggers Replay Attack Detection upon token reuse', () => {
+    it('Rotates Refresh Tokens and triggers Replay Attack Detection upon token reuse', async () => {
       const auth = new AuthService();
-      const initial = auth.issueTokenPair('usr_1', 'user@example.com');
+      const initial = await auth.issueTokenPair('usr_1', 'user@example.com');
 
       // Valid rotation 1
-      const rot1 = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
+      const rot1 = await auth.rotateRefreshToken(initial.refreshToken);
+      if (!rot1.success) throw new Error(rot1.error);
       expect(rot1.success).toBe(true);
       expect(rot1.refreshToken).toBeDefined();
 
       // Attacker replays old invalidated refresh token!
-      const replayAttempt = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
-      expect(replayAttempt.success).toBe(false);
-      expect(replayAttempt.error).toContain('Refresh token reuse detected');
+      const replayAttempt = await auth.rotateRefreshToken(initial.refreshToken);
+      expect(replayAttempt).toMatchObject({ success: false, error: expect.stringContaining('Refresh token reuse detected') });
 
       // Legitimate user's new token should ALSO now be revoked to protect the account!
-      const legitimateNextTry = auth.rotateRefreshToken(rot1.refreshToken!, 'user@example.com');
+      const legitimateNextTry = await auth.rotateRefreshToken(rot1.refreshToken);
       expect(legitimateNextTry.success).toBe(false);
     });
 
