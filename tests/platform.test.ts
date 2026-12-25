@@ -46,6 +46,11 @@ describe('runtime configuration', () => {
     expect(loadRuntimeConfig({ NODE_ENV: 'production' }).hsts).toBe(true);
     expect(loadRuntimeConfig({ VERCEL: '1' }).trustProxyHops).toBe(1);
     expect(loadRuntimeConfig({ VERCEL: '1', TRUST_PROXY_HOPS: '0' }).trustProxyHops).toBe(0);
+    // Vercel suspends the process between requests, which reads as event-loop delay: shedding there
+    // answered every API request on an idle site with 503.
+    expect(loadRuntimeConfig({ VERCEL: '1', NODE_ENV: 'production' }).loadShedding.enabled).toBe(false);
+    expect(loadRuntimeConfig({ VERCEL: '1', LOAD_SHEDDING_ENABLED: 'true' }).loadShedding.enabled).toBe(true);
+    expect(loadRuntimeConfig({ NODE_ENV: 'production' }).loadShedding.enabled).toBe(true);
   });
 
   it('parses overrides, including booleans written in several ways', () => {
