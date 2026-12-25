@@ -1,0 +1,103 @@
+import { type Request } from 'express';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
+import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
+import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
+import { createRateLimiter } from './platform/rate-limit.js';
+import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
+import { OtlpTraceExporter } from './platform/otlp-exporter.js';
+import { SloTracker } from './platform/slo-tracker.js';
+import { EventStreamHub } from './platform/event-stream.js';
+import { RedisBucketStore } from './platform/redis-bucket-store.js';
+import { ExperimentRunner } from './experiments/runner.js';
+import { ExperimentJobQueue } from './experiments/jobs.js';
+import { GracefulShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
+import { type RuntimeConfig } from './platform/config.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, '..');
+
+function packageVersion(): string {
+  try { return JSON.parse(readFileSync(path.join(projectRoot, 'package.json'), 'utf8')).version ?? '0.0.0'; } catch { return '0.0.0'; }
+}
+
+export interface AppDependencies {
+  shutdown?: GracefulShutdownCoordinator;
+  orders?: OrderDatabase;
+  postgres?: typeof globalPostgresAdapter;
+  redis?: typeof globalRedisAdapter;
+  openWebSockets?: () => number;
+  clock?: () => number;
+}
+
+export function createRuntime(config: RuntimeConfig, dependencies: AppDependencies) {
+  const {
+    shutdown = new GracefulShutdownCoordinator(),
+    orders = new OrderDatabase(undefined, config.ordersMaxStored),
+    postgres = globalPostgresAdapter,
+    redis = globalRedisAdapter,
+    openWebSockets = () => 0,
+    clock = Date.now,
+  } = dependencies;
+  const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
+    ...config.tracing,
+    endpoint: config.tracing.endpoint,
+    serviceVersion: packageVersion(),
+    onResult: (result, count) => otelSpansTotal.inc({ result }, count),
+  }) : null;
+  const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000, clock, config.slo.latencyMs);
+  const eventHub = new EventStreamHub(config.events);
+
+  const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
+  const isApi = (req: Request) => req.path.startsWith('/api/');
+
+  const lagSampler = createEventLoopLagSampler();
+  const loadShedder = createLoadShedder({
+    enabled: config.loadShedding.enabled,
+    maxLagMs: config.loadShedding.maxEventLoopLagMs,
+    sampler: lagSampler,
+    // Probes must keep answering while shedding, and static files are cheap to serve.
+    exempt: req => isProbe(req) || !isApi(req),
+    onShed: () => httpRequestsRejectedTotal.inc({ reason: 'overloaded' }),
+  });
+  const rateLimiter = createRateLimiter({
+    clock,
+    burst: config.rateLimit.burst,
+    refillPerSecond: config.rateLimit.refillPerSecond,
+    maxClients: config.rateLimit.maxClients,
+    skip: req => !config.rateLimit.enabled || isProbe(req) || !isApi(req),
+    onReject: () => httpRequestsRejectedTotal.inc({ reason: 'rate_limited' }),
+    store: config.rateLimit.store === 'redis' ? new RedisBucketStore(redis) : undefined,
+    onStoreFallback: () => rateLimitStoreFallbackTotal.inc(),
+  });
+  const experimentRunner = new ExperimentRunner({
+    ...config.experiments,
+    onFinish: (entry, computeSeconds) => {
+      experimentRunsTotal.inc({ experiment: entry.experimentId, outcome: entry.outcome, cache: entry.cache ?? 'NONE' });
+      if (computeSeconds !== null) experimentDurationSeconds.observe({ experiment: entry.experimentId }, computeSeconds);
+      eventHub.publish('run', entry);
+    },
+  });
+  const jobQueue = new ExperimentJobQueue(experimentRunner, {
+    ...config.jobs,
+    onChange: job => {
+      experimentJobsQueued.set(jobQueue?.queuedCount() ?? 0);
+      // Results can be large; subscribers fetch them from the job URL.
+      const { result: _result, ...summary } = job;
+      eventHub.publish('job', { ...summary, url: `/api/experiments/jobs/${job.id}` });
+    },
+  });
+  shutdown.onDrainStart(() => eventHub.closeAll());
+
+  shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
+  if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
+  return {
+    config, shutdown, orders, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
+    isProbe, isApi, lagSampler, loadShedder, rateLimiter, experimentRunner, jobQueue, packageVersion,
+  };
+}
+
+export type AppRuntime = ReturnType<typeof createRuntime>;
