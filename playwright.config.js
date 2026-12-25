@@ -28,6 +28,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never', outputFolder: remoteURL ? 'playwright-report-live' : 'playwright-report' }]],
   use: {
     baseURL,
+    // Route handlers in tests cannot see requests that a service worker answers. offline.spec.js allows it.
+    serviceWorkers: 'block',
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     // Protected runs use a scoped bypass cookie; traces can contain credentials.
     trace: process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? 'off' : 'retain-on-failure',

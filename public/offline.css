@@ -1,0 +1,6 @@
+#update-notice { position: fixed; z-index: 1000; inset: auto 1rem 1rem auto; max-width: min(24rem, calc(100vw - 2rem)); padding: 1rem; border: 1px solid #72849a; border-radius: 8px; background: #182235; color: #e8eef7; box-shadow: 0 8px 30px rgb(0 0 0 / .45); font: 15px/1.5 'Plus Jakarta Sans', system-ui, sans-serif; }
+#update-notice p { margin: 0 0 .75rem; }
+#update-notice div { display: flex; flex-wrap: wrap; gap: .5rem; }
+#update-notice button { min-height: 40px; padding: .4rem .9rem; border: 1px solid #72849a; border-radius: 5px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+#update-notice button:first-child { border-color: #9fe6ce; background: #9fe6ce; color: #10231e; font-weight: 700; }
+#update-notice button:focus-visible { outline: 2px solid #9fe6ce; outline-offset: 3px; }
