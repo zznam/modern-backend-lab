@@ -1,4 +1,4 @@
-import { action, defineLab, intField, MAX_STEPS, reject, textField, type Lab } from './model.js';
+import { action, defineLab, intField, MAX_STEPS, reject, textField, type Lab, rule } from './model.js';
 import { slottedPage } from './slotted-page.js';
 
 interface Row { key: string; value: string }
@@ -67,6 +67,13 @@ const pointInTimeRecovery = defineLab<Recovery>({
   id: 'point-in-time-recovery', area: 'Storage internals', title: 'Point-in-time recovery',
   description: 'Rebuild rows from an off-disk base backup and archived writes. Each committed change advances one log sequence number (LSN).',
   initial: () => ({ primary: [], lastLsn: 0, localWal: [], archive: [], backups: [], copy: null }),
+  invariants: [
+    rule('A restored copy never replays past its target', s => !s.copy || s.copy.appliedThrough <= s.copy.target),
+    rule('Log records keep one order across local and archived files', s => {
+      const lsns = [...s.archive, ...s.localWal].map(record => record.lsn);
+      return lsns.every((lsn, i) => lsn <= s.lastLsn && (!i || lsn > lsns[i - 1]));
+    }),
+  ],
   actions: [
     recoveryAction('put-row', 'Commit row value', 'Insert or replace a row on the primary and append its change to the local WAL.', [
       key, textField('value', 'Row value', 'pending'),

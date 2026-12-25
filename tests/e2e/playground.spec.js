@@ -244,3 +244,21 @@ test('undo a branch, retry a failed redo and recover a cleared timeline', async 
   await expect(page.locator('#step')).toHaveValue('6');
   await expect(undo).toBeDisabled();
 });
+
+test('list the rules of a simulator and point to the step that broke one', async ({ page }) => {
+  await page.route('**/api/playground/ledger-transactions/replay', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.steps[1].violations = ['Savepoints exist only inside a transaction'];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/playground.html#ledger-transactions');
+  await page.getByText('Rules checked at every step', { exact: true }).click();
+  await expect(page.locator('#invariants li')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#violations')).toBeHidden();
+  await expect(page.locator('#step option').nth(2)).toContainText('(rule broken)');
+  await page.getByLabel('Inspect a step').selectOption('2');
+  await expect(page.getByRole('alert')).toHaveText('This step broke a rule: Savepoints exist only inside a transaction.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

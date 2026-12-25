@@ -9,6 +9,7 @@ legend { padding: 0; font-weight: 700; font-size: 1.4rem; letter-spacing: -.02em
 .timeline { border-top: 3px solid var(--mint); }
 .timeline-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
 #observation { margin: 1rem 0; overflow-wrap: anywhere; }
+#violations { margin: 1rem 0; padding: .7rem .9rem; border-left: 3px solid currentColor; font-weight: 650; overflow-wrap: anywhere; }
 details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
 summary { cursor: pointer; font-weight: 650; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; padding: .8rem; border-radius: 4px; background: var(--bg); font: .86rem/1.5 ui-monospace, monospace; }

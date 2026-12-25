@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 import type { Lab } from './model.js';
 
 type Candidate = {
@@ -23,6 +23,11 @@ const deployment = defineLab<Deployment>({
   id: 'staged-deployment', title: 'Staged deployment', area: 'Service operations',
   description: 'Release a candidate beside a stable version. Probe it, steer requests by traffic bucket, and recover from a failed rollout.',
   initial: () => ({ stable: 'v1', previous: null, candidate: null, lastRequest: null }),
+  invariants: [
+    rule('A staged version receives no traffic', s => s.candidate?.phase !== 'staged' || s.candidate.trafficPercent === 0),
+    rule('Only a version that passed its probe becomes stable', (s, before) =>
+      s.stable === before.stable || s.stable === before.previous || (s.stable === before.candidate?.version && before.candidate.probe === 'pass')),
+  ],
   actions: [
     deploy('stage', 'Stage a version', 'Prepare a separate candidate with zero traffic.', [textField('version', 'Candidate version', 'v2')], (s, a) => {
       const version = String(a.version);
@@ -115,6 +120,12 @@ const incident = defineLab<IncidentDesk>({
   id: 'incident-command', title: 'Incident command', area: 'Service operations',
   description: 'Coordinate responders during an outage. Establish ownership, record customer impact, and verify mitigation before closing the incident.',
   initial: () => ({ incident: null }),
+  invariants: [
+    rule('An incident closes only after it was mitigated and its tasks are done', s => !s.incident
+      || !['resolved', 'reviewed'].includes(s.incident.phase) || (s.incident.mitigation !== null && s.incident.tasks.every(task => task.done))),
+    rule('A finished task stays finished', (s, before) => !before.incident || before.incident.summary !== s.incident?.summary
+      || before.incident.tasks.every(old => !old.done || s.incident!.tasks.find(task => task.id === old.id)?.done)),
+  ],
   actions: [
     respond('declare', 'Declare an incident', 'Open a response record with a concise symptom.', [textField('summary', 'Observed symptom', 'Checkout requests are timing out')], (s, a) => {
       if (s.incident) reject('This timeline already contains an incident.');
@@ -210,6 +221,11 @@ const flags = defineLab<FlagConsole>({
   id: 'flag-release', title: 'Feature flag release', area: 'Service operations',
   description: 'Release a flag to selected users, cohorts, or stable percentage buckets. Evaluate decisions and disable exposure during a rollback.',
   initial: () => ({ flag: null, lastDecision: null }),
+  invariants: [
+    rule('A retired flag keeps no targeting rules', s => s.flag?.phase !== 'retired'
+      || (s.flag.rollout === 0 && !s.flag.cohorts.length && !s.flag.pins.length)),
+    rule('A subject has at most one pin', s => !s.flag || new Set(s.flag.pins.map(pin => pin.subject)).size === s.flag.pins.length),
+  ],
   actions: [
     flagAction('create', 'Create a release flag', 'Start a draft flag with zero exposure.', [textField('key', 'Flag key', 'new-checkout')], (s, a) => {
       if (s.flag) reject('This timeline already contains a flag.');
@@ -316,6 +332,14 @@ const discovery = defineLab<Discovery>({
   id: 'service-discovery', title: 'Service discovery', area: 'Service operations',
   description: 'Manage leased service endpoints. Route through healthy instances, isolate a zone, and watch stale registrations leave the eligible set.',
   initial: () => ({ clock: 0, endpoints: [], unavailableZones: [], policy: 'local-first', lastRoute: null }),
+  invariants: [
+    rule('An instance is registered at most once', s => new Set(s.endpoints.map(endpoint => endpoint.id)).size === s.endpoints.length),
+    rule('A new route goes to a healthy, leased endpoint that is not draining', (s, before) => {
+      if (!s.lastRoute?.endpoint || JSON.stringify(s.lastRoute) === JSON.stringify(before.lastRoute)) return true;
+      const target = s.endpoints.find(endpoint => endpoint.id === s.lastRoute!.endpoint);
+      return target?.health === 'pass' && target.expiresAt > s.clock && !target.draining && !s.unavailableZones.includes(target.zone);
+    }),
+  ],
   actions: [
     discover('register', 'Register an instance', 'Announce an endpoint with a three-tick lease. An expired registration can be replaced.',
       [endpointField, zoneField], (s, a) => {

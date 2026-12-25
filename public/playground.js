@@ -102,6 +102,9 @@ function inspect() {
   const step = steps[position - 1];
   get('observation').textContent = step?.observation || 'Initial state. Choose an operation or run the guided example.';
   get('state').textContent = JSON.stringify(state, null, 2);
+  const violations = step?.violations ?? [];
+  get('violations').hidden = !violations.length;
+  get('violations').textContent = violations.length ? `This step broke a rule: ${violations.join('; ')}.` : '';
   get('changes').hidden = !step;
   get('inputs').hidden = !step || !Object.keys(step.args).length;
   if (step) {
@@ -121,7 +124,7 @@ function inspect() {
 }
 function timeline() {
   const names = new Map(lab.actions.map(a => [a.id, a.title]));
-  const options = steps.map((step, index) => new Option(`${index + 1}. ${names.get(step.action)}`, index + 1));
+  const options = steps.map((step, index) => new Option(`${index + 1}. ${names.get(step.action)}${step.violations ? ' (rule broken)' : ''}`, index + 1));
   get('step').replaceChildren(new Option('0. Initial state', 0), ...options);
   get('step').value = position;
   inspect();
@@ -198,6 +201,7 @@ function navigate(focus) {
     get('status').textContent = '';
     get('save-note').textContent = 'This tab keeps your timeline when you reload.';
     get('operation').replaceChildren(...lab.actions.map(a => new Option(a.title, a.id)));
+    get('invariants').replaceChildren(...lab.invariants.map(name => node('li', name)));
     fields(); timeline(); restore();
   } else {
     directory();
