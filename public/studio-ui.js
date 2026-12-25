@@ -265,4 +265,6 @@
   document.addEventListener('keydown',event=>{const editing=['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName);if(event.key==='/'&&!editing&&!$('#studio-dialog').open){event.preventDefault();$('#workspace-search')?.focus();}if(event.altKey&&event.key.toLowerCase()==='n'&&!editing&&editable.includes(view)&&!$('#studio-dialog').open){event.preventDefault();editor(view);}});
   setInterval(()=>{const e=store.state.activeExam;if(!e?.deadline)return;if(Date.now()>=e.deadline){store.examAction('tick');if($('#studio-dialog').open && reviewedExam)$('#studio-dialog').close();render();message('Time is up. Your saved answers were submitted.');}else if($('#exam-clock'))$('#exam-clock').textContent=`${Math.ceil((e.deadline-Date.now())/1000)} seconds remaining`;},1000);
   route();
+  // An open dialog can hold text that is not saved yet.
+  window.addEventListener('backend-lab:before-update', event => { if ($('#studio-dialog').open) event.preventDefault(); });
 })();
