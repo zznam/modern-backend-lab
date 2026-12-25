@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 interface Entry { key: string; value: string | null; sequence: number }
 interface Run { id: number; entries: Entry[] }
@@ -50,6 +50,19 @@ export const lsmTree = defineLab<Tree>({
   id: 'lsm-tree', area: 'Storage internals', title: 'Log-structured merge tree',
   description: 'Trace values and tombstones through two eight-key memtables and up to eight sorted disk runs. Each table retains its newest write per key. Readers see current values only.',
   initial: () => ({ sequence: 0, nextRunId: 1, active: [], frozen: null, runs: [] }),
+  invariants: [
+    rule('Freezing, flushing and compacting never change what a read returns', (s, before) => {
+      const visible = (tree: typeof s) => {
+        const newest = new Map<string, { value: string | null; sequence: number }>();
+        for (const entry of [tree.active, tree.frozen ?? [], ...tree.runs.map(run => run.entries)].flat()) {
+          if ((newest.get(entry.key)?.sequence ?? -1) < entry.sequence) newest.set(entry.key, entry);
+        }
+        return JSON.stringify([...newest].filter(([, entry]) => entry.value !== null).map(([key, entry]) => [key, entry.value]).sort());
+      };
+      return s.sequence !== before.sequence || visible(s) === visible(before);
+    }),
+    rule('A run holds one version of each key', s => s.runs.every(run => new Set(run.entries.map(entry => entry.key)).size === run.entries.length)),
+  ],
   actions: [
     op('put', 'Put a value', 'Insert or replace one key in the active memtable. Its write sequence wins over older copies.',
       [key, textField('value', 'Value', 'red')], (s, a) => append(s, String(a.key), String(a.value))),

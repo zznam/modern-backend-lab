@@ -159,16 +159,21 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
       '/api/workbench/{id}': { post: { summary: 'Run a calculator', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object' }) }, responses: { 200: ok('Result'), 400: error('Invalid input'), 404: error('Unknown calculator') } } },
+      '/api/workbench/chain': { post: { summary: 'Run up to eight calculators, feeding results into later steps', requestBody: { content: json({ type: 'object', required: ['steps'], properties: { steps: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, inputs: { type: 'object' }, from: { type: 'object', additionalProperties: { type: 'integer' }, description: 'Input key to the zero-based position of an earlier step' } } } } } }) }, responses: { 200: ok('Inputs and result of every step'), 400: error('Invalid step, unit mismatch or cycle') } } },
       '/api/workbench/{id}/compare': {
         post: {
           summary: 'Compare alternative values of one calculator input',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
           requestBody: { required: true, content: json({
-            type: 'object', additionalProperties: false, required: ['inputs', 'field', 'values'],
+            type: 'object', additionalProperties: false, required: ['inputs', 'field'],
+            description: 'Send either values or a range. In a range, a point with no finite result has a null value.',
             properties: {
               inputs: { type: 'object', additionalProperties: { type: 'number' } },
               field: { type: 'string' },
               values: { type: 'array', minItems: 2, maxItems: 12, items: { type: 'number' } },
+              range: { type: 'object', additionalProperties: false, required: ['from', 'to', 'points'], properties: {
+                from: { type: 'number' }, to: { type: 'number' }, points: { type: 'integer', minimum: 2, maximum: 100 },
+              } },
             },
           }) },
           responses: {
@@ -187,6 +192,7 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/playground': { get: { summary: 'Simulator catalog', responses: { 200: ok('Simulators with operations and defaults') } } },
       '/api/playground/{id}/replay': { post: { summary: 'Replay simulator commands', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Steps and final state'), 400: error('Invalid transition'), 404: error('Unknown simulator') } } },
+      '/api/playground/{id}/challenge': { post: { summary: 'Check a solution to the simulator\'s challenge', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Whether the goal was reached within the step limit'), 400: error('Invalid transition, or a timeline without the challenge setup'), 404: error('Unknown simulator') } } },
       '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },
     },
     components: {

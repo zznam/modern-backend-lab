@@ -1,20 +1,9 @@
 import { boundedInteger, type LabResult } from './lab-result.js';
+import { prng } from '../shared/random.js';
 
 const REQUESTS = 1000;
 const BASE_MS = 20;
 const OUTLIER_MS = 300;
-
-/** Small deterministic PRNG (mulberry32) so every run of the lab is reproducible. */
-function prng(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 function percentile(sorted: number[], p: number) {
   return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]!;

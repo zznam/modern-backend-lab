@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 interface Credit { event: string; account: string; units: number }
 interface Balance { account: string; units: number }
@@ -33,6 +33,15 @@ export const transactionalOutbox = defineLab<Outbox>({
     staged: null, ledger: [], rows: [], nextReceipt: 1, relay: null, broker: [],
     consumer: { next: 0, seen: [], balances: [], duplicates: 0 },
   }),
+  invariants: [
+    rule('Every ledger change has an outbox row, and nothing else does', s => {
+      const total = (credits: { units: number }[]) => credits.reduce((sum, credit) => sum + credit.units, 0);
+      return total(s.ledger) === total(s.rows.map(row => row.credit));
+    }),
+    rule('The consumer applies each event once', s => new Set(s.consumer.seen).size === s.consumer.seen.length
+      && s.consumer.balances.reduce((sum, balance) => sum + balance.units, 0)
+        === s.rows.filter(row => s.consumer.seen.includes(row.credit.event)).reduce((sum, row) => sum + row.credit.units, 0)),
+  ],
   actions: [
     op('begin', 'Begin a database transaction', 'Open a private write set for up to six account credits.', [], s => {
       if (s.staged) reject('Finish the open transaction first.');
