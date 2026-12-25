@@ -11,7 +11,7 @@ legend { padding: 0; font-weight: 700; font-size: 1.4rem; letter-spacing: -.02em
 #observation { margin: 1rem 0; overflow-wrap: anywhere; }
 details { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .8rem; }
 summary { cursor: pointer; font-weight: 650; }
-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; padding: .8rem; border-radius: 4px; background: var(--bg); font: .86rem/1.5 ui-monospace, monospace; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; padding: .8rem; border-radius: 4px; background: var(--bg); font: .86rem/1.5 'JetBrains Mono', ui-monospace, monospace; }
 .timeline dt { margin-top: .7rem; font-weight: 650; }
 .timeline dd { margin: .15rem 0; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 740px) { .simulator { grid-template-columns: 1fr; } }

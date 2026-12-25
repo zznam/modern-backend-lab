@@ -825,3 +825,34 @@ progress::-webkit-progress-value { background: linear-gradient(90deg, var(--acce
 
 #manual-link { width: min(180px, 100%); }
 #manual-link[hidden], #copy-settings[hidden] { display: none; }
+
+/* Result renderers (public/renderers). The security policy blocks style attributes, so use classes. */
+.no-parameters { color: var(--text-dim); font-size: 13px; }
+.metric-value.metric-text { font-size: 16px; }
+.metric-value.tone-good { color: var(--accent-green); }
+.metric-value.tone-bad { color: var(--accent-red); }
+.metric-value.tone-warn { color: var(--accent-yellow); }
+.metric-value.tone-info { color: var(--accent-cyan); }
+.badge.badge-good { background: rgba(16, 185, 129, 0.2); color: #34d399; }
+.badge.badge-done { background: rgba(16, 185, 129, 0.2); color: var(--accent-green); }
+.badge.badge-bad { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+.badge.badge-info { background: rgba(59, 130, 246, 0.2); color: #60a5fa; }
+.flow-step.flow-stack { flex-direction: column; }
+.flow-step.flow-card { flex-direction: column; align-items: flex-start; }
+.flow-step .flow-verdict { font-size: 13px; margin: 8px 0; color: var(--text-muted); }
+.flow-fact { font-family: var(--font-mono); font-size: 12px; }
+.flow-fact-good { color: #34d399; }
+.flow-fact-bad { color: #f87171; }
+.flow-fact-info { color: #60a5fa; }
+.stage-center { width: 100%; text-align: center; }
+.stage-padded { padding: 12px; }
+.stage-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; }
+.stage-note { font-size: 15px; color: var(--text-main); margin-bottom: 12px; }
+.stage-fact { display: inline-block; padding: 12px 24px; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 8px; font-family: var(--font-mono); font-size: 13px; color: var(--accent-cyan); }
+.bar-pair { display: flex; align-items: flex-end; justify-content: center; gap: 40px; height: 140px; }
+.bar-item { display: flex; flex-direction: column; align-items: center; }
+.bar { width: 80px; border-radius: 6px 6px 0 0; display: flex; align-items: center; justify-content: center; font-weight: 700; }
+.bar-bad { height: 120px; background: #ef4444; }
+.bar-good { height: 24px; background: #10b981; }
+.bar-label { font-size: 12px; margin-top: 8px; color: var(--text-muted); }
+.stage-payload-preview .stage-payload-note { margin-bottom: 10px; }

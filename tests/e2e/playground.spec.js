@@ -244,3 +244,15 @@ test('undo a branch, retry a failed redo and recover a cleared timeline', async 
   await expect(page.locator('#step')).toHaveValue('6');
   await expect(undo).toBeDisabled();
 });
+
+test('Vietnamese text in the HTTP cache simulator uses the bundled font', async ({ page }) => {
+  const fonts = [];
+  page.on('response', response => { if (response.url().endsWith('.woff2')) fonts.push([new URL(response.url()).pathname, response.status()]); });
+  await page.goto('/playground.html#http-cache');
+  await expect(page.locator('#lab-title')).toHaveText('HTTP cache revalidation');
+  await page.evaluate(() => { document.getElementById('description').textContent = 'Tiếng Việt: bộ nhớ đệm được xác thực lại'; });
+  await expect.poll(() => fonts.map(([path]) => path)).toContain('/fonts/plus-jakarta-sans-vietnamese.woff2');
+  expect(fonts.every(([, status]) => status === 200)).toBe(true);
+  expect(await page.evaluate(() => document.fonts.ready.then(() => [...document.fonts].filter(font => font.status === 'error').length))).toBe(0);
+  expect(await page.evaluate(() => document.fonts.check("16px 'Plus Jakarta Sans'", 'ế'))).toBe(true);
+});

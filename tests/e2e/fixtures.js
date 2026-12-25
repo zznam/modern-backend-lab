@@ -28,17 +28,24 @@ export async function authorizeDeployment(context, baseURL) {
   }
 }
 
+/** Collects uncaught errors, blocked content and any request that leaves this site. */
+export function watchPage(page, errors, baseURL) {
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('console', message => { if (message.text().includes('Content Security Policy')) errors.push(message.text()); });
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (url.protocol.startsWith('http') && url.origin !== new URL(baseURL).origin) errors.push('Request to another origin: ' + url.origin);
+  });
+}
+
 export const test = base.extend({
   context: async ({ context, baseURL }, use) => {
     await authorizeDeployment(context, baseURL);
     await use(context);
   },
-  page: async ({ page }, use) => {
+  page: async ({ page, baseURL }, use) => {
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
-    // Remote font availability must not decide whether local learning works.
-    await page.route('https://fonts.googleapis.com/**', route => route.abort());
-    await page.route('https://fonts.gstatic.com/**', route => route.abort());
+    watchPage(page, errors, baseURL);
     await use(page);
     expect(errors, 'Uncaught browser errors').toEqual([]);
   },
