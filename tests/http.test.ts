@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
+import { topicIds } from './support/curriculum.js';
 import { server, startServer } from '../src/server.js';
 import { globalShutdownCoordinator } from '../src/04-devops-reliability/resilience/graceful-shutdown.js';
 import { CachingEngineLab } from '../src/03-architecture-distributed/caching-strategies/caching-engine.js';
@@ -287,8 +288,7 @@ describe('Experiment control discovery', () => {
 });
 
 describe('Dashboard → HTTP → labs', () => {
-  const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  const ids = [...html.matchAll(/data-exp="([^"]+)"/g)].map(match => match[1]);
+  const ids = topicIds;
   const curriculum = readFileSync(new URL('../public/curriculum.js', import.meta.url), 'utf8');
   const presets = runInNewContext(`${curriculum}\nObject.entries(ADVANCED_TOPICS).flatMap(([id, topic]) => (topic.scenarios || []).map(scenario => [id, scenario.label, scenario.params]))`) as [string, string, Record<string, number>][];
   it.each(presets)('runs the dashboard preset %s: %s', async (experimentId, _label, params) => {

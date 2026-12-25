@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { topicIds } from './support/curriculum.js';
 import { CLI_LAB_IDS, resolveLabChoice } from '../src/cli-labs.js';
 
 describe('CLI lab names', () => {
   it('maps every name to a distinct menu entry 1–29 and a real dashboard lab', () => {
-    const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-    const dashboard = new Set([...html.matchAll(/data-exp="([^"]+)"/g)].map(match => match[1]));
+    const dashboard = new Set(topicIds);
     const numbers = Object.values(CLI_LAB_IDS);
     expect(new Set(numbers).size).toBe(numbers.length);
     expect(numbers.map(Number).sort((a, b) => a - b)).toEqual(Array.from({ length: 29 }, (_, i) => i + 1));

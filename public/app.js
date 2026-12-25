@@ -261,6 +261,26 @@ const EXPERIMENTS_CONFIG = {
 };
 
 // Every navigation item has learning material, including the original labs.
+document.getElementById('topic-sections').replaceChildren(...TOPIC_SECTIONS.map(({ title, topics: entries }) => {
+  const section = document.createElement('div');
+  section.className = 'nav-section';
+  const heading = document.createElement('h3');
+  heading.className = 'section-title';
+  heading.textContent = title;
+  section.append(heading, ...entries.map(([id, symbol, label]) => {
+    const button = document.createElement('button');
+    button.className = 'nav-item';
+    button.dataset.exp = id;
+    if (id === 'event-loop') button.classList.add('active');
+    const icon = document.createElement('span');
+    icon.className = 'icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = symbol;
+    button.append(icon, ` ${label}`);
+    return button;
+  }));
+  return section;
+}));
 const navItems = [...document.querySelectorAll('.nav-item')];
 for (const item of navItems) {
   const key = item.dataset.exp;
