@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, rule } from './model.js';
 
 type Locale = 'en' | 'vi';
 type Representation = { body: string; etag: string };
@@ -61,6 +61,11 @@ export const httpCache = defineLab<Cache>({
   id: 'http-cache', title: 'HTTP cache revalidation', area: 'Traffic management',
   description: 'Follow two language variants of one resource through a shared cache. Compare freshness, validator round trips and stale responses during an origin outage using a logical clock.',
   initial: () => ({ now: 0, online: true, origin: { en: variant('en', 'In stock'), vi: variant('vi', 'Còn hàng') }, entries: {}, lastResponse: null }),
+  invariants: [
+    rule('A response marked no-store is never kept', s => Object.values(s.entries).every(entry => !entry || entry.store)),
+    rule('One entity tag never names two bodies', s => (['en', 'vi'] as const).every(locale =>
+      s.entries[locale]?.etag !== s.origin[locale].etag || s.entries[locale]?.body === s.origin[locale].body)),
+  ],
   actions: [
     cache('get', 'Fetch through the cache', 'Use a fresh entry directly. Otherwise contact the origin, sending the stored ETag when available.', [localeField], (s, a) => read(s, a.locale as Locale, 'normal')),
     cache('revalidate', 'Force validation', 'Model a request with no-cache. Contact the origin even for a fresh entry. A matching ETag refreshes its storage time.', [localeField], (s, a) => read(s, a.locale as Locale, 'validate')),

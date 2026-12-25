@@ -1,4 +1,4 @@
-import { action, defineLab, intField, reject, textField } from './model.js';
+import { action, defineLab, intField, reject, textField, rule } from './model.js';
 
 type Connection = { id: number; client: string | null; idleSince: number | null };
 type Waiter = { client: string; deadline: number };
@@ -43,6 +43,10 @@ export const connectionPool = defineLab<Pool>({
   id: 'connection-pool', title: 'Connection pool management', area: 'Traffic management',
   description: 'Allocate logical connections to clients and watch FIFO waiters take released slots. Explore deadlines, resizing and graceful drain without opening real connections.',
   initial: () => ({ now: 0, capacity: 2, phase: 'open', nextId: 1, connections: [], queue: [], timedOut: 0 }),
+  invariants: [
+    rule('Each connection is either borrowed or idle', s => s.connections.every(c => (c.client === null) === (c.idleSince !== null))),
+    rule('Nobody waits while a connection is idle', s => !s.queue.length || s.connections.every(c => c.client !== null)),
+  ],
   actions: [
     pool('acquire', 'Acquire a connection', 'Reuse an idle connection or open one within capacity. When saturated, wait up to the deadline in an eight-client FIFO queue.',
       [clientField, intField('wait', 'Maximum wait (seconds)', 5, 0, 3600)], (s, a) => {

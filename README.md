@@ -49,7 +49,7 @@ The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, an
 
 ## Systems playground
 
-Open **Systems playground** from the dashboard or visit `/playground.html`. Its 25 simulators offer **225 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs.
+Open **Systems playground** from the dashboard or visit `/playground.html`. Its 27 simulators offer **243 runnable operations**, nine per simulator. Each operation acts on the state left by earlier steps. Start with a guided example or choose an operation and supply your own inputs. Each simulator also has a challenge with a goal, a step limit and hints; the server checks your solution by replaying it.
 
 | Area | Simulators | Example decisions |
 | --- | --- | --- |
@@ -57,16 +57,17 @@ Open **Systems playground** from the dashboard or visit `/playground.html`. Its 
 | Data management | Ledger transactions, index builder and query planner, schema rollout, versioned object bucket | Roll back to a savepoint, finish an index build, verify a backfill before switching reads, or restore an object version. |
 | Service operations | Staged deployment, incident command, feature flag release, service discovery | Shift canary traffic, assign an incident task, evaluate a targeting rule, or route around an unavailable zone. |
 | Storage internals | Point-in-time recovery, slotted page, LSM tree, buffer pool | Restore to a log position, compact a fragmented page, follow a deletion through compaction, or try to evict a pinned frame. |
-| Traffic management | HTTP cache revalidation, connection pool, circuit breaker recovery | Test a half-open probe, compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
+| Traffic management | HTTP cache revalidation, connection pool, circuit breaker recovery, API gateway policies | Test a half-open probe, see retries trip a breaker, compare fresh and revalidated reads, or inspect which waiting borrower receives a released connection. |
 | Control planes | Cluster scheduler, alert evaluator | Place a workload within node capacity or follow an alert from its first threshold breach to notification. |
 | Message delivery | Transactional outbox, consumer group | Replay a delivery after a relay crash or hand a partition to a new consumer after a rebalance. |
+| Consensus | Replicated log | Deliver, delay or drop each message between three nodes and see which entries survive a crash or a partition. |
 | Operating systems | Buddy allocator, disk elevator | Follow a split block through coalescing or compare disk-head travel for the same request queue. |
 
 Select a timeline step to inspect its inputs, observation, state changes, and full snapshot. **Continue from this step** lets you discard later steps and try another decision. Undo and Redo revisit the last 20 edits, including imports, branches and resets. Reloading or changing simulators clears the undo history. Each tab keeps its current commands when you reload. Simulations run in memory and use a deterministic starting state.
 
 Use **Export timeline** to download all executed steps and their inputs as JSON. To try a different decision, inspect an earlier step and choose **Export through this step**. Import that file in another tab to continue from the selected state while keeping the original run. A failed import preserves the current timeline.
 
-Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number.
+Discover operations and defaults with `GET /api/playground`. Replay up to 60 commands with `POST /api/playground/:id/replay`. The server returns the observation and resulting state for every step. An invalid transition returns HTTP 400 with the step number. `POST /api/playground/:id/challenge` takes the same body and reports whether it solves the challenge.
 
 ```sh
 curl -s http://localhost:4000/api/playground/work-queue/replay \
@@ -82,7 +83,7 @@ A built copy also installs a service worker (`public/sw.js`), so the pages, the 
 
 ## Engineering workbench
 
-Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 159 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
+Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 160 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
 
 | Engineering area | Calculators | Example decisions |
 | --- | ---: | --- |
@@ -96,6 +97,10 @@ Open **Engineering workbench** from the dashboard or visit `/workbench.html` to 
 For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
 
 Open **Compare input values** below a result to vary one field across 2–12 values. For example, compare round trips of `10, 20, 40, 80` ms and choose **Use** to apply a row. The changes are relative to the current worksheet. The API accepts `POST /api/workbench/:id/compare` with `{"inputs":{"rate":1000,"rtt":40},"field":"rtt","values":[10,20,40,80]}` for the bandwidth-delay product.
+
+To see how an input changes a result, choose **Plot range** in the same panel. It draws 2–100 evenly spaced points, and marks points where the model has no finite result. Move the slider under the chart to read a point, or open the table. In the API, send `"range": {"from": 1, "to": 100, "points": 50}` instead of `values`.
+
+To feed one calculator into another, choose **Start a chain** below a result. A step can use the result of any earlier step whose unit matches the input exactly. A chain has up to eight steps, and its link stores them all. The API is `POST /api/workbench/chain`.
 
 API clients can discover field names, units, bounds, and defaults with `GET /api/workbench`. Post a JSON object to the calculator's endpoint to override individual defaults. The response includes the effective inputs, numeric result, label, and unit.
 
@@ -355,7 +360,9 @@ Production verification runs automatically from Vercel's `vercel.deployment.prom
 
 The GitHub `production-e2e` environment allows only `main` and stores `VERCEL_AUTOMATION_BYPASS_SECRET` as an encrypted environment secret. It grants access to this Vercel project's protected deployments, and is passed only to the browser-test step. Each browser context receives a scoped bypass cookie through one request that cannot follow redirects; credentials are never added to third-party requests. Traces are disabled for protected runs because they can contain authentication data; HTML reports and failure screenshots remain available as Actions artifacts for 14 days. Deployment Protection stays enabled. The existing public-alias command needs no credential.
 
-Failed production E2E runs trigger a separate GitHub-hosted notification workflow. It creates a GitHub issue assigned to `zznam`, mentions the owner, and includes the failed attempt and its downloadable HTML report/screenshots. If setup or runner failure prevents a report, the issue explains that and links the logs. Notifications are deduplicated per run attempt, including closed issues; successful and cancelled runs stay quiet. GitHub delivers assignment/mention notifications according to your account notification settings.
+Failed production E2E runs trigger a separate GitHub-hosted notification workflow. It creates a GitHub issue assigned to `zznam`, mentions the owner, and includes the failed attempt and its downloadable HTML report/screenshots. If setup or runner failure prevents a report, the issue explains that and links the logs. Notifications are deduplicated per run attempt, including closed issues. GitHub delivers assignment/mention notifications according to your account notification settings.
+
+A [watchdog](.github/workflows/production-e2e-watch.yml) runs twice an hour on a GitHub-hosted runner and covers checks that never ran. It opens one issue per outage when a run has waited more than 30 minutes, when a run was cancelled with no later pass, or when the newest commit on `main` has started no run after an hour. When the newest run passes, it closes that issue and any older failure issues. GitHub disables scheduled workflows in public repositories after 60 days without activity; re-enable it from the Actions tab.
 
 See [local runner operations](ops/local-runner/README.md) to start, inspect, stop, remove, or rebuild the runner. **Docker Desktop and this computer must stay running for production checks to execute**; otherwise GitHub queues them. A manual rerun is available in Actions → Production deployment E2E with the immutable URL, deployment ID, and full commit SHA. Vercel's Git provider setting `disableRepositoryDispatchEvents` must remain `false`. When updating Playwright, update and rebuild both Docker images to match the lockfile before new checks run.
 

@@ -4,9 +4,9 @@ import { expect, test } from './fixtures.js';
 test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
-  await expect(page.locator('#matches')).toHaveText('25 of 25 simulators');
+  await expect(page.locator('#matches')).toHaveText('27 of 27 simulators');
   await page.getByLabel('Find a simulator or operation').fill('quarantine a job');
-  await expect(page.locator('#matches')).toHaveText('1 of 25 simulators');
+  await expect(page.locator('#matches')).toHaveText('1 of 27 simulators');
   await page.getByRole('link', { name: /Leased work queue/ }).click();
   const select = page.getByLabel('Operation', { exact: true });
   const submit = page.getByRole('button', { name: 'Run operation' });
@@ -243,6 +243,134 @@ test('undo a branch, retry a failed redo and recover a cleared timeline', async 
   await page.reload();
   await expect(page.locator('#step')).toHaveValue('6');
   await expect(undo).toBeDisabled();
+});
+
+test('list the rules of a simulator and point to the step that broke one', async ({ page }) => {
+  await page.route('**/api/playground/ledger-transactions/replay', async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.steps[1].violations = ['Savepoints exist only inside a transaction'];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/playground.html#ledger-transactions');
+  await page.getByText('Rules checked at every step', { exact: true }).click();
+  await expect(page.locator('#invariants li')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#violations')).toBeHidden();
+  await expect(page.locator('#step option').nth(2)).toContainText('(rule broken)');
+  await page.getByLabel('Inspect a step').selectOption('2');
+  await expect(page.getByRole('alert')).toHaveText('This step broke a rule: Savepoints exist only inside a transaction.');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('open a shared timeline over saved work, undo it, and survive a damaged link', async ({ page, browser, baseURL }) => {
+  await page.goto('/playground.html#work-queue');
+  await expect(page.getByRole('button', { name: 'Copy timeline link' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#status')).toContainText('Ran');
+  const shared = await page.locator('#state').textContent();
+  // Without clipboard access the page offers the link for manual copying.
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('denied')); });
+  await page.getByRole('button', { name: 'Copy timeline link' }).click();
+  await expect(page.locator('#status')).toHaveText('Copy the selected link.');
+  const link = await page.getByLabel('Timeline link to copy').inputValue();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  const context = await browser.newContext({ baseURL });
+  const visitor = await context.newPage();
+  await visitor.goto('/playground.html#work-queue');
+  await visitor.getByRole('button', { name: 'Run operation' }).click();
+  await expect(visitor.locator('#step option')).toHaveCount(2);
+  const own = await visitor.locator('#state').textContent();
+  await visitor.goto('/');
+  await visitor.goto(link);
+  await expect(visitor.locator('#status')).toContainText('Opened a shared timeline');
+  await expect(visitor.locator('#state')).toHaveText(shared);
+  await expect(visitor).toHaveURL(/#work-queue$/);
+  await visitor.getByRole('button', { name: 'Undo' }).click();
+  await expect(visitor.locator('#state')).toHaveText(own);
+
+  await visitor.goto('/');
+  await visitor.goto(link.slice(0, -12));
+  await expect(visitor.locator('#status')).toContainText('incomplete or damaged');
+  await expect(visitor.locator('#state')).toHaveText(own);
+  await context.close();
+});
+
+test('branch a run, compare both outcomes, switch, reload and undo without losing either', async ({ page }) => {
+  await page.goto('/playground.html#ledger-transactions');
+  const count = page.locator('#step option');
+  const panel = page.locator('#branches');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(count).toHaveCount(7);
+  await expect(panel).toBeHidden();
+  await page.getByLabel('Inspect a step').selectOption('2');
+  await page.getByRole('button', { name: 'Branch from this step' }).click();
+  await expect(count).toHaveCount(3);
+  await page.getByLabel('Operation', { exact: true }).selectOption('rollback');
+  await page.getByRole('button', { name: 'Run operation' }).click();
+  await expect(count).toHaveCount(4);
+  await expect(page.locator('#branch-summary')).toContainText('share 2 steps');
+  const row = page.getByRole('row', { name: /committed\[1\]\.name/ });
+  await expect(row.getByRole('cell')).toHaveText(['(absent)', '"reserve"']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+
+  await page.getByRole('button', { name: 'Switch to the other timeline' }).click();
+  await expect(count).toHaveCount(7);
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+  await page.reload();
+  await expect(count).toHaveCount(7);
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+
+  page.on('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Discard the other timeline' }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(row.getByRole('cell')).toHaveText(['"reserve"', '(absent)']);
+
+  // Branching from the initial state empties this timeline. A reload must still keep the other.
+  await page.getByLabel('Inspect a step').selectOption('0');
+  await page.getByRole('button', { name: 'Branch from this step' }).click();
+  await expect(count).toHaveCount(1);
+  await page.reload();
+  await expect(panel).toBeVisible();
+  await page.getByRole('button', { name: 'Switch to the other timeline' }).click();
+  await expect(count).toHaveCount(7);
+});
+
+test('solve a challenge with a hint, and see why a longer or unfinished one does not count', async ({ page }) => {
+  await page.goto('/playground.html#circuit-breaker');
+  const check = page.getByRole('button', { name: 'Check my solution' });
+  const result = page.locator('#challenge-result');
+  await expect(check).toBeDisabled();
+  await page.getByRole('button', { name: 'Start challenge' }).click();
+  await expect(page.locator('#status')).toHaveText('Set up the challenge with 4 steps.');
+  await check.click();
+  await expect(result).toHaveText('Not solved yet. You used 0 of 3 steps.');
+  await page.getByRole('button', { name: 'Show a hint' }).click();
+  await expect(page.locator('#challenge-hints li')).toHaveCount(1);
+  const step = async (operation, fields = {}) => {
+    await page.getByLabel('Operation', { exact: true }).selectOption(operation);
+    for (const [label, value] of Object.entries(fields)) await page.getByLabel(label).fill(value);
+    const count = await page.locator('#step option').count();
+    await page.getByRole('button', { name: 'Run operation' }).click();
+    await expect(page.locator('#step option')).toHaveCount(count + 1);
+  };
+  await step('advance');
+  await step('start');
+  await step('succeed', { 'Request ID': '3' });
+  await expect(result).toHaveText('');
+  await check.click();
+  await expect(result).toHaveText('Solved with 3 of 3 steps.');
+  await step('report');
+  await check.click();
+  await expect(result).toHaveText('You reached the goal, but used 4 of 3 steps. Try a shorter way.');
+  await page.goto('/playground.html#work-queue');
+  await page.getByRole('button', { name: 'Run guided example' }).click();
+  await expect(page.locator('#status')).toContainText('Ran 6 steps');
+  await check.click();
+  await expect(result).toContainText('does not begin with the challenge setup');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('Vietnamese text in the HTTP cache simulator uses the bundled font', async ({ page }) => {

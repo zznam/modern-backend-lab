@@ -53,6 +53,11 @@
             <button type="button" id="copy-link">Copy link</button>
             <span id="copy-status" role="status"></span>
           </details>
+          <form id="feed" hidden>
+            <label for="feed-target">Use this result in another calculator</label>
+            <select id="feed-target"></select>
+            <button type="submit">Start a chain</button>
+          </form>
           <div class="assumption"><h3>Model assumptions</h3><p id="assumption"></p></div>
         </section>
       </div>
@@ -67,9 +72,33 @@
           <button type="submit">Compare values</button>
         </form>
         <p id="sample-range" class="muted"></p>
+        <form id="sweep">
+          <div><label for="sweep-from">From</label><input type="number" id="sweep-from" step="any" required></div>
+          <div><label for="sweep-to">To</label><input type="number" id="sweep-to" step="any" required></div>
+          <div><label for="sweep-points">Points (2–100)</label><input type="number" id="sweep-points" min="2" max="100" value="40" required></div>
+          <button type="submit">Plot range</button>
+        </form>
         <p id="compare-status" role="status"></p>
         <div id="compare-results"></div>
       </details>
+    </section>
+    <section id="chain" hidden aria-labelledby="chain-title">
+      <a class="back" href="#">← All calculators</a>
+      <div class="intro"><h1 id="chain-title" tabindex="-1">Calculator chain</h1><p>Each step can use the result of an earlier one with the same unit. Change any value and calculate again.</p></div>
+      <form id="chain-form">
+        <ol id="chain-steps"></ol>
+        <div class="actions"><button class="primary" type="submit">Calculate chain</button><button type="button" id="chain-remove">Remove last step</button></div>
+      </form>
+      <p id="chain-status" role="status"></p>
+      <div id="chain-add" class="panel" hidden>
+        <label for="chain-next">Feed the last result into</label><select id="chain-next"></select>
+        <button type="button" id="chain-append">Add step</button>
+      </div>
+      <p id="chain-end" class="muted" hidden></p>
+      <div id="chain-share" class="panel" hidden>
+        <label for="chain-url">Chain link</label><input id="chain-url" type="url" readonly>
+        <button type="button" id="chain-copy">Copy chain link</button>
+      </div>
     </section>
   </main>
 </body>

@@ -1,4 +1,4 @@
-import { action, choiceField, defineLab, intField, reject, textField, type Lab } from './model.js';
+import { action, choiceField, defineLab, intField, reject, textField, type Lab, rule } from './model.js';
 
 interface Account { name: string; cents: number }
 interface Ledger {
@@ -23,6 +23,11 @@ const ledger = defineLab<Ledger>({
   id: 'ledger-transactions', area: 'Data management', title: 'Ledger transactions',
   description: 'Stage account changes, roll back to nested savepoints, and inspect which balances become durable on commit.',
   initial: () => ({ committed: [{ name: 'stock', cents: 1000 }], pending: null, savepoints: [] }),
+  invariants: [
+    rule('Committed rows change only when a transaction ends', (s, before) =>
+      s.pending === null || JSON.stringify(s.committed) === JSON.stringify(before.committed)),
+    rule('Savepoints exist only inside a transaction', s => s.pending !== null || s.savepoints.length === 0),
+  ],
   actions: [
     ledgerAction('begin', 'Begin transaction', 'Open a private working copy of the committed balances.', [], state => {
       if (state.pending) reject('A transaction is already open.');
@@ -138,6 +143,12 @@ const planner = defineLab<Planner>({
       ({ id: i + 1, region, tier: i % 2 ? 'pro' : 'free', deleted: false })),
     indexes: [], stats: null, lastPlan: null, lastExecution: null,
   }),
+  invariants: [
+    rule('Every index entry points to a row with that value', s => s.indexes.every(index => index.entries.every(entry =>
+      entry.ids.every(id => s.rows.find(row => row.id === id)?.[index.column] === entry.value)))),
+    rule('A ready index covers every live row', s => s.indexes.every(index => !index.ready || s.rows.every(row =>
+      row.deleted || index.entries.some(entry => entry.ids.includes(row.id))))),
+  ],
   actions: [
     plannerAction('insert', 'Insert customer', 'Append a customer and maintain every finished index.', [
       textField('region', 'Region', 'west'), textField('tier', 'Tier', 'pro'),
@@ -243,6 +254,10 @@ const migration = defineLab<Migration>({
   description: 'Rename a live invoice column across compatible writes, batched backfill, read cutover, and retirement of the original column.',
   initial: () => ({ phase: 'legacy', writeMode: 'legacy', readColumn: 'legacyCents', validated: false, required: false,
     rows: [{ id: 1, legacyCents: 125 }, { id: 2, legacyCents: 400 }, { id: 3, legacyCents: 250 }] }),
+  invariants: [
+    rule('No row ever loses its amount', s => s.rows.every(row => row.legacyCents != null || row.amountMinor != null)),
+    rule('Reads use the new column only when every row has it', s => s.readColumn !== 'amountMinor' || s.rows.every(row => row.amountMinor != null)),
+  ],
   actions: [
     migrationAction('expand', 'Add nullable column', 'Add the new amount column beside the existing one.', [], state => {
       if (state.phase !== 'legacy') reject('Start with the legacy schema to expand it.');
@@ -356,6 +371,12 @@ const bucket = defineLab<Bucket>({
   id: 'versioned-bucket', area: 'Data management', title: 'Versioned object bucket',
   description: 'Overwrite an object, recover older contents, inspect delete markers, and protect retained versions during lifecycle cleanup.',
   initial: () => ({ day: 0, nextId: 1, versions: [], lastRead: null }),
+  invariants: [
+    rule('A version under retention is never removed', (s, before) => before.versions.every(old =>
+      old.retainUntil <= s.day || s.versions.some(version => version.id === old.id))),
+    rule('Version IDs are never reused', (s, before) => s.versions.every(version =>
+      version.id < s.nextId && (version.id >= before.nextId || before.versions.some(old => old.id === version.id)))),
+  ],
   actions: [
     bucketAction('put', 'Upload version', 'Append immutable object contents under a key.', [
       keyField, textField('contents', 'Object contents', 'order,total'),
