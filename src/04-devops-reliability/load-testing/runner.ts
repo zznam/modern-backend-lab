@@ -2,6 +2,7 @@
  * Automated Load & Stress Testing Runner (Autocannon / k6 style)
  * Measures Throughput (RPS), Latency (p50, p95, p99), and Error Rates under load.
  */
+/// <reference path="../../types/declarations.d.ts" />
 import { pathToFileURL } from 'node:url';
 
 export interface LoadTestSummary {
