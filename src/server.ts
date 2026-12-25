@@ -8,6 +8,7 @@ import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 import { loadRuntimeConfig } from './platform/config.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
+import { attachEventSocket } from './platform/event-socket.js';
 import { createApp } from './app.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -43,15 +44,7 @@ wss.on('connection', (ws: WebSocket) => {
   if (!guarded) return;
   ws.send(JSON.stringify({ type: 'WELCOME', message: 'Connected to Modern Backend Lab WebSocket' }));
 
-  ws.on('message', (message: string) => {
-    if (!guarded.admitMessage()) return;
-    try {
-      const data = JSON.parse(message.toString());
-      ws.send(JSON.stringify({ type: 'ACK', echo: data, timestamp: Date.now() }));
-    } catch {
-      ws.send(JSON.stringify({ type: 'RAW_ECHO', data: message.toString() }));
-    }
-  });
+  attachEventSocket(ws, app.eventHub, guarded.admitMessage);
 });
 
 globalShutdownCoordinator.registerHook('HTTP and WebSocket teardown', async () => {

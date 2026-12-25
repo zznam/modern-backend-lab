@@ -230,11 +230,11 @@ describe('event stream hub', () => {
     const server = express();
     server.get('/events', hub.handle);
     const base = await listen(server);
-    hub.publish('run', { n: 1 });
-    hub.publish('run', { n: 2 });
-    const resumed = await readEvents(base + '/events', { 'last-event-id': '1' }, 1);
+    const first = hub.publish('run', { n: 1 });
+    const second = hub.publish('run', { n: 2 });
+    const resumed = await readEvents(base + '/events', { 'last-event-id': first }, 1);
     expect(resumed.text).toContain('retry: 3000');
-    expect(resumed.text).toContain('id: 2\nevent: run\ndata: {"n":2}\n\n');
+    expect(resumed.text).toContain('id: ' + second + '\nevent: run\ndata: {"n":2}\n\n');
     expect(resumed.text).not.toContain('"n":1');
     resumed.close();
     // Wait for the subscription itself: an event published before the client connects is not
@@ -244,9 +244,9 @@ describe('event stream hub', () => {
 
     const live = readEvents(base + '/events', {}, 1);
     await subscribers(1);
-    hub.publish('job', { n: 3 });
+    const third = hub.publish('job', { n: 3 });
     const received = await live;
-    expect(received.text).toContain('id: 3\nevent: job\ndata: {"n":3}');
+    expect(received.text).toContain('id: ' + third + '\nevent: job\ndata: {"n":3}');
     received.close();
     await subscribers(0);
 

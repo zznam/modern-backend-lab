@@ -130,5 +130,5 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
     sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message);
   };
   app.use(errorHandler);
-  return Object.assign(app, { shutdownCoordinator: shutdown });
+  return Object.assign(app, { shutdownCoordinator: shutdown, eventHub: runtime.eventHub });
 }
