@@ -6,7 +6,8 @@
  *   against capacity while it keeps using CPU.
  * - Deadlines: a run that takes longer than `timeoutMs` returns `timeout` to the caller.
  * - Caching: deterministic experiments are cached by their controls in an LRU cache. A hit takes no
- *   slot, so cached results stay available while live labs saturate the server.
+ *   slot, so cached results stay available while live labs saturate the server. A cache shared
+ *   between replicas is asked next, inside the slot, before the experiment is computed.
  * - History: the latest runs, including refused ones, are kept in a ring buffer.
  */
 import { createHash } from 'node:crypto';
@@ -21,13 +22,19 @@ export interface ExperimentBody {
   data: unknown;
 }
 
-interface ModelResult {
+export interface ModelResult {
   body: ExperimentBody;
   etag: string;
 }
 
+/** A second cache behind the one in this process. Neither method may throw. */
+export interface SharedResultCache {
+  get(key: string): Promise<ModelResult | null>;
+  put(key: string, result: ModelResult): Promise<void>;
+}
+
 interface Computation {
-  promise: Promise<ModelResult>;
+  promise: Promise<{ result: ModelResult; shared: boolean }>;
   waiters: number;
   settled: boolean;
 }
@@ -53,6 +60,7 @@ export interface RunnerOptions {
   timeoutMs: number;
   cacheEntries: number;
   historySize: number;
+  sharedCache?: SharedResultCache;
   onFinish?: (entry: HistoryEntry, computeSeconds: number | null) => void;
 }
 
@@ -142,12 +150,16 @@ export class ExperimentRunner {
     const computation = pending ?? this.compute(definition, params, context, started, key);
     computation.waiters++;
     try {
-      const result = await Promise.race([computation.promise, deadline]);
-      if (result === expired || overdue()) return timeout();
+      const settled = await Promise.race([computation.promise, deadline]);
+      if (settled === expired || overdue()) return timeout();
+      const { result, shared } = settled;
       // Only an on-time waiter may publish the result, even if the initiator timed out.
-      if (key && !this.cache.get(key)) this.cache.put(key, result);
-      const cache = pending ? 'COALESCED' : key ? 'MISS' : 'BYPASS';
-      record('ok', cache, pending ? null : result.body.executionDurationMs / 1000);
+      if (key && !this.cache.get(key)) {
+        this.cache.put(key, result);
+        if (!shared) void this.options.sharedCache?.put(key, result);
+      }
+      const cache = pending ? 'COALESCED' : shared ? 'HIT' : key ? 'MISS' : 'BYPASS';
+      record('ok', cache, pending || shared ? null : result.body.executionDurationMs / 1000);
       return { kind: 'ok', ...result, cache };
     } catch (error) {
       if (overdue()) return timeout();
@@ -166,9 +178,11 @@ export class ExperimentRunner {
     started: number, key: string | null): Computation {
     this.active++;
     const promise = (async () => {
+      const known = key && this.options.sharedCache ? await this.options.sharedCache.get(key) : null;
+      if (known) return { result: known, shared: true };
       const data = await definition.run(params, context);
       const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
-      return { body, etag: etagFor(definition.id, data) };
+      return { result: { body, etag: etagFor(definition.id, data) }, shared: false };
     })();
     const computation: Computation = { promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);

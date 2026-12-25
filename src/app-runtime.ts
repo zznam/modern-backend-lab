@@ -7,6 +7,8 @@ import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controll
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import type { OrderRepository } from './storage/order-repository.js';
 import { PostgresOrderRepository } from './storage/postgres-orders.js';
+import { RedisEventBus } from './storage/redis-events.js';
+import { RedisResultCache, releaseId } from './storage/redis-result-cache.js';
 import { createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
 import { OtlpTraceExporter } from './platform/otlp-exporter.js';
@@ -53,7 +55,8 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     onResult: (result, count) => otelSpansTotal.inc({ result }, count),
   }) : null;
   const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000, clock, config.slo.latencyMs);
-  const eventHub = new EventStreamHub({ ...config.events, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
+  const eventBus = redis.isLive() ? new RedisEventBus(redis) : undefined;
+  const eventHub = new EventStreamHub({ ...config.events, bus: eventBus, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
 
   const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
   const isApi = (req: Request) => req.path.startsWith('/api/');
@@ -79,6 +82,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   const experimentRunner = new ExperimentRunner({
     ...config.experiments,
+    sharedCache: redis.isLive() ? new RedisResultCache(redis, releaseId(packageVersion())) : undefined,
     onFinish: (entry, computeSeconds) => {
       experimentRunsTotal.inc({ experiment: entry.experimentId, outcome: entry.outcome, cache: entry.cache ?? 'NONE' });
       if (computeSeconds !== null) experimentDurationSeconds.observe({ experiment: entry.experimentId }, computeSeconds);
@@ -96,6 +100,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   shutdown.onDrainStart(() => eventHub.closeAll());
 
+  if (eventBus) shutdown.registerHook('Live event reader', async () => eventBus.stop());
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {

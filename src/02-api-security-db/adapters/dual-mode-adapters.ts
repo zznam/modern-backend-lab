@@ -307,8 +307,8 @@ export class DualModeRedisAdapter {
     finally { this.connectionPromise = null; }
   }
 
-  /** Runs a command on the live server. Never falls back to in-memory data. */
-  private async live<T>(command: (client: Redis) => Promise<T>): Promise<T> {
+  /** Runs commands on the live server, for features with no in-memory equivalent here. Throws if it is unavailable. */
+  public async live<T>(command: (client: Redis) => Promise<T>): Promise<T> {
     if (!this.client || !await this.connect()) throw new Error('Redis is configured but unavailable');
     return command(this.client);
   }
