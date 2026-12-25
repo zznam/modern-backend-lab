@@ -9,7 +9,7 @@
  * - Admission control: per-client rate limits, event-loop load shedding, experiment deadlines
  */
 import express, { type ErrorRequestHandler, type Request } from 'express';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { workbenchRouter } from './workbench/router.js';
 import { playgroundRouter } from './playground/router.js';
 import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
@@ -51,6 +51,7 @@ import { globalShutdownCoordinator } from './04-devops-reliability/resilience/gr
 // Platform
 import { loadRuntimeConfig } from './platform/config.js';
 import { securityHeaders } from './platform/security-headers.js';
+import { staticAssets } from './platform/static-assets.js';
 import { createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
 import { shouldExport, traceContext } from './platform/trace-context.js';
@@ -223,7 +224,9 @@ app.use(loadShedder);
 app.use(rateLimiter);
 app.post('/api/v1/orders', express.json({ limit: '64kb', reviver: reviveOrderNumber }));
 app.use(express.json({ limit: '64kb' }));
-app.use(express.static(path.join(projectRoot, 'public')));
+// The compiled server has the built pages beside it. From source, serve the source pages.
+const builtPages = path.join(__dirname, 'public');
+app.use(...staticAssets(existsSync(builtPages) ? builtPages : path.join(projectRoot, 'public')));
 app.use('/api/workbench', workbenchRouter);
 app.use('/api/playground', playgroundRouter);
 app.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import express, { type RequestHandler } from 'express';
 import { createServer, type Server } from 'node:http';
 import { once } from 'node:events';
@@ -6,7 +7,7 @@ import { WebSocket, WebSocketServer } from 'ws';
 import { ConfigError, loadRuntimeConfig } from '../src/platform/config.js';
 import { Bucket, createRateLimiter } from '../src/platform/rate-limit.js';
 import { createLoadShedder } from '../src/platform/load-shedder.js';
-import { securityHeaders } from '../src/platform/security-headers.js';
+import { SECURITY_HEADERS, securityHeaders } from '../src/platform/security-headers.js';
 import { sendProblem } from '../src/platform/problem-details.js';
 import { traceContext } from '../src/platform/trace-context.js';
 import { createWebSocketGuard } from '../src/platform/websocket-guard.js';
@@ -163,6 +164,12 @@ describe('response headers', () => {
     expect(plain.headers.get('strict-transport-security')).toBeNull();
     const strict = await fetch(await serve(securityHeaders({ hsts: true })));
     expect(strict.headers.get('strict-transport-security')).toContain('max-age=31536000');
+  });
+
+  it('repeats the same headers for files that the Vercel CDN serves', () => {
+    const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8')) as { headers: { source: string; headers: { key: string; value: string }[] }[] };
+    const everywhere = config.headers.find(rule => rule.source === '/(.*)')!;
+    expect(Object.fromEntries(everywhere.headers.map(({ key, value }) => [key, value]))).toEqual(SECURITY_HEADERS);
   });
 
   it('continues an incoming W3C trace and reports Server-Timing', async () => {

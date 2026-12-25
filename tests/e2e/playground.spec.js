@@ -372,3 +372,15 @@ test('solve a challenge with a hint, and see why a longer or unfinished one does
   await expect(result).toContainText('does not begin with the challenge setup');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
+
+test('Vietnamese text in the HTTP cache simulator uses the bundled font', async ({ page }) => {
+  const fonts = [];
+  page.on('response', response => { if (response.url().endsWith('.woff2')) fonts.push([new URL(response.url()).pathname, response.status()]); });
+  await page.goto('/playground.html#http-cache');
+  await expect(page.locator('#lab-title')).toHaveText('HTTP cache revalidation');
+  await page.evaluate(() => { document.getElementById('description').textContent = 'Tiếng Việt: bộ nhớ đệm được xác thực lại'; });
+  await expect.poll(() => fonts.map(([path]) => path)).toEqual(expect.arrayContaining([expect.stringMatching(/^\/fonts\/plus-jakarta-sans-vietnamese\./)]));
+  expect(fonts.every(([, status]) => status === 200)).toBe(true);
+  expect(await page.evaluate(() => document.fonts.ready.then(() => [...document.fonts].filter(font => font.status === 'error').length))).toBe(0);
+  expect(await page.evaluate(() => document.fonts.check("16px 'Plus Jakarta Sans'", 'ế'))).toBe(true);
+});

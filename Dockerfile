@@ -10,6 +10,7 @@ COPY tsconfig*.json ./
 
 COPY src/ ./src/
 COPY public/ ./public/
+COPY scripts/build-assets.mjs ./scripts/
 
 RUN npm run build && npm prune --omit=dev
 
