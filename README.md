@@ -459,7 +459,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ## API behavior and teaching boundaries
 
-- Every dashboard topic has a runnable handler. Results return after the experiment completes; there is no SSE stream. `/ws` is a separate echo demonstration.
+- Open **Live operations** at [operations.html](public/operations.html) to see current load, SLO windows, recent runs and live events. The page keeps the last snapshot visible during outages and refreshes on reconnect. Experiment responses still return after completion.
 - `GET /api/experiments/controls` lists every numeric experiment control as `{ type: 'integer', min, max }`, generated from the table the run endpoint validates against.
 - `POST /api/experiments/run` requires an `experimentId` string and optional object `params`. Numeric controls are checked on the server (up to 80,000 primes, 100 concurrent tasks, 5,000 requests/keys, or 100,000 serialization iterations). At most two experiments run concurrently; additional runs receive 429 and `Retry-After`.
 - Unknown fields in order requests, history queries and experiment runs return 400 with the field name and accepted names. Experiment parameters are checked against the selected lab. A control from a different lab cannot silently change the meaning of a run.
