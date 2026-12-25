@@ -1,4 +1,4 @@
-import express from 'express';
+import { apiRoutes } from './api-routes.js';
 import { InputError, knownKeys, objectInput, queryInteger, stringInput } from '../http-validation.js';
 import { StorageFullError } from '../02-api-security-db/rest-standards/idempotency.js';
 import { orderIdPattern, orderStatuses, orderTag } from '../02-api-security-db/rest-standards/rest-controller.js';
@@ -6,7 +6,7 @@ import { sendProblem } from '../platform/problem-details.js';
 import type { AppRuntime } from '../app-runtime.js';
 
 export function ordersRouter(runtime: AppRuntime) {
-  const router = express.Router();
+  const router = apiRoutes();
   const { orders } = runtime;
   router.get('/api/v1/orders', (req, res) => {
     knownKeys(req.query, 'order query', ['limit', 'offset', 'cursor', 'status']);
@@ -77,5 +77,5 @@ export function ordersRouter(runtime: AppRuntime) {
         return res.json(result.order);
     }
   });
-  return router;
+  return router.build();
 }

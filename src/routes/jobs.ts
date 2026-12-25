@@ -1,4 +1,4 @@
-import express from 'express';
+import { apiRoutes } from './api-routes.js';
 import { experimentInput, stringInput } from '../http-validation.js';
 import { httpRequestsRejectedTotal } from '../04-devops-reliability/observability/metrics.js';
 import { sendProblem } from '../platform/problem-details.js';
@@ -8,7 +8,7 @@ import type { AppRuntime } from '../app-runtime.js';
 import { fieldsForExperiment } from './fields.js';
 
 export function jobsRouter(runtime: AppRuntime) {
-  const router = express.Router();
+  const router = apiRoutes();
   const { config, jobQueue } = runtime;
   // Queued alternative to /run: 202 Accepted now, the result at the job URL once a slot frees.
   router.post('/api/experiments/jobs', (req, res) => {
@@ -43,5 +43,5 @@ export function jobsRouter(runtime: AppRuntime) {
     if (job.status === 'queued' || job.status === 'running') res.setHeader('Retry-After', '1');
     res.json({ job });
   });
-  return router;
+  return router.build();
 }
