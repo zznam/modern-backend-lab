@@ -9,23 +9,17 @@ Every "Now" statement was checked against the code on 2026-12-25, at commit `ef6
 | Area | Goal | Owns | Start |
 | --- | --- | --- | --- |
 | [A01 Experiment runtime](A01-experiment-runtime.md) | Labs cannot stall the server, and jobs are controllable | `src/experiments/`, `src/01-runtime-systems/worker-threads/` | After A02-01 |
-| [A02 HTTP API and realtime](A02-http-api.md) | A strict, documented API contract | `src/server.ts`, `src/http-validation.ts`, `src/02-api-security-db/rest-standards/`, and in `src/platform/`: `openapi.ts`, `problem-details.ts`, `event-stream.ts`, `websocket-guard.ts`, `compression.ts` | After #37 |
+| [A02 HTTP API and realtime](A02-http-api.md) | A strict, documented API contract | `src/server.ts`, `src/http-validation.ts`, `src/02-api-security-db/rest-standards/`, and in `src/platform/`: `openapi.ts`, `problem-details.ts`, `event-stream.ts`, `websocket-guard.ts`, `compression.ts` | Now |
 | [A03 Durable state](A03-durable-state.md) | State survives restarts and is shared by replicas | `src/storage/` (new), `src/02-api-security-db/adapters/`, `src/platform/redis-bucket-store.ts` | After A02-01 |
 | [A04 Identity and access](A04-identity-access.md) | Callers are identified, limited and audited | `src/platform/auth/` (new), `src/02-api-security-db/auth-security/`, `src/platform/rate-limit.ts`, `src/platform/security-headers.ts`, `SECURITY.md` | After A02-01 |
 | [A05 Observability](A05-observability.md) | Signals that are correct, joined and actionable | `src/04-devops-reliability/observability/`, `infra/`, and in `src/platform/`: `slo-tracker.ts`, `otlp-exporter.ts`, `trace-context.ts` | After A02-01 |
-| [A06 Delivery](A06-delivery.md) | Deployments that are reproducible and tested | `Dockerfile*`, `docker-compose.yml`, `k8s/`, `.github/`, `ops/`, `scripts/` | After #37 |
+| [A06 Delivery](A06-delivery.md) | Deployments that are reproducible and tested | `Dockerfile*`, `docker-compose.yml`, `k8s/`, `.github/`, `ops/`, `scripts/` | Now |
 | [A07 Lab content](A07-lab-content.md) | New labs, and older labs that run the real thing | `src/05-advanced-systems/`, the other lab folders in `src/01-*` to `src/04-*`, `public/curriculum.js` | Now |
 | [A08 Playground and workbench](A08-playground-workbench.md) | Deeper simulators and calculators | `src/playground/`, `src/workbench/`, `public/playground.*`, `public/workbench*` | Now |
 | [A09 Web client](A09-web-client.md) | A faster, accessible dashboard that shows live server state | The rest of `public/`, `tests/e2e/` | Now |
 | [A10 Toolkit, CLI and quality](A10-toolkit-cli-quality.md) | Quality gates, contributor docs, CLI and toolkit | `public/artifact-tools/`, `public/artifacts.*`, `src/cli*.ts`, `src/scripts/`, `src/companion-go/`, root config files | Now |
 
-"Now" means the area can branch from today's `main`. "After #37" means it builds on code that exists only in [PR 37](https://github.com/zznam/modern-backend-lab/pull/37). "After A02-01" means it also needs [A02-01](A02-http-api.md#a02-01), which splits `src/server.ts` into route modules. Without that split, five areas would edit the same 536-line file.
-
-To see whether #37 has reached `main`:
-
-```sh
-git fetch origin && git cat-file -e origin/main:src/experiments/jobs.ts && echo "merged: every area can branch from main"
-```
+PR 37 and PRs 43–47 have merged. Areas marked Now can branch from main. Coordinate changes to `src/server.ts` with A02 until the route split lands.
 
 ## Claim an area
 
@@ -66,10 +60,10 @@ To release an area, delete its claim branch: `git push origin --delete roadmap/a
 2. Branch from the latest `main` as `roadmap/<area>/<nn>-<slug>`, for example `roadmap/a03/01-migrations`.
 3. Reproduce the "Now" statement. If it no longer holds, mark the item `dropped` with a one-line reason and move on.
 4. Write the test named in "Done when" first, and watch it fail.
-5. Open one pull request per item. Start its title with the item ID: `A03-01: Versioned schema migrations`. `main` accepts changes only through pull requests, and all review threads must be resolved.
-6. In that pull request, change the item's status in your area file to `done` and add the PR number. Edit no other area's file.
+5. Group closely related items in a pull request or open one per item. Include the IDs, for example `A03-01: Versioned schema migrations`. `main` accepts changes only through pull requests, and all review threads must be resolved.
+6. In that pull request, change the item's status in your area file to `review` and link the PR. Mark it `done` after merge and verification. Edit no other area's file.
 
-Statuses are `todo`, `doing`, `done`, `dropped` and `blocked`. Sizes are `S` (a few files), `M` (a new module with tests) and `L` (several modules, or a change to stored data).
+Statuses are `todo`, `doing` (partial), `review` (submitted), `done`, `dropped` and `blocked`. Sizes are `S` (a few files), `M` (a new module with tests) and `L` (several modules, or a change to stored data).
 
 **Needs owner** marks an item that publishes something, changes public behavior by default, or makes a legal choice. Ask the repository owner before you start it.
 
@@ -101,22 +95,21 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 | `package.json`, `package-lock.json` | A10 | Add a script or dependency. Regenerate the lockfile with `npm install`; never merge it by hand |
 | `README.md` | A10 | Edit the section on their own feature |
 
-## Work already in flight
+## Review order
 
-These pull requests were open on 2026-12-25. Do not redo them, and wait for them where an item says so.
+The area tables link each submitted item to its PR. Review stacked changes from left to right. Each later branch includes the earlier work.
 
-| PR | Covers | Affects |
-| --- | --- | --- |
-| [37](https://github.com/zznam/modern-backend-lab/pull/37) | Compression, tracing, job queue, live SLO, shared rate limits, Kubernetes and CI hardening | A01 to A06 |
-| [43](https://github.com/zznam/modern-backend-lab/pull/43) | Circuit breaker simulator | A08-08 |
-| [44](https://github.com/zznam/modern-backend-lab/pull/44) | Undo and redo for playground timelines | A08-05 |
-| [45](https://github.com/zznam/modern-backend-lab/pull/45) | Comparing several calculator values | A08-09 |
-| [46](https://github.com/zznam/modern-backend-lab/pull/46) | Links that carry a lab's settings | A09, `public/app.js` |
-| [47](https://github.com/zznam/modern-backend-lab/pull/47) | Reviewing questions before submitting a practice exam | A09, `public/studio-*.js` |
+| Area | Order |
+| --- | --- |
+| Labs and web client | [#73](https://github.com/zznam/modern-backend-lab/pull/73) → [#74](https://github.com/zznam/modern-backend-lab/pull/74) → [#75](https://github.com/zznam/modern-backend-lab/pull/75) → [#76](https://github.com/zznam/modern-backend-lab/pull/76) → [#79](https://github.com/zznam/modern-backend-lab/pull/79) → [#80](https://github.com/zznam/modern-backend-lab/pull/80) → [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
+| Playground and calculators | [#50](https://github.com/zznam/modern-backend-lab/pull/50) → [#51](https://github.com/zznam/modern-backend-lab/pull/51) → [#55](https://github.com/zznam/modern-backend-lab/pull/55) → [#58](https://github.com/zznam/modern-backend-lab/pull/58) → [#59](https://github.com/zznam/modern-backend-lab/pull/59) → [#77](https://github.com/zznam/modern-backend-lab/pull/77) → [#78](https://github.com/zznam/modern-backend-lab/pull/78) |
+| Readiness and Kubernetes | [#69](https://github.com/zznam/modern-backend-lab/pull/69) → [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
+| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
+| Production checks | [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
 
-## Fix these first
+A05-06 still needs trace exemplars. A06-01 and A06-02 have container measurements and still need cluster verification.
 
-These items correct something that is wrong today, rather than adding a feature.
+## Priority fixes
 
 | Item | Problem |
 | --- | --- |
@@ -125,8 +118,6 @@ These items correct something that is wrong today, rather than adding a feature.
 | [A03-04](A03-durable-state.md#a03-04) | With three replicas, polling a job usually reaches a replica that has never heard of it |
 | [A01-01](A01-experiment-runtime.md#a01-01) | A CPU-bound lab blocks every other request, and its deadline cannot interrupt it |
 | [A06-01](A06-delivery.md#a06-01) | The Kubernetes manifests never set `REDIS_URL`, so each pod applies its own rate limit |
-| [A06-02](A06-delivery.md#a06-02) | The autoscaler's memory target is below what an idle process uses |
-| [A02-06](A02-http-api.md#a02-06) | Anyone can grow server memory without limit by creating orders |
 | [A05-01](A05-observability.md#a05-01) | Two exported metrics are never updated |
 | [A05-08](A05-observability.md#a05-08) | The README says every alert has a unit test, but four of ten have none |
 | [A07-02](A07-lab-content.md#a07-02) | Lab text says the server has no trace export or alert rules, but PR 37 adds both |

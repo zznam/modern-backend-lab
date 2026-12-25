@@ -8,8 +8,8 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A06-01](#a06-01) | Give the pods a shared Redis | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
-| [A06-02](#a06-02) | Set memory requests from measurements | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
+| [A06-01](#a06-01) | Give the pods a shared Redis | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | doing [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
+| [A06-02](#a06-02) | Set memory requests from measurements | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | doing [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
 | [A06-03](#a06-03) | Test the manifests in a real cluster | M | [A06-01](#a06-01) | todo |
 | [A06-04](#a06-04) | Separate configuration for each environment | M | [A06-03](#a06-03) | todo |
 | [A06-05](#a06-05) | Publish signed images (needs owner) | M | None | todo |
@@ -17,7 +17,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A06-07](#a06-07) | Pin every image and action | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
 | [A06-08](#a06-08) | Test every Node version the project supports | S | None | todo |
 | [A06-09](#a06-09) | Monitor the pods in Kubernetes | S | [A06-03](#a06-03) | todo |
-| [A06-10](#a06-10) | Notice when production checks stop running | M | None | todo |
+| [A06-10](#a06-10) | Notice when production checks stop running | M | None | review [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
 
 ### A06-01
 
@@ -31,7 +31,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 **Set memory requests from measurements**
 
-- **Now:** The autoscaler targets 80% of a 128 MiB request, about 102 MiB. An idle server used 109 MiB on macOS, so normal use can push the Deployment toward its maximum of 10 replicas.
+- **Now:** The autoscaler targets 80% of a 128 MiB request, about 102 MiB. The macOS idle measurement did not predict container usage. On Linux the container used 37 MiB idle, 65 MiB after running all labs and 55 MiB under load. Keep the current request pending the cluster test.
 - **Change:** Measure the container on Linux when idle, after every lab has run once, and under load. Set the request from the result, limit Node's old space below the memory limit, and scale on CPU only unless memory is shown to follow load.
 - **Done when:** In a `kind` cluster with metrics-server, an idle Deployment stays at three replicas for 15 minutes, and `memory-leak` does not get a pod killed. The numbers are recorded beside the manifest.
 

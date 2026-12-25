@@ -15,7 +15,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A01-05](#a01-05) | Report job progress | M | [A01-01](#a01-01) | todo |
 | [A01-06](#a01-06) | Share the job queue fairly between clients | S | None | todo |
 | [A01-07](#a01-07) | Retry jobs that fail for temporary reasons | M | None | todo |
-| [A01-08](#a01-08) | Combine identical runs in progress | S | None | todo |
+| [A01-08](#a01-08) | Combine identical runs in progress | S | None | done [#52](https://github.com/zznam/modern-backend-lab/pull/52) |
 | [A01-09](#a01-09) | Sweep a control across a range | M | [A01-01](#a01-01) | todo |
 | [A01-10](#a01-10) | Keep measurements from disturbing each other | S | None | todo |
 

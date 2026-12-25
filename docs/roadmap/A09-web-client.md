@@ -8,16 +8,16 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A09-01](#a09-01) | Split the dashboard renderers | M | None | todo |
-| [A09-02](#a09-02) | Let browsers cache the assets | M | [A09-01](#a09-01) | todo |
-| [A09-03](#a09-03) | Host the fonts locally | S | None | todo |
-| [A09-04](#a09-04) | Remove inline styles | M | [A09-01](#a09-01) | todo |
+| [A09-01](#a09-01) | Split the dashboard renderers | M | None | review [#79](https://github.com/zznam/modern-backend-lab/pull/79) |
+| [A09-02](#a09-02) | Let browsers cache the assets | M | [A09-01](#a09-01) | review [#80](https://github.com/zznam/modern-backend-lab/pull/80) |
+| [A09-03](#a09-03) | Host the fonts locally | S | None | review [#79](https://github.com/zznam/modern-backend-lab/pull/79) |
+| [A09-04](#a09-04) | Remove inline styles | M | [A09-01](#a09-01) | review [#79](https://github.com/zznam/modern-backend-lab/pull/79) |
 | [A09-05](#a09-05) | Add a light theme to every page | M | [A09-04](#a09-04), [A09-06](#a09-06) | todo |
 | [A09-06](#a09-06) | Test accessibility automatically | S | None | todo |
 | [A09-07](#a09-07) | Add a live operations page | M | [A02-08](A02-http-api.md#a02-08) | todo |
 | [A09-08](#a09-08) | Queue a run when the server is busy | M | [A01-03](A01-experiment-runtime.md#a01-03) | todo |
 | [A09-09](#a09-09) | Write knowledge checks for the other 40 labs | L | None | todo |
-| [A09-10](#a09-10) | Work offline | M | [A09-02](#a09-02), [A09-03](#a09-03) | todo |
+| [A09-10](#a09-10) | Work offline | M | [A09-02](#a09-02), [A09-03](#a09-03) | review [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
 
 ### A09-01
 

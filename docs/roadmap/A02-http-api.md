@@ -10,10 +10,10 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | --- | --- | --- | --- | --- |
 | [A02-01](#a02-01) | Split the server into route modules | M | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | todo |
 | [A02-02](#a02-02) | Answer 405 for unsupported methods | S | [A02-01](#a02-01) | todo |
-| [A02-03](#a02-03) | Reject unknown parameters | S | [A02-01](#a02-01) | todo |
-| [A02-04](#a02-04) | Store order amounts as whole cents | M | None | todo |
-| [A02-05](#a02-05) | Change order status safely | M | [A02-04](#a02-04) | todo |
-| [A02-06](#a02-06) | Bound the order store | S | None | todo |
+| [A02-03](#a02-03) | Reject unknown parameters | S | [A02-01](#a02-01) | done [#57](https://github.com/zznam/modern-backend-lab/pull/57) |
+| [A02-04](#a02-04) | Store order amounts as whole cents | M | None | done [#53](https://github.com/zznam/modern-backend-lab/pull/53) |
+| [A02-05](#a02-05) | Change order status safely | M | [A02-04](#a02-04) | done [#54](https://github.com/zznam/modern-backend-lab/pull/54) |
+| [A02-06](#a02-06) | Bound the order store | S | None | done [#56](https://github.com/zznam/modern-backend-lab/pull/56) |
 | [A02-07](#a02-07) | Test the API against its own OpenAPI document | M | [A02-01](#a02-01) | todo |
 | [A02-08](#a02-08) | Make the event stream survive slow clients and restarts | M | [A02-01](#a02-01) | todo |
 | [A02-09](#a02-09) | Publish what each error means | S | [A02-01](#a02-01) | todo |

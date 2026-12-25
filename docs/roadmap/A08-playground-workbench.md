@@ -8,16 +8,16 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A08-01](#a08-01) | Cache the catalogs and use standard errors | S | None | todo |
-| [A08-02](#a08-02) | Test simulators with random commands | M | None | todo |
-| [A08-03](#a08-03) | Check invariants at every step | M | [A08-02](#a08-02) | todo |
-| [A08-04](#a08-04) | Share a timeline as a link | S | None | todo |
-| [A08-05](#a08-05) | Compare two decisions side by side | M | [PR 44](https://github.com/zznam/modern-backend-lab/pull/44) | todo |
-| [A08-06](#a08-06) | Add challenges with a goal | L | [A08-03](#a08-03) | todo |
-| [A08-07](#a08-07) | Add a replicated log simulator | L | [A08-03](#a08-03) | todo |
-| [A08-08](#a08-08) | Add an API gateway simulator | M | [A08-03](#a08-03), [PR 43](https://github.com/zznam/modern-backend-lab/pull/43) | todo |
-| [A08-09](#a08-09) | Plot how an input changes a result | M | [PR 45](https://github.com/zznam/modern-backend-lab/pull/45) | todo |
-| [A08-10](#a08-10) | Feed one calculator into another | M | None | todo |
+| [A08-01](#a08-01) | Cache the catalogs and use standard errors | S | None | review [#50](https://github.com/zznam/modern-backend-lab/pull/50) |
+| [A08-02](#a08-02) | Test simulators with random commands | M | None | review [#51](https://github.com/zznam/modern-backend-lab/pull/51) |
+| [A08-03](#a08-03) | Check invariants at every step | M | [A08-02](#a08-02) | review [#55](https://github.com/zznam/modern-backend-lab/pull/55) |
+| [A08-04](#a08-04) | Share a timeline as a link | S | None | review [#58](https://github.com/zznam/modern-backend-lab/pull/58) |
+| [A08-05](#a08-05) | Compare two decisions side by side | M | [PR 44](https://github.com/zznam/modern-backend-lab/pull/44) | review [#59](https://github.com/zznam/modern-backend-lab/pull/59) |
+| [A08-06](#a08-06) | Add challenges with a goal | L | [A08-03](#a08-03) | review [#77](https://github.com/zznam/modern-backend-lab/pull/77) |
+| [A08-07](#a08-07) | Add a replicated log simulator | L | [A08-03](#a08-03) | review [#77](https://github.com/zznam/modern-backend-lab/pull/77) |
+| [A08-08](#a08-08) | Add an API gateway simulator | M | [A08-03](#a08-03), [PR 43](https://github.com/zznam/modern-backend-lab/pull/43) | review [#77](https://github.com/zznam/modern-backend-lab/pull/77) |
+| [A08-09](#a08-09) | Plot how an input changes a result | M | [PR 45](https://github.com/zznam/modern-backend-lab/pull/45) | review [#78](https://github.com/zznam/modern-backend-lab/pull/78) |
+| [A08-10](#a08-10) | Feed one calculator into another | M | None | review [#78](https://github.com/zznam/modern-backend-lab/pull/78) |
 
 ### A08-01
 
