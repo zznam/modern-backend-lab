@@ -97,11 +97,12 @@ export function simulateTcp4WayTeardown(): HandshakeStep[] {
 }
 
 // Live raw TCP socket echo test
-export async function runRawTcpUdpDemo(): Promise<{
+export async function runRawTcpUdpDemo(signal?: AbortSignal): Promise<{
   tcpResult: { roundtripMs: number; received: string };
   udpResult: { roundtripMs: number; received: string };
   nagleExplanation: string;
 }> {
+  signal?.throwIfAborted();
   // Ephemeral loopback ports let concurrent experiments run without colliding.
   const tcpServer = net.createServer(socket => {
     socket.setNoDelay(true);
@@ -119,7 +120,7 @@ export async function runRawTcpUdpDemo(): Promise<{
   client.setTimeout(3000, () => client.destroy(new Error('TCP roundtrip timed out')));
   try {
     const tcpStart = performance.now();
-    const data = once(client, 'data');
+    const data = once(client, 'data', { signal });
     client.write('PING_TCP');
     tcpReceived = String((await data)[0]);
     tcpDuration = performance.now() - tcpStart;
@@ -128,6 +129,7 @@ export async function runRawTcpUdpDemo(): Promise<{
     await new Promise<void>(resolve => tcpServer.close(() => resolve()));
   }
 
+  signal?.throwIfAborted();
   const udpServer = dgram.createSocket('udp4');
   const udpClient = dgram.createSocket('udp4');
   let udpReceived: string;
@@ -141,7 +143,7 @@ export async function runRawTcpUdpDemo(): Promise<{
       udpServer.send(`UDP_ECHO:${msg.toString()}`, remote.port, remote.address);
     });
     const udpStart = performance.now();
-    const message = once(udpClient, 'message');
+    const message = once(udpClient, 'message', { signal });
     timeout = setTimeout(() => udpClient.emit('error', new Error('UDP roundtrip timed out')), 3000);
     udpClient.send('PING_UDP', udpServer.address().port, '127.0.0.1');
     udpReceived = String((await message)[0]);

@@ -61,5 +61,12 @@ export function jobsRouter(runtime: AppRuntime) {
     if (job.status === 'queued' || job.status === 'running') res.setHeader('Retry-After', '1');
     res.json({ job });
   });
+  router.delete('/api/experiments/jobs/:id', (req, res) => {
+    const job = jobQueue.cancel(req.params.id);
+    if (!job) return sendProblem(req, res, 404, 'not-found', 'No such job; finished jobs expire');
+    if (job === 'finished') return sendProblem(req, res, 409, 'conflict', 'This job has already finished');
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ job });
+  });
   return router.build();
 }

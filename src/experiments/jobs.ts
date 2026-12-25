@@ -15,7 +15,7 @@ import type { ExperimentDefinition } from './registry.js';
 import type { ExperimentBody, ExperimentRunner } from './runner.js';
 import { controlValues } from './runner.js';
 
-export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout'] as const;
+export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] as const;
 export type JobStatus = typeof jobStatuses[number];
 export class ClientQueueFull extends Error {}
 
@@ -39,6 +39,7 @@ export interface JobView extends Job {
 }
 
 interface Entry {
+  controller?: AbortController;
   client: string;
   sequence: number;
   job: Job;
@@ -120,6 +121,21 @@ export class ExperimentJobQueue {
     return entry ? this.view(entry) : undefined;
   }
 
+  cancel(id: string): JobView | 'finished' | undefined {
+    this.evictExpired();
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    if (entry.expiresAt !== null) return 'finished';
+    const index = this.queue.indexOf(entry);
+    if (index !== -1) this.queue.splice(index, 1);
+    entry.job.status = 'cancelled';
+    entry.job.finishedAt = new Date(this.clock()).toISOString();
+    entry.expiresAt = this.clock() + this.options.ttlMs;
+    entry.controller?.abort();
+    this.options.onChange?.(entry.job);
+    return this.view(entry);
+  }
+
   list(options: { limit: number; cursor?: number; status?: string; experimentId?: string }) {
     this.evictExpired();
     // A creation sequence survives timestamp collisions and changes of status.
@@ -171,10 +187,13 @@ export class ExperimentJobQueue {
 
   private async start(entry: Entry): Promise<void> {
     const { job } = entry;
+    entry.controller = new AbortController();
     job.status = 'running';
     job.startedAt = new Date(this.clock()).toISOString();
     this.options.onChange?.(job);
-    const outcome = await this.runner.run(entry.definition, entry.rawParams, { correlationId: job.correlationId });
+    const outcome = await this.runner.run(entry.definition, entry.rawParams, { correlationId: job.correlationId, signal: entry.controller.signal });
+    entry.controller = undefined;
+    if (entry.expiresAt !== null || outcome.kind === 'cancelled') return;
     if (outcome.kind === 'busy') {
       // A direct run took the slot first; wait at the front of the line.
       job.status = 'queued';

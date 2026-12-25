@@ -5,7 +5,7 @@ import { sendProblem } from '../platform/problem-details.js';
 export function apiRoutes() {
   const router = Router();
   const methods = new Map<string, Set<string>>();
-  const register = (method: 'get' | 'post' | 'patch') =>
+  const register = (method: 'get' | 'post' | 'patch' | 'delete') =>
     (path: string, handler: RequestHandler<Record<string, string>>) => {
       router[method](path, handler);
       const allowed = methods.get(path) ?? new Set<string>();
@@ -16,6 +16,7 @@ export function apiRoutes() {
 
   return {
     get: register('get'),
+    delete: register('delete'),
     post: register('post'),
     patch: register('patch'),
     build() {

@@ -54,7 +54,12 @@ export function experimentsRouter(runtime: AppRuntime) {
     const correlationId = String(res.getHeader('X-Correlation-ID'));
     const spanStart = nowUnixNano();
     const trace = res.locals.trace;
-    const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled) });
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    const outcome = await experimentRunner.run(definition, params, {
+      correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled), signal: controller.signal,
+    }).finally(() => res.off('close', disconnect));
     if (traceExporter && trace) {
       trace.children.push({
         traceState: trace.traceState,
@@ -67,6 +72,7 @@ export function experimentsRouter(runtime: AppRuntime) {
     const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>
       sendProblem(req, res, status, type, detail, extensions);
     switch (outcome.kind) {
+      case 'cancelled': return; // The response socket closed.
       case 'busy':
         httpRequestsRejectedTotal.inc({ reason: 'concurrency_limit' });
         res.setHeader('Retry-After', '1');
