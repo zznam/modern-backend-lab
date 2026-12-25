@@ -1,0 +1,134 @@
+import express, { type ErrorRequestHandler } from 'express';
+import { existsSync } from 'node:fs';
+import { workbenchRouter } from './workbench/router.js';
+import { playgroundRouter } from './playground/router.js';
+import { catalog as artifactTools } from '../public/artifact-tools/catalog.js';
+import { InputError } from './http-validation.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { baseLogger, ContextLogger, traceStorage } from './04-devops-reliability/observability/logger.js';
+import { httpRequestsTotal, httpRequestDurationSeconds, latencyOutcomes } from './04-devops-reliability/observability/metrics.js';
+import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
+import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
+import { securityHeaders } from './platform/security-headers.js';
+import { shouldExport, traceContext } from './platform/trace-context.js';
+import { sendProblem, type ProblemType } from './platform/problem-details.js';
+import { compression } from './platform/compression.js';
+import { SpanKind, SpanStatus, nowUnixNano } from './platform/otlp-exporter.js';
+import { staticAssets } from './platform/static-assets.js';
+import { type RuntimeConfig } from './platform/config.js';
+import { createRuntime, type AppDependencies } from './app-runtime.js';
+import { healthRouter } from './routes/health.js';
+import { ordersRouter } from './routes/orders.js';
+import { experimentsRouter } from './routes/experiments.js';
+import { eventsRouter } from './routes/events.js';
+import { jobsRouter } from './routes/jobs.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const projectRoot = path.resolve(__dirname, '..');
+
+export function createApp(config: RuntimeConfig, dependencies: AppDependencies = {}) {
+  const runtime = createRuntime(config, dependencies);
+  const { shutdown, traceExporter, sloTracker, isProbe, isApi, loadShedder, rateLimiter } = runtime;
+  const app = express();
+  app.disable('x-powered-by');
+  if (config.trustProxyHops > 0) app.set('trust proxy', config.trustProxyHops);
+
+  app.use(traceContext(config.tracing.sampleRatio));
+
+  // Tracing and Metrics Middleware
+  app.use((req, res, next) => {
+    const incomingId = req.headers['x-correlation-id'];
+    // Without a caller-supplied ID, the W3C trace ID doubles as the correlation ID, so logs and traces join.
+    const correlationId = typeof incomingId === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingId)
+      ? incomingId : res.locals.trace?.traceId ?? DistributedTracer.generateTraceId();
+    res.setHeader('X-Correlation-ID', correlationId);
+
+    const start = performance.now();
+    if (shutdown.isDraining()) {
+      res.setHeader('Connection', 'close');
+      sendProblem(req, res, 503, 'shutting-down', 'Server is shutting down');
+      return;
+    }
+    shutdown.trackRequestStart();
+
+    const startNano = nowUnixNano();
+    let completed = false;
+    const onComplete = () => {
+      if (completed) return;
+      completed = true;
+      shutdown.trackRequestEnd();
+      const duration = (performance.now() - start) / 1000;
+      // Route templates, not raw paths, keep metric and span cardinality bounded.
+      const route = req.route ? req.baseUrl + req.route.path : res.statusCode === 404 ? 'unmatched' : 'static';
+      const status = res.writableFinished ? res.statusCode : 499;
+      httpRequestsTotal.inc({ method: req.method, route, status_code: status });
+      // An event stream lasts as long as its client stays, which says nothing about latency.
+      const stream = String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream');
+      if (!stream) {
+        httpRequestDurationSeconds.observe({
+          labels: { method: req.method, route }, value: duration,
+          exemplarLabels: res.locals.trace && shouldExport(res.locals.trace, status) ? { trace_id: res.locals.trace.traceId } : {},
+        });
+      }
+      if (isApi(req) && !isProbe(req)) {
+        const experiment = route === '/api/experiments/run' || route === '/api/experiments/:id/result';
+        const outcome = sloTracker.record(status, stream || experiment ? undefined : duration * 1000);
+        if (outcome) latencyOutcomes.inc({ outcome });
+      }
+
+      const trace = res.locals.trace;
+      if (traceExporter && trace && shouldExport(trace, status)) {
+        for (const child of trace.children) traceExporter.record(child);
+        traceExporter.record({
+          traceState: trace.traceState,
+          traceId: trace.traceId, spanId: trace.spanId, parentSpanId: trace.parentSpanId,
+          name: `${req.method} ${route}`, kind: SpanKind.SERVER, startTimeUnixNano: startNano, endTimeUnixNano: nowUnixNano(),
+          attributes: { 'http.request.method': req.method, 'http.route': route, 'url.path': req.path, 'http.response.status_code': status, 'correlation.id': correlationId },
+          status: status >= 500 ? SpanStatus.ERROR : SpanStatus.UNSET,
+        });
+      }
+      if (config.accessLog.enabled) {
+        const durationMs = Math.round(duration * 100000) / 100;
+        const entry = {
+          method: req.method, path: req.path, route, status, durationMs, correlationId, traceId: trace?.traceId,
+          clientIp: req.ip, userAgent: req.headers['user-agent'],
+        };
+        if (status >= 500) baseLogger.error(entry, 'request failed');
+        else if (durationMs >= config.accessLog.slowRequestMs) baseLogger.warn(entry, 'slow request');
+        else baseLogger.info(entry, 'request completed');
+      }
+    };
+    res.once('finish', onComplete);
+    res.once('close', onComplete);
+
+    traceStorage.run({ correlationId, traceId: res.locals.trace?.traceId, spanId: res.locals.trace?.spanId }, () => next());
+  });
+
+  if (config.compression.enabled) app.use(compression({ thresholdBytes: config.compression.thresholdBytes }));
+  app.use(securityHeaders({ hsts: config.hsts }));
+  app.use(loadShedder);
+  app.use(rateLimiter);
+  app.post('/api/v1/orders', express.json({ limit: '64kb', reviver: reviveOrderNumber }));
+  app.use(express.json({ limit: '64kb' }));
+  const builtPages = path.join(__dirname, 'public');
+  app.use(...staticAssets(existsSync(builtPages) ? builtPages : path.join(projectRoot, 'public')));
+  app.use('/api/workbench', workbenchRouter);
+  app.use('/api/playground', playgroundRouter);
+  app.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));
+  app.use(healthRouter(runtime));
+  app.use(ordersRouter(runtime));
+  app.use(experimentsRouter(runtime));
+  app.use(eventsRouter(runtime));
+  app.use(jobsRouter(runtime));
+  app.use((req, res) => sendProblem(req, res, 404, 'not-found', 'Not found'));
+  const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
+    const status = err instanceof InputError ? 400 : [400, 413, 415].includes(err.status) ? err.status : 500;
+    if (status === 500) ContextLogger.error('HTTP request failed', err);
+    const type: ProblemType = status === 413 ? 'payload-too-large' : status === 415 ? 'unsupported-media-type' : status === 400 ? 'invalid-input' : 'internal';
+    sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message);
+  };
+  app.use(errorHandler);
+  return Object.assign(app, { shutdownCoordinator: shutdown, eventHub: runtime.eventHub });
+}

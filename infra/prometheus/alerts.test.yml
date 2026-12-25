@@ -213,3 +213,39 @@ tests:
       - eval_time: 400m
         alertname: BackendLabRateLimitStoreUnavailable
         exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'slo_latency_requests_total{outcome="slow"}'
+        values: '0+5x70'
+      - series: 'slo_latency_requests_total{outcome="fast"}'
+        values: '0+95x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: BackendLabLatencyFastBurn
+        exp_alerts:
+          - exp_labels:
+              severity: page
+            exp_annotations:
+              summary: API latency budget burn exceeds 14.4 times the allowed rate
+      - eval_time: 65m
+        alertname: BackendLabLatencySlowBurn
+        exp_alerts:
+          - exp_labels:
+              severity: ticket
+            exp_annotations:
+              summary: API latency budget burn exceeds 6 times the allowed rate
+
+  - interval: 1m
+    input_series:
+      - series: 'slo_latency_requests_total{outcome="slow"}'
+        values: '0+0x70'
+      - series: 'slo_latency_requests_total{outcome="fast"}'
+        values: '0+100x70'
+    alert_rule_test:
+      - eval_time: 65m
+        alertname: BackendLabLatencyFastBurn
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: BackendLabLatencySlowBurn
+        exp_alerts: []

@@ -33,8 +33,8 @@ export interface RuntimeConfig {
   readonly compression: { readonly enabled: boolean; readonly thresholdBytes: number };
   readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
   /** OTLP/HTTP trace export; `endpoint` is null when no collector is configured. */
-  readonly tracing: { readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
-  readonly slo: { readonly targetBasisPoints: number };
+  readonly tracing: { readonly sampleRatio: number; readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
+  readonly slo: { readonly latencyMs: number; readonly targetBasisPoints: number };
   readonly jobs: { readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number };
   readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
 }
@@ -64,6 +64,9 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     problems.push(`${name} must be true or false (received "${env[name]}")`);
     return fallback;
   };
+
+  const ratio = env.OTEL_TRACES_SAMPLER_ARG?.trim() || '1';
+  if (!/^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)$/.test(ratio)) problems.push('OTEL_TRACES_SAMPLER_ARG must be between 0 and 1');
 
   const url = (names: string[], suffix = ''): string | null => {
     for (const name of names) {
@@ -139,13 +142,14 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       slowRequestMs: int('SLOW_REQUEST_MS', 1000, 1, 600000),
     },
     tracing: {
+      sampleRatio: Number(ratio),
       endpoint: url(['OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'OTEL_EXPORTER_OTLP_ENDPOINT', 'JAEGER_ENDPOINT'], '/v1/traces'),
       serviceName: env.OTEL_SERVICE_NAME?.trim() || 'modern-backend-lab',
       maxQueue: int('OTEL_BSP_MAX_QUEUE_SIZE', 2048, 1, 100000),
       batchSize: int('OTEL_BSP_MAX_EXPORT_BATCH_SIZE', 512, 1, 100000),
       flushIntervalMs: int('OTEL_BSP_SCHEDULE_DELAY', 5000, 10, 600000),
     },
-    slo: { targetBasisPoints: int('SLO_TARGET_BASIS_POINTS', 9990, 9000, 9999) },
+    slo: { latencyMs: int('SLO_LATENCY_MS', 300, 1, 60000), targetBasisPoints: int('SLO_TARGET_BASIS_POINTS', 9990, 9000, 9999) },
     jobs: {
       maxQueued: int('EXPERIMENT_JOBS_MAX_QUEUED', 20, 0, 10000),
       maxStored: int('EXPERIMENT_JOBS_MAX_STORED', 500, 1, 100000),
