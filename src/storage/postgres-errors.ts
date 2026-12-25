@@ -1,0 +1,17 @@
+const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN']);
+
+/**
+ * True when an error means the database itself is unreachable. A rejected statement, a deadlock or a
+ * statement timeout proves that it answered. Waiting too long for a free pool connection is
+ * overload in this process, so it does not count either.
+ */
+export function isDatabaseUnavailable(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const code = (error as { code?: unknown }).code;
+  if (typeof code === 'string') {
+    if (NETWORK_CODES.has(code)) return true;
+    // SQLSTATE: connection exceptions, server shutting down or starting, and no connection slots left.
+    if (/^[0-9A-Z]{5}$/.test(code)) return code.startsWith('08') || /^57P0[123]$/.test(code) || code === '53300';
+  }
+  return /^Connection terminated|^Query read timeout/.test(error.message);
+}

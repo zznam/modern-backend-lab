@@ -1,3 +1,5 @@
+import { readStorageSettings, type StorageSettings } from '../storage/settings.js';
+
 /**
  * Runtime configuration, read once from the environment and validated as a whole.
  *
@@ -11,6 +13,7 @@ export class ConfigError extends Error {
 }
 
 export interface RuntimeConfig {
+  readonly storage: StorageSettings;
   readonly port: number;
   readonly ordersMaxStored: number;
   readonly host: string;
@@ -82,7 +85,10 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   const host = env.HOST?.trim() || '127.0.0.1';
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) problems.push(`HOST must be a hostname or IP address (received "${host}")`);
 
+  const storage = readStorageSettings(env);
+  problems.push(...storage.problems);
   const config: RuntimeConfig = {
+    storage: storage.settings,
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,

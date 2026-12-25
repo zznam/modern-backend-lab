@@ -21,7 +21,9 @@ export class CircuitBreaker {
   constructor(
     private failureThreshold = 3,
     private resetTimeoutMs = 3000,
-    private halfOpenSuccessThreshold = 2
+    private halfOpenSuccessThreshold = 2,
+    /** An error that does not count shows that the dependency answered, so it is recorded as a success. */
+    private countsAsFailure: (error: unknown) => boolean = () => true
   ) {}
 
   public getState(): CircuitBreakerState {
@@ -53,7 +55,10 @@ export class CircuitBreaker {
       if (generation === this.generation) this.recordSuccess();
       return { result, fromFallback: false };
     } catch (err) {
-      if (generation === this.generation) this.recordFailure();
+      if (generation === this.generation) {
+        if (this.countsAsFailure(err)) this.recordFailure();
+        else this.recordSuccess();
+      }
       if (fallback) {
         const fbResult = await fallback();
         return { result: fbResult, fromFallback: true };
