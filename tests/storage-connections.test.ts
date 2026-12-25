@@ -33,7 +33,7 @@ describe('telling an unreachable database from a rejected statement', () => {
   it.each([
     [failure('connect ECONNREFUSED', 'ECONNREFUSED')], [failure('getaddrinfo', 'ENOTFOUND')], [failure('terminating connection', '57P01')],
     [failure('starting up', '57P03')], [failure('too many clients', '53300')], [failure('connection failure', '08006')],
-    [failure('Connection terminated due to connection timeout')], [failure('Connection terminated unexpectedly')], [failure('Query read timeout')],
+    [failure('Connection terminated due to connection timeout')], [failure('Connection terminated unexpectedly')], [failure('Query read timeout')], [failure('timeout expired')],
   ])('counts %s', error => expect(isDatabaseUnavailable(error)).toBe(true));
   it.each([
     [failure('no such table', '42P01')], [failure('duplicate key', '23505')], [failure('serialization failure', '40001')], [failure('statement timeout', '57014')],

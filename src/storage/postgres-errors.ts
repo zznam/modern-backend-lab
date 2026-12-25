@@ -13,5 +13,5 @@ export function isDatabaseUnavailable(error: unknown): boolean {
     // SQLSTATE: connection exceptions, server shutting down or starting, and no connection slots left.
     if (/^[0-9A-Z]{5}$/.test(code)) return code.startsWith('08') || /^57P0[123]$/.test(code) || code === '53300';
   }
-  return /^Connection terminated|^Query read timeout/.test(error.message);
+  return /^Connection terminated|^Query read timeout|^timeout expired$/.test(error.message);
 }

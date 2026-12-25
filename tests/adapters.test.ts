@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   pool: { on: vi.fn(), query: vi.fn(), connect: vi.fn(), end: vi.fn() },
   connection: { query: vi.fn(), release: vi.fn() },
+  client: { on: vi.fn(), connect: vi.fn(), query: vi.fn(), end: vi.fn() },
   redis: { status: 'wait', on: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
     ping: vi.fn(), set: vi.fn(), get: vi.fn(), zadd: vi.fn(), zrevrange: vi.fn(), eval: vi.fn() },
 }));
-vi.mock('pg', () => ({ default: { Pool: class { constructor() { return mocks.pool; } } } }));
+vi.mock('pg', () => ({ default: { Pool: class { constructor() { return mocks.pool; } }, Client: class { constructor() { return mocks.client; } } } }));
 vi.mock('ioredis', () => ({ Redis: class { constructor() { return mocks.redis; } } }));
 import { DualModePostgresAdapter, DualModeRedisAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 
@@ -14,6 +15,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.pool.connect.mockResolvedValue(mocks.connection);
   mocks.connection.query.mockResolvedValue({ rows: [], rowCount: 0 });
+  mocks.client.query.mockResolvedValue({ rows: [] });
+  mocks.client.end.mockResolvedValue(undefined);
   mocks.redis.status = 'wait';
   mocks.redis.connect.mockImplementation(async () => { mocks.redis.status = 'ready'; });
 });
@@ -21,8 +24,18 @@ beforeEach(() => {
 describe('Configured services must not silently switch data stores', () => {
   it('keeps readiness degraded when schema initialization fails', async () => {
     const db = new DualModePostgresAdapter('postgresql://localhost/db');
-    mocks.connection.query.mockRejectedValue(new Error('permission denied'));
+    mocks.client.query.mockRejectedValue(new Error('permission denied'));
     mocks.pool.query.mockResolvedValue({ rows: [{ '?column?': 1 }] });
+    await db.initSchema();
+    expect((await db.healthCheck()).status).toBe('DISCONNECTED');
+    mocks.client.query.mockResolvedValue({ rows: [] });
+    expect((await db.healthCheck()).status).toBe('CONNECTED');
+  });
+  it('stops startup when an old migration was edited, and shares one attempt between checks', async () => {
+    const db = new DualModePostgresAdapter('postgresql://localhost/db');
+    mocks.client.query.mockImplementation(async (sql: string) => ({ rows: sql.startsWith('SELECT version') ? [{ version: 1, checksum: 'edited' }] : [] }));
+    await Promise.all([db.initSchema(), db.initSchema()].map(attempt => expect(attempt).rejects.toThrow('was changed after it ran')));
+    expect(mocks.client.connect).toHaveBeenCalledOnce();
     expect((await db.healthCheck()).status).toBe('DISCONNECTED');
   });
   it('propagates live query failures and redacts health credentials', async () => {

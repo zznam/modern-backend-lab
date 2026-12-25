@@ -11,6 +11,7 @@ import { RedisEngineSimulator } from '../polyglot-storage/polyglot-manager.js';
 import { AcidSimulator } from '../rdbms-acid/acid-transactions.js';
 import { runIsolationAnomalies, type LevelResult } from '../rdbms-acid/isolation-anomalies.js';
 import { CircuitBreaker } from '../../04-devops-reliability/resilience/circuit-breaker.js';
+import { migrate, MigrationHistoryError } from '../../storage/migrate.js';
 import { isDatabaseUnavailable } from '../../storage/postgres-errors.js';
 import { readStorageSettings, type StorageSettings } from '../../storage/settings.js';
 
@@ -44,9 +45,12 @@ export class DualModePostgresAdapter {
   /** Opens after three connection failures, so calls fail at once instead of each waiting for a timeout. */
   private readonly breaker = new CircuitBreaker(3, 1000, 1, isDatabaseUnavailable);
   private schemaReady = false;
+  private migrating: Promise<void> | null = null;
+  private readonly connectTimeoutMs: number;
 
   constructor(databaseUrl?: string, settings: StorageSettings['postgres'] = readStorageSettings().settings.postgres) {
     this.databaseUrl = databaseUrl || process.env.DATABASE_URL;
+    this.connectTimeoutMs = settings.connectTimeoutMs;
     this.inMemoryFallback = new AcidSimulator();
 
     if (this.databaseUrl) {
@@ -79,33 +83,24 @@ export class DualModePostgresAdapter {
     return (await this.breaker.execute(() => work(pool))).result;
   }
 
-  public async initSchema(): Promise<void> {
-    if (!this.pool) return;
-
-    try { await this.guarded(pool => this.createSchema(pool)); }
-    catch { this.schemaReady = false; }
+  /**
+   * Runs pending migrations. An unreachable database leaves the service unready, and the next health
+   * check tries again. A migration history that does not match this build is thrown: no retry can fix it.
+   */
+  public initSchema(): Promise<void> {
+    // Health checks repeat while one replica waits for another to finish; they share this attempt.
+    this.migrating ??= this.runMigrations().finally(() => { this.migrating = null; });
+    return this.migrating;
   }
 
-  private async createSchema(pool: pg.Pool): Promise<void> {
-    const client = await pool.connect();
+  private async runMigrations(): Promise<void> {
+    if (!this.databaseUrl) return;
     try {
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS accounts (
-          id VARCHAR(50) PRIMARY KEY,
-          name VARCHAR(50) NOT NULL,
-          balance NUMERIC NOT NULL,
-          version INT NOT NULL DEFAULT 1
-        );
-      `);
-      // Concurrent app replicas may initialize the same database.
-      await client.query(`
-        INSERT INTO accounts (id, name, balance, version) VALUES
-          ('acc_alice', 'Alice', 1000, 1), ('acc_bob', 'Bob', 500, 1)
-        ON CONFLICT (id) DO NOTHING;
-      `);
+      await this.guarded(() => migrate(this.databaseUrl!, { connectTimeoutMs: this.connectTimeoutMs }));
       this.schemaReady = true;
-    } finally {
-      client.release();
+    } catch (error) {
+      this.schemaReady = false;
+      if (error instanceof MigrationHistoryError) throw error;
     }
   }
 
