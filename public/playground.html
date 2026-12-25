@@ -32,8 +32,10 @@
         <button type="button" id="import">Import timeline</button>
         <input type="file" id="timeline-file" accept=".json,application/json" hidden>
         <button type="button" id="export">Export timeline</button>
+        <button type="button" id="share">Copy timeline link</button>
         <button type="button" id="restart">Start over</button>
       </div>
+      <input id="manual-link" aria-label="Timeline link to copy" readonly hidden>
       <p id="status" role="status" class="feedback"></p>
       <button id="retry" type="button" hidden>Retry saved timeline</button>
       <div class="simulator">

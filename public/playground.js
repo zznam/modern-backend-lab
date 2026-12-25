@@ -1,3 +1,5 @@
+import { decodeTimeline, encodeTimeline } from './timeline-link.js';
+
 const get = id => document.getElementById(id);
 function node(tag, text, className) {
   const item = document.createElement(tag);
@@ -88,6 +90,7 @@ function controls() {
   get('example').disabled = busy || needsRestore;
   get('import').disabled = busy;
   get('export').disabled = busy || !steps.length;
+  get('share').disabled = busy || needsRestore || !steps.length;
   get('restart').disabled = busy || (!commands.length && !needsRestore);
   get('step').disabled = busy || needsRestore;
   get('rewind').disabled = busy;
@@ -162,6 +165,7 @@ async function run(commandSource, verb = 'Ran', commit = checkpoint) {
     needsRestore = false;
     save();
     timeline();
+    get('manual-link').hidden = true;
     get('status').textContent = `${verb} ${steps.length} ${steps.length === 1 ? 'step' : 'steps'}.`
       + (steps.length === maxSteps ? ' Timeline limit reached. Continue from an earlier step or start over.' : '');
   } catch (error) {
@@ -176,20 +180,37 @@ function restore() {
   try { saved = sessionStorage.getItem(storageKey()); } catch { get('save-note').textContent = 'Tab storage is unavailable.'; }
   if (!saved) return;
   needsRestore = true;
+  let parsed;
   try {
-    const parsed = JSON.parse(saved);
+    parsed = JSON.parse(saved);
     if (!Array.isArray(parsed) || parsed.length > maxSteps) throw new Error();
-    run(parsed, 'Restored');
   } catch {
     get('status').textContent = 'The saved timeline is unreadable. Start over to clear it.';
     controls();
+    return;
   }
+  return run(parsed, 'Restored');
+}
+/** Opens a shared timeline on top of the saved one, so Undo returns to it. */
+async function openShared(payload) {
+  const opened = lab;
+  // Reloading should restore the learner's latest timeline, not open the link again.
+  history.replaceState(null, '', '#' + lab.id);
+  await restore();
+  if (lab !== opened || request) return;
+  if (needsRestore) {
+    get('status').textContent += ' Then open the shared link again.';
+    return;
+  }
+  await run(decodeTimeline(payload, maxSteps), 'Opened a shared timeline with');
 }
 function navigate(focus) {
   request?.abort();
   request = undefined;
   past.length = future.length = 0;
-  lab = labs.find(item => item.id === location.hash.slice(1));
+  const [id, query] = location.hash.slice(1).split('?');
+  const shared = new URLSearchParams(query).get('timeline');
+  lab = labs.find(item => item.id === id);
   get('directory').hidden = !!lab;
   get('lab').hidden = !lab;
   document.title = (lab ? lab.title + ' · ' : '') + 'Systems playground · Backend Lab';
@@ -202,7 +223,9 @@ function navigate(focus) {
     get('save-note').textContent = 'This tab keeps your timeline when you reload.';
     get('operation').replaceChildren(...lab.actions.map(a => new Option(a.title, a.id)));
     get('invariants').replaceChildren(...lab.invariants.map(name => node('li', name)));
-    fields(); timeline(); restore();
+    get('manual-link').hidden = true;
+    fields(); timeline();
+    if (shared === null) restore(); else openShared(shared);
   } else {
     directory();
     if (location.hash.length > 1) get('matches').textContent = 'Simulator not found. Choose one below.';
@@ -258,6 +281,23 @@ get('timeline-file').addEventListener('change', () => {
   get('timeline-file').value = '';
   if (!file || ((commands.length || needsRestore) && !confirm('Replace this timeline with the imported steps?'))) return;
   run(readTimeline(file, lab.id), 'Imported');
+});
+get('share').addEventListener('click', async () => {
+  const fragment = await encodeTimeline(lab.id, commands);
+  if (!fragment) {
+    get('status').textContent = 'This timeline is too long for a link. Use Export timeline to share a file.';
+    return;
+  }
+  const link = location.origin + location.pathname + fragment;
+  try {
+    await navigator.clipboard.writeText(link);
+    get('status').textContent = 'Copied a link to this timeline.';
+  } catch {
+    get('manual-link').hidden = false;
+    get('manual-link').value = link;
+    get('manual-link').select();
+    get('status').textContent = 'Copy the selected link.';
+  }
 });
 get('step').addEventListener('change', () => { position = Number(get('step').value); inspect(); });
 get('rewind').addEventListener('click', () => {
