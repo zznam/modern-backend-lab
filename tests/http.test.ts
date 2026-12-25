@@ -4,6 +4,9 @@ import { runInNewContext } from 'node:vm';
 import { once } from 'node:events';
 import { WebSocket } from 'ws';
 import { topicIds } from './support/curriculum.js';
+import { injected, makeHostile } from './support/hostile.js';
+// @ts-expect-error The browser modules are plain JavaScript.
+import { renderResult } from '../public/renderers/index.js';
 import { server, startServer } from '../src/server.js';
 import { globalShutdownCoordinator } from '../src/04-devops-reliability/resilience/graceful-shutdown.js';
 import { CachingEngineLab } from '../src/03-architecture-distributed/caching-strategies/caching-engine.js';
@@ -298,12 +301,17 @@ describe('Dashboard → HTTP → labs', () => {
     expect(body.data.metrics).toHaveLength(3);
     expect(body.data.steps.length).toBeGreaterThan(0);
   });
-  it.each(ids)('runs the dashboard module %s', async experimentId => {
+  it.each(ids)('runs and safely draws the dashboard module %s', async experimentId => {
     const response = await post('/api/experiments/run', { experimentId });
     const body = await response.json() as { data: any; experimentId: string; executionDurationMs: number };
     expect(response.status, JSON.stringify(body)).toBe(200);
     expect(body).toMatchObject({ experimentId, executionDurationMs: expect.any(Number) });
     expect(body.data).toBeDefined();
+    // Every value from the server, even a number, must reach the page as text.
+    const drawn = await renderResult(experimentId, makeHostile(body.data), '<img src=z>');
+    expect(injected(drawn.metrics)).toEqual([]);
+    expect(injected(drawn.stage)).toEqual([]);
+    expect(String(drawn.stage)).toContain('&lt;img');
     if (experimentId === 'idempotency') expect(body.data.initial.order.id).toBe(body.data.replay.order.id);
     if (experimentId === 'data-structures') expect(body.data).toMatchObject({ ringBuffer: [2, 3], minHeap: [1, 2, 3] });
   });

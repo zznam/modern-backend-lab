@@ -6,7 +6,9 @@ import { runConsensusLab } from '../src/05-advanced-systems/consensus.js';
 const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
   .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '').replace(/<link\b[^>]*>/g, '');
 const scripts = ['curriculum.js', 'quest-catalog.js', 'quest-engine.js', 'quest-ui.js', 'journey.js', 'app.js']
-  .map(file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8')).join('\n');
+  .map(file => readFileSync(new URL(`../public/${file}`, import.meta.url), 'utf8')).join('\n')
+  // Code evaluated in the test window cannot import modules, so the test imports them for it.
+  .replace("import('./renderers/index.js')", 'window.importRenderers()');
 const windows: Window[] = [];
 const storageKey = 'backend-lab-learning-v1';
 function load(hash = '#journey', stored?: string, blocked = false) {
@@ -21,6 +23,7 @@ function load(hash = '#journey', stored?: string, blocked = false) {
   if (blocked) Object.defineProperty(win, 'localStorage', { get: () => { throw new Error('Storage blocked'); } });
   const fetch = vi.fn().mockRejectedValue(new Error('No response configured'));
   win.fetch = fetch;
+  Object.assign(win, { importRenderers: () => import('../public/renderers/index.js' as string) });
   win.eval(`${scripts}\nwindow.quests = questEngine; window.hub = questHub; window.learning = journey;`);
   const el = (selector: string) => {
     const item = win.document.querySelector(selector);

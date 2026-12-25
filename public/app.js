@@ -672,6 +672,13 @@ document.querySelectorAll('.nav-item').forEach((item) => {
   });
 });
 
+/** Creates an element. Text goes in as text, so nothing here needs escaping. */
+function make(tag, properties, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+}
+
 function selectExperiment(key, updateHash = true) {
   if (!navItems.some(item => item.dataset.exp === key)) return;
   resetRunDisplay();
@@ -695,14 +702,18 @@ function selectExperiment(key, updateHash = true) {
   expDescEl.textContent = cfg.desc;
   document.getElementById('exp-level').textContent = cfg.level;
   document.getElementById('learning-objective').textContent = cfg.objective;
-  document.getElementById('prerequisites').innerHTML = cfg.prerequisites.length
-    ? '<span>Builds on:</span> ' + cfg.prerequisites.map(topic => `<button class="topic-link" data-topic="${topic}">${escapeHtml(EXPERIMENTS_CONFIG[topic].title)}</button>`).join('')
-    : '<span>No prerequisites · start here</span>';
+  document.getElementById('prerequisites').replaceChildren(
+    make('span', { textContent: cfg.prerequisites.length ? 'Builds on:' : 'No prerequisites · start here' }), ' ',
+    ...cfg.prerequisites.map(topic => {
+      const link = make('button', { className: 'topic-link', textContent: EXPERIMENTS_CONFIG[topic].title });
+      link.dataset.topic = topic;
+      return link;
+    }));
   document.getElementById('link-feedback').textContent = '';
   document.getElementById('manual-link').hidden = true;
   document.getElementById('copy-settings').hidden = !cfg.getParams;
   document.getElementById('quest-lab-feedback').textContent = '';
-  controlsContainer.innerHTML = cfg.controlsHtml || '<span style="color:var(--text-dim);font-size:13px;">No custom parameters required for this experiment.</span>';
+  controlsContainer.innerHTML = cfg.controlsHtml || '<span class="no-parameters">No custom parameters required for this experiment.</span>';
   if (cfg.controlsHtml) {
     controlsContainer.insertAdjacentHTML('beforeend', '<button type="button" class="reset-params-btn" id="reset-params-btn" title="Reset parameters to initial defaults">Reset parameters</button>');
     document.getElementById('reset-params-btn')?.addEventListener('click', () => {
@@ -727,16 +738,22 @@ function selectExperiment(key, updateHash = true) {
   }
   scenarioContainer.hidden = !cfg.scenarios;
   scenarioContainer.innerHTML = cfg.scenarios
-    ? '<div class="scenario-heading"><h3>Explore a scenario</h3><span>Apply settings, predict, then run.</span></div><div class="scenario-buttons">'
-      + cfg.scenarios.map((scenario, index) => `<button type="button" class="secondary-btn" data-scenario="${index}" aria-pressed="false">${escapeHtml(scenario.label)}</button>`).join('')
-      + '</div><p id="scenario-expectation" role="status" aria-live="polite"></p>'
+    ? '<div class="scenario-heading"><h3>Explore a scenario</h3><span>Apply settings, predict, then run.</span></div><div class="scenario-buttons"></div><p id="scenario-expectation" role="status" aria-live="polite"></p>'
     : '';
+  scenarioContainer.querySelector('.scenario-buttons')?.append(...cfg.scenarios.map((scenario, index) => {
+    const button = make('button', { type: 'button', className: 'secondary-btn', textContent: scenario.label });
+    button.dataset.scenario = String(index);
+    button.setAttribute('aria-pressed', 'false');
+    return button;
+  }));
   updateScenarioSelection();
   docArchitecture.innerHTML = cfg.architecture;
   docProduction.innerHTML = cfg.production;
-  document.getElementById('doc-challenge').innerHTML = `<h4>Try it yourself</h4><p>${escapeHtml(cfg.challenge)}</p>`
-    + (cfg.source ? `<p>Implementation: <code>${escapeHtml(cfg.source)}</code></p>` : '')
-    + (cfg.reference ? `<p>Read more: <a href="${cfg.reference[1]}" target="_blank" rel="noopener noreferrer">${escapeHtml(cfg.reference[0])}</a></p>` : '');
+  document.getElementById('doc-challenge').replaceChildren(
+    make('h4', { textContent: 'Try it yourself' }),
+    make('p', { textContent: cfg.challenge }),
+    ...(cfg.source ? [make('p', {}, 'Implementation: ', make('code', { textContent: cfg.source }))] : []),
+    ...(cfg.reference ? [make('p', {}, 'Read more: ', make('a', { href: cfg.reference[1], target: '_blank', rel: 'noopener noreferrer', textContent: cfg.reference[0] }))] : []));
   updateCurriculum();
   saveLearning();
 
@@ -751,7 +768,7 @@ function resetRunDisplay(message = 'Predict the outcome, then run the experiment
   cancelRunBtn.hidden = true;
   stageViewport.setAttribute('aria-busy', 'false');
   metricsGrid.innerHTML = '';
-  stageViewport.innerHTML = `<div class="placeholder-graphic">${escapeHtml(message)}</div>`;
+  stageViewport.replaceChildren(make('div', { className: 'placeholder-graphic', textContent: message }));
   execStatus.textContent = 'Idle (Ready)';
   execStatus.style.color = 'var(--text-dim)';
   jsonOutput.textContent = '// Ready to run...';
@@ -800,6 +817,13 @@ scenarioContainer.addEventListener('click', event => {
   updateScenarioSelection();
 }));
 
+// Result renderers are modules, loaded with the first run. A failed load is tried again on the next run.
+let renderersReady;
+function loadRenderers() {
+  renderersReady ??= import('./renderers/index.js').catch(error => { renderersReady = undefined; throw error; });
+  return renderersReady;
+}
+
 // Run Experiment Handler
 runBtn.addEventListener('click', async () => {
   const key = currentExpKey;
@@ -808,6 +832,7 @@ runBtn.addEventListener('click', async () => {
   const inputs = [...controlsContainer.querySelectorAll('input, select')];
   if (inputs.some(input => !input.reportValidity())) return;
   const params = cfg.getParams ? cfg.getParams() : {};
+  loadRenderers().catch(() => { /* Reported when the result arrives. */ });
   const settings = inputs.map(input => ({
     key: input.id,
     label: input.closest('.control-group')?.querySelector('label')?.textContent || input.id,
@@ -840,17 +865,25 @@ runBtn.addEventListener('click', async () => {
     const res = await response.json();
     if (version !== selectionVersion || activeRun !== run) return;
     if (!response.ok) throw new Error(res.error || `Request failed (${response.status})`);
+    let renderers, result;
+    try {
+      renderers = await loadRenderers();
+      result = await renderers.renderResult(key, res.data, res.executionDurationMs);
+    } catch { /* The run itself succeeded. Its result is still shown as JSON. */ }
+    if (version !== selectionVersion || activeRun !== run) return;
     execStatus.textContent = `Completed in ${res.executionDurationMs}ms`;
     execStatus.style.color = 'var(--accent-green)';
     jsonOutput.textContent = JSON.stringify(res, null, 2);
-
-    renderVisualStage(key, res.data, res.executionDurationMs);
-    if (ADVANCED_TOPICS[key]) {
+    if (result) {
+      metricsGrid.innerHTML = result.metrics;
+      stageViewport.innerHTML = result.stage;
+    } else stageViewport.textContent = 'The run succeeded, but its view could not be loaded. See the JSON Result Payload tab, or reload the page.';
+    if (result && ADVANCED_TOPICS[key]) {
       const snapshot = { settings, metrics: res.data.metrics.map(metric => ({ label: metric.label, value: metric.value })) };
       const comparison = document.createElement('section');
       comparison.className = 'run-comparison';
       comparison.setAttribute('aria-label', 'Run comparison');
-      comparison.innerHTML = renderRunComparison(previousRuns.get(key), snapshot);
+      comparison.innerHTML = renderers.renderComparison(previousRuns.get(key), snapshot);
       stageViewport.querySelector('.result-summary').after(comparison);
       previousRuns.set(key, snapshot);
     }
@@ -874,291 +907,6 @@ runBtn.addEventListener('click', async () => {
     }
   }
 });
-
-function renderRunComparison(previous, current) {
-  const note = '<p class="comparison-note">Successful runs of this topic only. Kept in this tab; cleared on reload.</p>';
-  const row = (label, before, after) => `<tr${previous && before !== after ? ' class="comparison-changed"' : ''}><th scope="row">${escapeHtml(label)}</th><td>${escapeHtml(before ?? '—')}</td><td>${escapeHtml(after)}</td></tr>`;
-  const settings = current.settings.map(setting => row(setting.label, previous?.settings.find(item => item.key === setting.key)?.value, setting.value)).join('');
-  const metrics = current.metrics.map(metric => row(metric.label, previous?.metrics.find(item => item.label === metric.label)?.value, metric.value)).join('');
-  return `<h4>${previous ? 'Compare your runs' : 'Your first run'}</h4>${note}<table><caption>${previous ? 'Changed values are highlighted. Compare the parameters and outcomes.' : 'Run another scenario to compare its parameters and outcomes here.'}</caption><thead><tr><th scope="col">Parameter / metric</th><th scope="col">Previous</th><th scope="col">Current</th></tr></thead><tbody>${settings}</tbody><tbody>${metrics}</tbody></table>`;
-}
-
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-}
-
-// Render Visual Visualizer Stage
-function renderVisualStage(key, data, durationMs) {
-  metricsGrid.innerHTML = '';
-
-  if (ADVANCED_TOPICS[key] || (data.summary && data.metrics && data.steps && data.model)) {
-    metricsGrid.innerHTML = data.metrics.map(metric => `<div class="metric-card"><div class="metric-label">${escapeHtml(metric.label)}</div><div class="metric-value">${escapeHtml(metric.value)}</div><div class="metric-sub">${escapeHtml(metric.hint)}</div></div>`).join('');
-    stageViewport.innerHTML = `<div class="advanced-result"><p class="result-summary">${escapeHtml(data.summary)}</p><ol class="sequence-flow trace-list">${data.steps.map((step, index) => `<li class="flow-step trace-${['ok', 'warning', 'blocked'].includes(step.state) ? step.state : 'ok'}"><span class="step-num">${index + 1}</span><div class="step-content"><div class="step-phase">${escapeHtml(step.state)}</div><div class="step-title">${escapeHtml(step.title)}</div><p class="step-desc">${escapeHtml(step.detail)}</p></div></li>`).join('')}</ol><p class="model-note"><strong>Model boundary:</strong> ${escapeHtml(data.model)}</p></div>`;
-    return;
-  }
-
-  switch (key) {
-    case 'event-loop': {
-      metricsGrid.innerHTML = `
-        <div class="metric-card">
-          <div class="metric-label">Execution Time</div>
-          <div class="metric-value">${durationMs} ms</div>
-          <div class="metric-sub">✓ Observed Phase Order</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Trace Steps</div>
-          <div class="metric-value">${data.trace?.length || 0}</div>
-          <div class="metric-sub">Call Stack -> Microtasks -> Timers</div>
-        </div>
-      `;
-
-      let flowHtml = '<div class="sequence-flow">';
-      data.trace?.forEach((step) => {
-        flowHtml += `
-          <div class="flow-step">
-            <div class="step-num">${step.step}</div>
-            <div class="step-content">
-              <div class="step-phase">${escapeHtml(step.phase)} [${escapeHtml(step.type)}]</div>
-              <div class="step-title">${escapeHtml(step.label)}</div>
-              <div class="step-desc">${escapeHtml(step.explanation)}</div>
-            </div>
-          </div>
-        `;
-      });
-      flowHtml += '</div>';
-      stageViewport.innerHTML = flowHtml;
-      break;
-    }
-
-    case 'locking-benchmark': {
-      const lost = data.noLock?.dataLostAmount || 0;
-      metricsGrid.innerHTML = `
-        <div class="metric-card">
-          <div class="metric-label">No-Lock Data Lost</div>
-          <div class="metric-value" style="color:var(--accent-red);">$${lost}</div>
-          <div class="metric-sub">Lost Update Race Condition!</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Pessimistic Final Balance</div>
-          <div class="metric-value" style="color:var(--accent-green);">$${data.pessimisticLock?.actualFinalBalance}</div>
-          <div class="metric-sub">0 Lost Updates (Row Locked)</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Optimistic Final Balance</div>
-          <div class="metric-value" style="color:var(--accent-green);">$${data.optimisticLock?.actualFinalBalance}</div>
-          <div class="metric-sub">${data.optimisticLock?.conflictedRetries} CAS Retries Handled</div>
-        </div>
-      `;
-
-      stageViewport.innerHTML = `
-        <div class="grid-responsive-3">
-          <div class="flow-step" style="flex-direction:column;align-items:flex-start;">
-            <span class="badge" style="background:rgba(239,68,68,0.2);color:#f87171;">No Lock</span>
-            <p style="font-size:13px;margin:8px 0;color:var(--text-muted);">${data.noLock?.verdict}</p>
-            <div style="font-family:var(--font-mono);font-size:12px;color:#f87171;">Data Lost: $${lost}</div>
-          </div>
-          <div class="flow-step" style="flex-direction:column;align-items:flex-start;">
-            <span class="badge" style="background:rgba(16,185,129,0.2);color:#34d399;">Pessimistic Lock</span>
-            <p style="font-size:13px;margin:8px 0;color:var(--text-muted);">${data.pessimisticLock?.verdict}</p>
-            <div style="font-family:var(--font-mono);font-size:12px;color:#34d399;">100% Integrity (${data.pessimisticLock?.durationMs}ms)</div>
-          </div>
-          <div class="flow-step" style="flex-direction:column;align-items:flex-start;">
-            <span class="badge" style="background:rgba(59,130,246,0.2);color:#60a5fa;">Optimistic Lock</span>
-            <p style="font-size:13px;margin:8px 0;color:var(--text-muted);">${data.optimisticLock?.verdict}</p>
-            <div style="font-family:var(--font-mono);font-size:12px;color:#60a5fa;">100% Integrity (${data.optimisticLock?.durationMs}ms)</div>
-          </div>
-        </div>
-      `;
-      break;
-    }
-
-    case 'cache-stampede': {
-      const withoutQ = data.withoutMutex?.dbQueriesFired || 0;
-      const withQ = data.withMutex?.dbQueriesFired || 0;
-
-      metricsGrid.innerHTML = `
-        <div class="metric-card">
-          <div class="metric-label">Without Mutex Hits</div>
-          <div class="metric-value" style="color:var(--accent-red);">${withoutQ} DB Queries</div>
-          <div class="metric-sub">Thundering herd hammered database!</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">With Singleflight Mutex</div>
-          <div class="metric-value" style="color:var(--accent-green);">${withQ} DB Query</div>
-          <div class="metric-sub">Exactly 1 DB query! ${withoutQ ? Math.round((1 - withQ / withoutQ) * 100) : 0}% reduction</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Penetration Defense</div>
-          <div class="metric-value" style="color:var(--accent-cyan);">Protected</div>
-          <div class="metric-sub">Bloom Filter intercepted invalid key</div>
-        </div>
-      `;
-
-      stageViewport.innerHTML = `
-        <div style="width:100%;text-align:center;">
-          <div style="font-size:16px;font-weight:600;margin-bottom:16px;">Database Queries Under ${withoutQ} Simultaneous Cache Misses:</div>
-          <div style="display:flex;align-items:flex-end;justify-content:center;gap:40px;height:140px;">
-            <div style="display:flex;flex-direction:column;align-items:center;">
-              <div style="background:#ef4444;width:80px;height:120px;border-radius:6px 6px 0 0;display:flex;align-items:center;justify-content:center;font-weight:700;">${withoutQ}</div>
-              <span style="font-size:12px;margin-top:8px;color:var(--text-muted);">Without Mutex</span>
-            </div>
-            <div style="display:flex;flex-direction:column;align-items:center;">
-              <div style="background:#10b981;width:80px;height:24px;border-radius:6px 6px 0 0;display:flex;align-items:center;justify-content:center;font-weight:700;">${withQ}</div>
-              <span style="font-size:12px;margin-top:8px;color:var(--text-muted);">With Singleflight</span>
-            </div>
-          </div>
-        </div>
-      `;
-      break;
-    }
-
-    case 'consistent-hashing': {
-      metricsGrid.innerHTML = `
-        <div class="metric-card">
-          <div class="metric-label">Modulo Reshuffled Keys</div>
-          <div class="metric-value" style="color:var(--accent-red);">${data.moduloRelocationPercent}%</div>
-          <div class="metric-sub">Disastrous cache invalidation</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">Consistent Hash Relocated</div>
-          <div class="metric-value" style="color:var(--accent-green);">${data.consistentHashingRelocationPercent}%</div>
-          <div class="metric-sub">Minimal key migration (~1/N)</div>
-        </div>
-      `;
-
-      stageViewport.innerHTML = `
-        <div style="width:100%;text-align:center;padding:12px;">
-          <div style="font-size:15px;color:var(--text-main);margin-bottom:12px;">
-            ${data.explanation}
-          </div>
-          <div style="display:inline-block;padding:12px 24px;background:var(--bg-primary);border:1px solid var(--border-color);border-radius:8px;font-family:var(--font-mono);font-size:13px;color:var(--accent-cyan);">
-            Hash Ring Space: [0, 2^32 - 1] • Virtual Nodes per Node: 60
-          </div>
-        </div>
-      `;
-      break;
-    }
-
-    case 'load-stress-benchmark': {
-      metricsGrid.innerHTML = `
-        <div class="metric-card">
-          <div class="metric-label">Throughput (RPS)</div>
-          <div class="metric-value" style="color:var(--accent-green);">${data.rps} req/sec</div>
-          <div class="metric-sub">Total Requests: ${data.totalRequests}</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">p95 Latency</div>
-          <div class="metric-value">${data.latencyMs?.p95} ms</div>
-          <div class="metric-sub">95% of requests faster than this</div>
-        </div>
-        <div class="metric-card">
-          <div class="metric-label">p99 Latency</div>
-          <div class="metric-value" style="color:var(--accent-yellow);">${data.latencyMs?.p99} ms</div>
-          <div class="metric-sub">Tail latency metric for SLOs</div>
-        </div>
-      `;
-
-      stageViewport.innerHTML = `
-        <div class="grid-responsive-5">
-          <div class="flow-step" style="flex-direction:column;"><span class="metric-label">Min</span><strong>${data.latencyMs?.min} ms</strong></div>
-          <div class="flow-step" style="flex-direction:column;"><span class="metric-label">Average</span><strong>${data.latencyMs?.avg} ms</strong></div>
-          <div class="flow-step" style="flex-direction:column;"><span class="metric-label">p95</span><strong>${data.latencyMs?.p95} ms</strong></div>
-          <div class="flow-step" style="flex-direction:column;"><span class="metric-label">p99</span><strong>${data.latencyMs?.p99} ms</strong></div>
-          <div class="flow-step" style="flex-direction:column;"><span class="metric-label">Max</span><strong>${data.latencyMs?.max} ms</strong></div>
-        </div>
-      `;
-      break;
-    }
-
-    default: {
-      const cards = [];
-      cards.push(`
-        <div class="metric-card">
-          <div class="metric-label">Execution Time</div>
-          <div class="metric-value">${durationMs} ms</div>
-          <div class="metric-sub">Completed successfully</div>
-        </div>
-      `);
-
-      // Detect prominent top-level properties or analysis for metric cards
-      if (typeof data === 'object' && data !== null) {
-        for (const [keyName, val] of Object.entries(data)) {
-          if (cards.length >= 4) break;
-          if (typeof val === 'number') {
-            cards.push(`
-              <div class="metric-card">
-                <div class="metric-label">${escapeHtml(keyName.replace(/([A-Z])/g, ' $1').trim())}</div>
-                <div class="metric-value">${val}</div>
-                <div class="metric-sub">Metric value</div>
-              </div>
-            `);
-          } else if (typeof val === 'string' && val.length > 0 && val.length < 30) {
-            cards.push(`
-              <div class="metric-card">
-                <div class="metric-label">${escapeHtml(keyName.replace(/([A-Z])/g, ' $1').trim())}</div>
-                <div class="metric-value" style="font-size:16px;">${escapeHtml(val)}</div>
-                <div class="metric-sub">Property</div>
-              </div>
-            `);
-          } else if (Array.isArray(val)) {
-            cards.push(`
-              <div class="metric-card">
-                <div class="metric-label">${escapeHtml(keyName.replace(/([A-Z])/g, ' $1').trim())}</div>
-                <div class="metric-value">${val.length} items</div>
-                <div class="metric-sub">Array count</div>
-              </div>
-            `);
-          }
-        }
-      }
-
-      if (cards.length === 1) {
-        cards.push(`
-          <div class="metric-card">
-            <div class="metric-label">Status</div>
-            <div class="metric-value" style="color:var(--accent-green);">200 OK</div>
-            <div class="metric-sub">Payload rendered below</div>
-          </div>
-        `);
-      }
-      metricsGrid.innerHTML = cards.join('');
-
-      // Build structured summary in stageViewport
-      let summaryText = '';
-      if (data && typeof data === 'object') {
-        if (typeof data.summary === 'string') summaryText = data.summary;
-        else if (typeof data.explanation === 'string') summaryText = data.explanation;
-        else if (typeof data.verdict === 'string') summaryText = data.verdict;
-        else if (data.analysis && typeof data.analysis === 'object') {
-          summaryText = Object.entries(data.analysis).map(([k, v]) => `<strong>${escapeHtml(k)}:</strong> ${escapeHtml(String(v))}`).join('<br>');
-        }
-      }
-
-      let contentHtml = `
-        <div class="default-stage-box">
-          <div class="stage-summary-header">
-            <h4>Experiment Execution Overview</h4>
-            <span class="badge" style="background:rgba(16,185,129,0.2);color:var(--accent-green);">Success (${durationMs}ms)</span>
-          </div>
-          ${summaryText ? `<div class="stage-summary-text">${summaryText}</div>` : ''}
-          <div class="stage-payload-preview">
-            <p class="journey-fine" style="margin-bottom:10px;">Structured data returned from backend runtime. Full raw JSON is available in the <em>JSON Result Payload</em> tab.</p>
-            <div class="data-preview-grid">
-              ${Object.entries(data || {}).map(([k, v]) => `
-                <div class="data-preview-item">
-                  <span class="data-key">${escapeHtml(k)}</span>
-                  <span class="data-val">${escapeHtml(typeof v === 'object' && v !== null ? (Array.isArray(v) ? `[Array: ${v.length} items]` : '{Object: ' + Object.keys(v).join(', ') + '}') : String(v))}</span>
-                </div>
-              `).join('')}
-            </div>
-          </div>
-        </div>
-      `;
-      stageViewport.innerHTML = contentHtml;
-      break;
-    }
-  }
-}
 
 // A valid link wins over the last locally viewed topic.
 pathSelect.value = Object.hasOwn(LEARNING_PATHS, savedLearning.path) ? savedLearning.path : 'all';

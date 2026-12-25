@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect, runLab, openHub, savedProgress, authorizeDeployment } from './fixtures.js';
+import { test, expect, runLab, openHub, savedProgress, authorizeDeployment, watchPage } from './fixtures.js';
 import { topicIds } from '../support/curriculum.ts';
 
 test('search, combined filters, keyboard tabs, paths, and completion survive reload', async ({ page }) => {
@@ -117,9 +117,7 @@ test('downloaded backup restores notes and progress, merges twice, and rejects m
   try {
     await authorizeDeployment(context, baseURL);
     const restored = await context.newPage();
-    restored.on('pageerror', error => errors.push(error.message));
-    await restored.route('https://fonts.googleapis.com/**', route => route.abort());
-    await restored.route('https://fonts.gstatic.com/**', route => route.abort());
+    watchPage(restored, errors, baseURL);
     await restored.goto('/#journey');
     await openHub(restored, 'progress');
     const upload = restored.locator('[data-qh-field="import"]');
