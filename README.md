@@ -75,6 +75,10 @@ curl -s http://localhost:4000/api/playground/work-queue/replay \
   -d '{"commands":[{"action":"enqueue","args":{"job":"invoice-12"}},{"action":"lease"}]}'
 ```
 
+## Web pages
+
+`public/` holds plain JavaScript and CSS. `npm run dev` serves it as it is. `npm run build` also writes `dist/public`, where each script, style and font has a hash of its content in its name, so browsers can keep it for a year. Write every import path out in full: the build rewrites the paths and fails if a file is missing.
+
 ## Engineering workbench
 
 Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 160 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
