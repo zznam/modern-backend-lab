@@ -1,5 +1,5 @@
 /**
- * Asynchronous experiment jobs with a bounded FIFO queue.
+ * Asynchronous experiment jobs with a bounded round-robin queue.
  *
  * `POST /api/experiments/run` refuses work with 429 when every slot is busy. A job instead waits
  * its turn: the caller gets 202 Accepted and a URL to poll, and the job starts as soon as a slot
@@ -10,14 +10,27 @@
  * Idempotency-Key makes resubmission safe: the same key returns the same job, and reusing a key
  * for a different request is rejected.
  */
+import { RetryStrategies } from '../04-devops-reliability/resilience/retry-backoff.js';
 import { randomUUID } from 'node:crypto';
 import type { ExperimentDefinition } from './registry.js';
 import type { ExperimentBody, ExperimentRunner } from './runner.js';
 import { controlValues } from './runner.js';
 
-export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'timeout';
+export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] as const;
+export type JobStatus = typeof jobStatuses[number];
+export class ClientQueueFull extends Error {}
+
+export interface Progress { done: number; total: number; label: string }
+
+function transient(error: unknown): boolean {
+  return error instanceof Error && 'code' in error &&
+    ['ECONNREFUSED', 'ETIMEDOUT', '40001', '40P01'].includes(String(error.code));
+}
 
 export interface Job {
+  progress: Progress | null;
+  attempts: number;
+  nextAttemptAt: string | null;
   id: string;
   experimentId: string;
   status: JobStatus;
@@ -37,6 +50,11 @@ export interface JobView extends Job {
 }
 
 interface Entry {
+  controller?: AbortController;
+  retry?: NodeJS.Timeout;
+  lastProgress?: number;
+  client: string;
+  sequence: number;
   job: Job;
   definition: ExperimentDefinition;
   rawParams: Record<string, any>;
@@ -49,13 +67,17 @@ export class IdempotencyConflictError extends Error {}
 
 export interface JobQueueOptions {
   maxQueued: number;
+  maxPerClient?: number;
   maxStored: number;
   ttlMs: number;
   clock?: () => number;
+  onProgress?: (id: string, progress: Progress) => void;
   onChange?: (job: Job) => void;
 }
 
 export class ExperimentJobQueue {
+  private sequence = 0;
+  private lastClient?: string;
   private readonly entries = new Map<string, Entry>();
   private readonly byKey = new Map<string, string>();
   private readonly queue: Entry[] = [];
@@ -74,7 +96,7 @@ export class ExperimentJobQueue {
    * Accepts a job, or returns null when the queue is full. With a known Idempotency-Key the
    * existing job is returned and `created` is false.
    */
-  submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string): { job: JobView; created: boolean } | null {
+  submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string, client = 'local'): { job: JobView; created: boolean } | null {
     this.evictExpired();
     const fingerprint = `${definition.id}?${canonicalJson(params)}`;
     if (idempotencyKey) {
@@ -85,17 +107,24 @@ export class ExperimentJobQueue {
         return { job: this.view(existing), created: false };
       }
     }
-    if (this.queue.length >= this.options.maxQueued && !this.runner.hasCapacity()) return null;
+    if (!this.runner.hasCapacity()) {
+      const limit = this.options.maxPerClient ?? 5;
+      if (this.queue.filter(entry => entry.client === client).length >= limit) {
+        throw new ClientQueueFull(`Per-client queue limit reached (${limit} waiting). Try again shortly.`);
+      }
+      if (this.queue.length >= this.options.maxQueued) return null;
+    }
 
     const job: Job = {
+      attempts: 0, nextAttemptAt: null, progress: null,
       id: randomUUID(), experimentId: definition.id, status: 'queued', params: controlValues(definition, params),
       correlationId, createdAt: new Date(this.clock()).toISOString(), startedAt: null, finishedAt: null, cache: null, result: null, error: null,
     };
-    const entry: Entry = { job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null, expiresAt: null };
+    const entry: Entry = { sequence: ++this.sequence, client, job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null, expiresAt: null };
     this.makeRoom();
     this.entries.set(job.id, entry);
     if (idempotencyKey) this.byKey.set(idempotencyKey, job.id);
-    this.queue.push(entry);
+    this.enqueue(entry);
     this.options.onChange?.(job);
     this.pump();
     return { job: this.view(entry), created: true };
@@ -107,25 +136,123 @@ export class ExperimentJobQueue {
     return entry ? this.view(entry) : undefined;
   }
 
+  cancel(id: string): JobView | 'finished' | undefined {
+    this.evictExpired();
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    if (entry.expiresAt !== null) return 'finished';
+    const index = this.queue.indexOf(entry);
+    if (index !== -1) this.queue.splice(index, 1);
+    clearTimeout(entry.retry);
+    entry.job.nextAttemptAt = null;
+    entry.job.status = 'cancelled';
+    entry.job.finishedAt = new Date(this.clock()).toISOString();
+    entry.expiresAt = this.clock() + this.options.ttlMs;
+    entry.controller?.abort();
+    this.options.onChange?.(entry.job);
+    return this.view(entry);
+  }
+
+  list(options: { limit: number; cursor?: number; status?: string; experimentId?: string }) {
+    this.evictExpired();
+    // A creation sequence survives timestamp collisions and changes of status.
+    const entries = [...this.entries.values()].reverse().filter(({ job, sequence }) =>
+      (options.cursor === undefined || sequence < options.cursor) &&
+      (!options.status || job.status === options.status) &&
+      (!options.experimentId || job.experimentId === options.experimentId));
+    const page = entries.slice(0, options.limit);
+    return {
+      jobs: page.map(entry => {
+        const { result: _result, ...summary } = this.view(entry);
+        return summary;
+      }),
+      nextCursor: entries.length > page.length ? String(page[page.length - 1].sequence) : null,
+    };
+  }
+
+  // Materialize the schedule so positions reflect the same order as dispatch.
+  private enqueue(entry: Entry) {
+    const groups = new Map<string, Entry[]>();
+    for (const pending of [...this.queue, entry]) {
+      const group = groups.get(pending.client);
+      if (group) group.push(pending);
+      else groups.set(pending.client, [pending]);
+    }
+    const previous = this.lastClient;
+    if (previous && groups.has(previous)) {
+      const group = groups.get(previous)!;
+      groups.delete(previous);
+      groups.set(previous, group);
+    }
+    this.queue.length = 0;
+    for (let round = 0; groups.size; round++) {
+      for (const [client, group] of groups) {
+        this.queue.push(group[round]);
+        if (round + 1 === group.length) groups.delete(client);
+      }
+    }
+  }
+
   /** Starts queued jobs while slots are free. Slot accounting in the runner is synchronous. */
   private pump(): void {
     while (this.queue.length > 0 && this.runner.hasCapacity()) {
-      const entry = this.queue.shift()!;
+      // Backoff counts against queue limits but never holds a runner slot.
+      const index = this.queue.findIndex(pending => !pending.retry);
+      if (index < 0) return;
+      const [entry] = this.queue.splice(index, 1);
+      this.lastClient = entry.client;
       void this.start(entry);
     }
   }
 
   private async start(entry: Entry): Promise<void> {
     const { job } = entry;
+    const controller = new AbortController();
+    entry.controller = controller;
+    job.attempts++;
+    job.nextAttemptAt = null;
+    job.progress = null;
+    entry.lastProgress = this.clock();
     job.status = 'running';
     job.startedAt = new Date(this.clock()).toISOString();
     this.options.onChange?.(job);
-    const outcome = await this.runner.run(entry.definition, entry.rawParams, { correlationId: job.correlationId });
+    const outcome = await this.runner.run(entry.definition, entry.rawParams, {
+      correlationId: job.correlationId, signal: controller.signal,
+      progress: (done, total, label) => {
+        if (entry.controller !== controller || controller.signal.aborted || job.status !== 'running') return;
+        if (!Number.isSafeInteger(total) || !Number.isSafeInteger(done) || done < 0 || total <= 0 || done > total) return;
+        if (job.progress && job.progress.done === job.progress.total) return;
+        job.progress = { done, total, label: label.slice(0, 160) };
+        const now = this.clock();
+        if (done === total || now - entry.lastProgress! >= 250) {
+          entry.lastProgress = now;
+          this.options.onProgress?.(job.id, job.progress);
+        }
+      },
+    });
+    entry.controller = undefined;
+    if (entry.expiresAt !== null || outcome.kind === 'cancelled') return;
     if (outcome.kind === 'busy') {
       // A direct run took the slot first; wait at the front of the line.
       job.status = 'queued';
+      job.attempts--;
       job.startedAt = null;
       this.queue.unshift(entry);
+      return;
+    }
+    if (outcome.kind === 'error' && transient(outcome.error) && job.attempts <= 3 &&
+        this.queue.length < this.options.maxQueued &&
+        this.queue.filter(item => item.client === entry.client).length < (this.options.maxPerClient ?? 5)) {
+      const wait = RetryStrategies.calculateFullJitter(job.attempts - 1);
+      job.status = 'queued';
+      job.nextAttemptAt = new Date(this.clock() + wait).toISOString();
+      entry.retry = setTimeout(() => {
+        entry.retry = undefined;
+        job.nextAttemptAt = null;
+        this.pump();
+      }, wait);
+      this.enqueue(entry);
+      this.options.onChange?.(job);
       return;
     }
     job.finishedAt = new Date(this.clock()).toISOString();

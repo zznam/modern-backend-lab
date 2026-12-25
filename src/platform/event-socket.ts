@@ -32,7 +32,7 @@ export function attachEventSocket(ws: WebSocket, hub: EventStreamHub, admit: () 
     if (v !== 1) return send({ v: 1, type: 'error', code: 'unsupported-version' });
     if (type === 'ping') return send({ v: 1, type: 'pong' });
     if (type !== 'subscribe' && type !== 'unsubscribe') return send({ v: 1, type: 'error', code: 'unknown-type' });
-    if (topic !== 'job' && topic !== 'run') return send({ v: 1, type: 'error', code: 'unknown-topic' });
+    if (topic !== 'job' && topic !== 'run' && topic !== 'progress') return send({ v: 1, type: 'error', code: 'unknown-topic' });
     if (type === 'subscribe') topics.add(topic);
     else topics.delete(topic);
     send({ v: 1, type: type === 'subscribe' ? 'subscribed' : 'unsubscribed', topic });

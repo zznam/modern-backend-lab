@@ -1,6 +1,6 @@
 import { apiRoutes } from './api-routes.js';
 import express, { type Request } from 'express';
-import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, queryInteger } from '../http-validation.js';
+import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, queryInteger, stringInput, integerInput, objectInput } from '../http-validation.js';
 import { ContextLogger } from '../04-devops-reliability/observability/logger.js';
 import { httpRequestsRejectedTotal } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
@@ -47,14 +47,23 @@ export function experimentsRouter(runtime: AppRuntime) {
     res.json({ runs: experimentRunner.recent(limit), activeRuns: experimentRunner.activeRuns(), cachedResults: experimentRunner.cachedResults() });
   });
 
-  async function respondWithRun(req: Request, res: express.Response, experimentId: string, params: Record<string, any>, cacheable: boolean) {
+  async function respondWithRun(req: Request, res: express.Response, experimentId: string, params: Record<string, any>, cacheable: boolean,
+    sweep?: { control: string; points: Record<string, number>[] }) {
     const definition = findExperiment(experimentId);
     // Unknown IDs are refused before admission control, so they never occupy a slot or earn a 429.
     if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${experimentId}`);
     const correlationId = String(res.getHeader('X-Correlation-ID'));
     const spanStart = nowUnixNano();
     const trace = res.locals.trace;
-    const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled) });
+    const controller = new AbortController();
+    const disconnect = () => controller.abort();
+    res.once('close', disconnect);
+    const context = {
+      correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled), signal: controller.signal,
+    };
+    const outcome = await (sweep
+      ? experimentRunner.sweep(definition, sweep.control, sweep.points, context)
+      : experimentRunner.run(definition, params, context)).finally(() => res.off('close', disconnect));
     if (traceExporter && trace) {
       trace.children.push({
         traceState: trace.traceState,
@@ -67,6 +76,7 @@ export function experimentsRouter(runtime: AppRuntime) {
     const problem = (status: number, type: ProblemType, detail: string, extensions?: Record<string, unknown>) =>
       sendProblem(req, res, status, type, detail, extensions);
     switch (outcome.kind) {
+      case 'cancelled': return; // The response socket closed.
       case 'busy':
         httpRequestsRejectedTotal.inc({ reason: 'concurrency_limit' });
         res.setHeader('Retry-After', '1');
@@ -83,6 +93,32 @@ export function experimentsRouter(runtime: AppRuntime) {
         return res.json(outcome.body);
     }
   }
+
+  router.post('/api/experiments/sweeps', async (req, res) => {
+    const body = objectInput(req.body, 'request');
+    knownKeys(body, 'request', ['experimentId', 'control', 'start', 'end', 'step', 'params']);
+    const experimentId = stringInput(body.experimentId, 'experimentId', 80);
+    const definition = findExperiment(experimentId);
+    if (!definition) return sendProblem(req, res, 404, 'not-found', 'Unknown experiment');
+    const control = stringInput(body.control, 'control', 80);
+    if (!definition.deterministic || !definition.controls.includes(control)) {
+      throw new InputError('Choose a numeric control on a deterministic experiment');
+    }
+    const params = body.params === undefined ? {} : objectInput(body.params, 'params');
+    if (Object.hasOwn(params, control)) throw new InputError('Omit the swept control from params');
+    const bounds = EXPERIMENT_PARAM_BOUNDS[control];
+    const start = integerInput(body.start, 'start', ...bounds);
+    const end = integerInput(body.end, 'end', ...bounds);
+    const step = integerInput(body.step, 'step', -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+    const intervals = (end - start) / step;
+    if (!step || !Number.isInteger(intervals) || intervals < 0 || intervals >= 50) {
+      throw new InputError('Use a nonzero step reaching the endpoint in at most 50 points');
+    }
+    // Validate every combination before using any worker time or cache space.
+    const points = Array.from({ length: intervals + 1 }, (_, i) =>
+      experimentInput({ experimentId, params: { ...params, [control]: start + step * i } }, fieldsForExperiment).params);
+    await respondWithRun(req, res, experimentId, params, false, { control, points });
+  });
 
   router.post('/api/experiments/run', async (req, res) => {
     const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);

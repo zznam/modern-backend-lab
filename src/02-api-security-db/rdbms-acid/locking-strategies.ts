@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 /**
  * Locking Strategies Lab: No Lock vs Pessimistic Locking vs Optimistic Locking
  * Simulates high-concurrency race condition on bank account balance or ticket inventory.
@@ -23,7 +24,8 @@ export class LockingBenchmark {
   public static async runNoLock(
     initialBalance = 1000,
     withdrawalAmount = 10,
-    concurrency = 50
+    concurrency = 50,
+    signal?: AbortSignal
   ): Promise<SimulationResult> {
     let balance = initialBalance;
     const start = performance.now();
@@ -33,7 +35,7 @@ export class LockingBenchmark {
       // 1. Read balance
       const current = balance;
       // 2. Simulate I/O or network delay
-      await new Promise((r) => setTimeout(r, Math.random() * 5 + 1));
+      await delay(Math.random() * 5 + 1, undefined, { signal });
       // 3. Write modified balance (classic Read-Modify-Write lost update!)
       if (current >= withdrawalAmount) {
         balance = current - withdrawalAmount;
@@ -66,7 +68,8 @@ export class LockingBenchmark {
   public static async runPessimisticLock(
     initialBalance = 1000,
     withdrawalAmount = 10,
-    concurrency = 50
+    concurrency = 50,
+    signal?: AbortSignal
   ): Promise<SimulationResult> {
     let balance = initialBalance;
     const start = performance.now();
@@ -77,18 +80,16 @@ export class LockingBenchmark {
 
     const tasks = Array.from({ length: concurrency }).map(async () => {
       // Wait for lock
-      await new Promise<void>((resolve) => {
-        lockQueue = lockQueue.then(async () => {
-          // EXCLUSIVE ROW LOCK ACQUIRED (SELECT ... FOR UPDATE)
-          const current = balance;
-          await new Promise((r) => setTimeout(r, 1)); // Work inside lock
-          if (current >= withdrawalAmount) {
-            balance = current - withdrawalAmount;
-            successful++;
-          }
-          resolve();
-        });
+      lockQueue = lockQueue.then(async () => {
+        // EXCLUSIVE ROW LOCK ACQUIRED (SELECT ... FOR UPDATE)
+        const current = balance;
+        await delay(1, undefined, { signal }); // Work inside lock
+        if (current >= withdrawalAmount) {
+          balance = current - withdrawalAmount;
+          successful++;
+        }
       });
+      await lockQueue;
     });
 
     await Promise.all(tasks);
@@ -115,7 +116,8 @@ export class LockingBenchmark {
   public static async runOptimisticLock(
     initialBalance = 1000,
     withdrawalAmount = 10,
-    concurrency = 50
+    concurrency = 50,
+    signal?: AbortSignal
   ): Promise<SimulationResult> {
     let balance = initialBalance;
     let version = 1;
@@ -133,7 +135,7 @@ export class LockingBenchmark {
         const currentBalance = balance;
         const currentVersion = version;
 
-        await new Promise((r) => setTimeout(r, Math.random() * 3 + 1));
+        await delay(Math.random() * 3 + 1, undefined, { signal });
 
         // 2. Atomic Compare-And-Swap: UPDATE table SET balance = ?, version = version + 1 WHERE version = currentVersion
         if (version === currentVersion) {
@@ -147,7 +149,7 @@ export class LockingBenchmark {
 
         // Version mismatch! Another transaction committed in the meantime. Retry with exponential backoff
         totalRetries++;
-        await new Promise((r) => setTimeout(r, Math.random() * 5));
+        await delay(Math.random() * 5, undefined, { signal });
       }
     });
 

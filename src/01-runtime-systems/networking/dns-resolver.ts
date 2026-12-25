@@ -86,12 +86,13 @@ export class DnsCacheSimulator {
   }
 }
 
-export async function runDnsResolutionDemo(): Promise<{
+export async function runDnsResolutionDemo(signal?: AbortSignal): Promise<{
   liveDnsLookup: { domain: string; address: string; family: number };
   simulatedHierarchy: DnsTraceHop[];
   cachingCycles: Array<{ cycle: number; source: string; ip: string; ttlRemaining: number }>;
 }> {
-  // Live node dns lookup
+  signal?.throwIfAborted();
+  // The OS lookup cannot be interrupted. Skip further work on cancellation.
   let liveLookup = { domain: 'localhost', address: '127.0.0.1', family: 4 };
   try {
     const res = await dns.lookup('localhost');
@@ -100,6 +101,7 @@ export async function runDnsResolutionDemo(): Promise<{
     // fallback
   }
 
+  signal?.throwIfAborted();
   const sim = new DnsCacheSimulator();
   const c1 = sim.resolveWithCache('api.production.internal', 3);
   const c2 = sim.resolveWithCache('api.production.internal', 3);

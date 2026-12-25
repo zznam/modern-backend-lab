@@ -113,6 +113,22 @@ export function buildOpenApiDocument(version: string) {
           responses: { 200: ok('Run history') },
         },
       },
+      '/api/experiments/sweeps': {
+        post: {
+          summary: 'Sweep a deterministic control over up to 50 inclusive points on one slot',
+          requestBody: { required: true, content: json({
+            type: 'object', additionalProperties: false, required: ['experimentId', 'control', 'start', 'end', 'step'],
+            properties: {
+              experimentId: { type: 'string' }, control: { type: 'string' }, params: { type: 'object' },
+              start: { type: 'integer' }, end: { type: 'integer' }, step: { type: 'integer', not: { const: 0 } },
+            },
+          }) },
+          responses: {
+            200: experimentResult, 400: error('Invalid sweep'), 404: error('Unknown experiment'),
+            500: error('Experiment failed'), 504: error('Sweep exceeded its deadline'), ...admission,
+          },
+        },
+      },
       '/api/experiments/run': {
         post: {
           summary: 'Run an experiment',
@@ -125,6 +141,22 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
       '/api/experiments/jobs': {
+        get: {
+          summary: 'Newest retained jobs first, without results',
+          parameters: [
+            { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 20 } },
+            { name: 'cursor', in: 'query', schema: { type: 'string', pattern: '^[0-9]+$' } },
+            { name: 'status', in: 'query', schema: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] } },
+            { name: 'experimentId', in: 'query', schema: { type: 'string' } },
+          ],
+          responses: {
+            200: ok('Job summaries', { type: 'object', required: ['jobs', 'nextCursor'], properties: {
+              jobs: { type: 'array', items: { $ref: '#/components/schemas/Job', not: { required: ['result'] } } },
+              nextCursor: { type: ['string', 'null'] },
+            } }),
+            400: error('Invalid filter or page'),
+          },
+        },
         post: {
           summary: 'Queue an experiment; the result appears at the returned URL',
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
@@ -136,6 +168,12 @@ export function buildOpenApiDocument(version: string) {
         },
       },
       '/api/experiments/jobs/{id}': {
+        delete: {
+          summary: 'Cancel a queued or running job',
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
+          responses: { 200: ok('Cancelled', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' } } }),
+            404: error('Unknown or expired job'), 409: error('Already finished') },
+        },
         get: {
           summary: 'Job status, queue position and, once finished, the result',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
@@ -144,7 +182,7 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/experiments/events': {
         get: {
-          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
+          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change and `progress` for work updates',
           parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID from an earlier event. When replicas share Redis, any of them accepts it. An unavailable cursor causes a reset event.' }],
           responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
         },
@@ -222,7 +260,10 @@ export function buildOpenApiDocument(version: string) {
           type: 'object',
           properties: {
             id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
-            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout'] },
+            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] },
+            attempts: { type: 'integer', minimum: 0 },
+            nextAttemptAt: { type: ['string', 'null'], format: 'date-time' },
+            progress: { type: ['object', 'null'], properties: { done: { type: 'integer' }, total: { type: 'integer' }, label: { type: 'string' } } },
             position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
             createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
             cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },

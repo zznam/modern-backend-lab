@@ -326,6 +326,21 @@ describe('operations features over HTTP', () => {
     expect(metrics.headers['content-encoding']).toBe('br');
   });
 
+  it('lists filtered job summaries and rejects invalid pages', async () => {
+    const path = '/api/experiments/jobs';
+    const accepted = await post(path, { experimentId: 'snapshot-isolation' });
+    expect(accepted.status).toBe(202);
+    const response = await fetch(base + path + '?limit=1&experimentId=snapshot-isolation');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { jobs } = await response.json() as { jobs: Array<{ id: string }> };
+    expect(jobs).toHaveLength(1);
+    expect(accepted.headers.get('location')).toBe(path + '/' + jobs[0].id);
+    expect(jobs[0]).not.toHaveProperty('result');
+    for (const query of ['limit=101', 'status=unknown', 'experimentId=missing', 'cursor=-1', 'extra=1']) {
+      expect((await fetch(base + path + '?' + query)).status).toBe(400);
+    }
+  });
+
   it('queues a job, returns 202 with a Location, and serves the result there', async () => {
     const accepted = await post('/api/experiments/jobs', { experimentId: 'hedged-requests', params: { hedgeDelayMs: 40 } });
     expect(accepted.status).toBe(202);
@@ -356,24 +371,24 @@ describe('operations features over HTTP', () => {
   });
 
   it('streams runs and job changes as Server-Sent Events', async () => {
-    const { request } = await import('node:http');
-    const received = new Promise<string>((resolve, reject) => {
-      const req = request(base + '/api/experiments/events', res => {
-        expect(res.headers['content-type']).toContain('text/event-stream');
-        expect(res.headers['content-encoding']).toBeUndefined();
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', chunk => {
-          text += chunk;
-          if (text.includes('event: run') && text.includes('event: job')) { req.destroy(); resolve(text); }
-        });
-      });
-      req.on('error', error => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); });
-      req.end();
-    });
-    await new Promise(resolve => setTimeout(resolve, 50));
-    await post('/api/experiments/jobs', { experimentId: 'snapshot-isolation', params: { onCallDoctors: 4 } });
-    const text = await received;
+    // The server flushes headers when subscribing. Posting before then can lose both events.
+    const response = await fetch(base + '/api/experiments/events', { signal: AbortSignal.timeout(10000) });
+    const reader = response.body!.getReader();
+    let text = '';
+    try {
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      expect(response.headers.has('content-encoding')).toBe(false);
+      await post('/api/experiments/jobs', { experimentId: 'snapshot-isolation', params: { onCallDoctors: 4 } });
+      const decoder = new TextDecoder();
+      while (!text.includes('event: run\ndata: {"experimentId":"snapshot-isolation"') ||
+             !/event: job\ndata: [^\n]*"experimentId":"snapshot-isolation"/.test(text) || !text.endsWith('\n\n')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
     expect(text).toMatch(/event: job\ndata: \{[^\n]*"experimentId":"snapshot-isolation"[^\n]*"url":"\/api\/experiments\/jobs\//);
     expect(text).toMatch(/event: run\ndata: \{[^\n]*"experimentId":"snapshot-isolation"/);
   });

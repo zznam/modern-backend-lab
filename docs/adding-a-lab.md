@@ -5,7 +5,7 @@ A deterministic model needs changes in five places. Tests fail with the lab's ID
 | Step | File | What to add |
 | --- | --- | --- |
 | 1 | `src/05-advanced-systems/<name>.ts` | A function that returns `LabResult`. Validate each control with `boundedInteger`, and say in `model` what the lab leaves out. Use a seeded generator, never `Math.random()`. |
-| 2 | `src/experiments/registry.ts` | One `model('<id>', 'Title', [controls], run)` entry. The API, OpenAPI document and result cache read it from there. |
+| 2 | `src/experiments/worker-models.ts` | One `model('<id>', 'Title', [controls], run)` entry. The API, OpenAPI document and result cache read it from there. |
 | 3 | `src/http-validation.ts` | Bounds for each new control in `EXPERIMENT_PARAM_BOUNDS`. Control names are shared by all labs, so reuse a name only when the bounds match. |
 | 4 | `public/curriculum.js` | A line in `TOPIC_SECTIONS` for the topic list, and an entry in `ADVANCED_TOPICS` with the guide: objective, prerequisites, controls, scenarios, architecture and production notes, a challenge and a primary reference. |
 | 5 | `tests/<name>.test.ts` | The behavior the lab teaches, not only its output shape. |

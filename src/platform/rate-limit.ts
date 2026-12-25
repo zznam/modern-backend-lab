@@ -73,9 +73,13 @@ export interface RateLimiterOptions {
   onStoreFallback?: () => void;
 }
 
+export function clientKey(req: Request) {
+  return req.ip ?? req.socket.remoteAddress ?? 'unknown';
+}
+
 export function createRateLimiter(options: RateLimiterOptions): RequestHandler & { trackedClients(): number } {
   const buckets = new LRUCache<string, Bucket>(options.maxClients);
-  const keyFor = options.keyFor ?? (req => req.ip ?? req.socket.remoteAddress ?? 'unknown');
+  const keyFor = options.keyFor ?? clientKey;
   // IETF draft-ietf-httpapi-ratelimit-headers: the policy names the quota and its window in seconds.
   const windowSeconds = Math.max(1, Math.ceil(options.burst / options.refillPerSecond));
   const policy = `"burst";q=${options.burst};w=${windowSeconds}`;

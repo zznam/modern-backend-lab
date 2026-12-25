@@ -98,6 +98,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   });
   const jobQueue = new ExperimentJobQueue(experimentRunner, {
     ...config.jobs,
+    onProgress: (id, progress) => eventHub.publish('progress', { id, ...progress }),
     onChange: job => {
       experimentJobsQueued.set(jobQueue?.queuedCount() ?? 0);
       // Results can be large; subscribers fetch them from the job URL.
@@ -110,6 +111,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   if (outboxRelay) shutdown.registerHook('Outbox relay', () => outboxRelay.stop());
   if (orderTotals) shutdown.registerHook('Order totals consumer', () => orderTotals.stop());
   if (eventBus) shutdown.registerHook('Live event reader', async () => eventBus.stop());
+  shutdown.registerHook('Lab workers', () => experimentRunner.closeWorkers());
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {
