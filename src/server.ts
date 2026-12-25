@@ -53,7 +53,7 @@ import { loadRuntimeConfig } from './platform/config.js';
 import { securityHeaders } from './platform/security-headers.js';
 import { createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
-import { traceContext } from './platform/trace-context.js';
+import { shouldExport, traceContext } from './platform/trace-context.js';
 import { sendProblem, type ProblemType } from './platform/problem-details.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { buildOpenApiDocument } from './platform/openapi.js';
@@ -145,7 +145,7 @@ const wsGuard = createWebSocketGuard(wss, {
   },
 });
 
-app.use(traceContext());
+app.use(traceContext(config.tracing.sampleRatio));
 
 // Tracing and Metrics Middleware
 app.use((req, res, next) => {
@@ -178,14 +178,16 @@ app.use((req, res, next) => {
     if (!String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream')) {
       httpRequestDurationSeconds.observe({
         labels: { method: req.method, route }, value: duration,
-        exemplarLabels: res.locals.trace ? { trace_id: res.locals.trace.traceId } : {},
+        exemplarLabels: res.locals.trace && shouldExport(res.locals.trace, status) ? { trace_id: res.locals.trace.traceId } : {},
       });
     }
     if (isApi(req) && !isProbe(req)) sloTracker.record(status);
 
     const trace = res.locals.trace;
-    if (traceExporter && trace) {
+    if (traceExporter && trace && shouldExport(trace, status)) {
+      for (const child of trace.children) traceExporter.record(child);
       traceExporter.record({
+        traceState: trace.traceState,
         traceId: trace.traceId, spanId: trace.spanId, parentSpanId: trace.parentSpanId,
         name: `${req.method} ${route}`, kind: SpanKind.SERVER, startTimeUnixNano: startNano, endTimeUnixNano: nowUnixNano(),
         attributes: { 'http.request.method': req.method, 'http.route': route, 'url.path': req.path, 'http.response.status_code': status, 'correlation.id': correlationId },
@@ -411,9 +413,10 @@ async function respondWithRun(req: Request, res: express.Response, experimentId:
   const correlationId = String(res.getHeader('X-Correlation-ID'));
   const spanStart = nowUnixNano();
   const trace = res.locals.trace;
-  const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter) });
+  const outcome = await experimentRunner.run(definition, params, { correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled) });
   if (traceExporter && trace) {
-    traceExporter.record({
+    trace.children.push({
+      traceState: trace.traceState,
       traceId: trace.traceId, spanId: DistributedTracer.generateSpanId(), parentSpanId: trace.spanId,
       name: `experiment ${definition.id}`, kind: SpanKind.INTERNAL, startTimeUnixNano: spanStart, endTimeUnixNano: nowUnixNano(),
       attributes: { 'experiment.id': definition.id, 'experiment.outcome': outcome.kind, 'experiment.cache': outcome.kind === 'ok' ? outcome.cache : undefined },
