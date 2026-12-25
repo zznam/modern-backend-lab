@@ -56,7 +56,7 @@ test('favorites, practice queue, confidence, and private reflection persist', as
   expect((await savedProgress(page)).quests.queue).toEqual([]);
 });
 
-test('campaign and sprint advance through real runs with no repeat rewards', async ({ page }) => {
+test('campaign and sprint advance through real runs with no repeat rewards', { tag: '@engines' }, async ({ page }) => {
   await page.goto('/#journey');
   await openHub(page, 'practice');
   await page.getByRole('button', { name: '2-lab sprint', exact: true }).click();

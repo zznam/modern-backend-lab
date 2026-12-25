@@ -33,7 +33,10 @@ export default defineConfig({
     trace: process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? 'off' : 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
-  projects: [
+  projects: !remoteURL && process.env.E2E_ENGINES === '1' ? [
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, grep: /@engines/ },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, grep: /@engines/ },
+  ] : [
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'mobile-chromium',

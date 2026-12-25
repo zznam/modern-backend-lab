@@ -7,7 +7,7 @@ async function openFile(page, file) {
   await (await chooser).setFiles(file);
 }
 
-test('find a tool, transform an input file locally, and download its result', async ({ page }) => {
+test('find a tool, transform an input file locally, and download its result', { tag: '@engines' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Artifact toolkit' }).click();
   await expect(page.locator('#matches')).toHaveText('213 of 213 tools');

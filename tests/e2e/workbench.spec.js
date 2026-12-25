@@ -1,6 +1,6 @@
 import { expect, test } from './fixtures.js';
 
-test('find a calculator, compare a capacity change, and reset to the example', async ({ page }) => {
+test('find a calculator, compare a capacity change, and reset to the example', { tag: '@engines' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Engineering workbench' }).click();
   await expect(page.locator('#count')).toHaveText('160 calculators');
