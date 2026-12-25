@@ -13,7 +13,7 @@
 import { RetryStrategies } from '../04-devops-reliability/resilience/retry-backoff.js';
 import { randomUUID } from 'node:crypto';
 import type { ExperimentDefinition } from './registry.js';
-import type { ExperimentBody, ExperimentRunner } from './runner.js';
+import type { ExperimentBody, ExperimentRunner, RunOutcome } from './runner.js';
 import { controlValues } from './runner.js';
 
 export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] as const;
@@ -22,9 +22,26 @@ export class ClientQueueFull extends Error {}
 
 export interface Progress { done: number; total: number; label: string }
 
-function transient(error: unknown): boolean {
+export const MAX_RETRIES = 3;
+export const PROGRESS_INTERVAL_MS = 250;
+
+export function isTransient(error: unknown): boolean {
   return error instanceof Error && 'code' in error &&
     ['ECONNREFUSED', 'ETIMEDOUT', '40001', '40P01'].includes(String(error.code));
+}
+
+/** The progress to store, or null for a report that is invalid or comes after the last one. */
+export function nextProgress(current: Progress | null, done: number, total: number, label: string): Progress | null {
+  if (!Number.isSafeInteger(total) || !Number.isSafeInteger(done) || done < 0 || total <= 0 || done > total) return null;
+  if (current && current.done === current.total) return null;
+  return { done, total, label: label.slice(0, 160) };
+}
+
+/** How a job ends after a run that needs neither a new slot nor a retry. */
+export function finalState(outcome: Exclude<RunOutcome, { kind: 'busy' | 'cancelled' }>): Pick<Job, 'result' | 'cache' | 'error'> & { status: JobStatus } {
+  if (outcome.kind === 'ok') return { status: 'succeeded', result: outcome.body, cache: outcome.cache, error: null };
+  if (outcome.kind === 'timeout') return { status: 'timeout', result: null, cache: null, error: `Exceeded the ${outcome.timeoutMs} ms deadline` };
+  return { status: 'failed', result: null, cache: null, error: 'Experiment failed; search the logs for this correlation ID' };
 }
 
 export interface Job {
@@ -75,7 +92,20 @@ export interface JobQueueOptions {
   onChange?: (job: Job) => void;
 }
 
-export class ExperimentJobQueue {
+type MaybePromise<T> = T | Promise<T>;
+export interface JobListOptions { limit: number; cursor?: number; status?: string; experimentId?: string }
+
+/** Implemented in memory below, and in Redis for several replicas by `RedisJobQueue`. */
+export interface JobQueue {
+  queuedCount(): number;
+  /** Null when the queue is full. */
+  submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string, client?: string): MaybePromise<{ job: JobView; created: boolean } | null>;
+  get(id: string): MaybePromise<JobView | undefined>;
+  cancel(id: string): MaybePromise<JobView | 'finished' | undefined>;
+  list(options: JobListOptions): MaybePromise<{ jobs: Array<Omit<JobView, 'result'>>; nextCursor: string | null }>;
+}
+
+export class ExperimentJobQueue implements JobQueue {
   private sequence = 0;
   private lastClient?: string;
   private readonly entries = new Map<string, Entry>();
@@ -153,7 +183,7 @@ export class ExperimentJobQueue {
     return this.view(entry);
   }
 
-  list(options: { limit: number; cursor?: number; status?: string; experimentId?: string }) {
+  list(options: JobListOptions) {
     this.evictExpired();
     // A creation sequence survives timestamp collisions and changes of status.
     const entries = [...this.entries.values()].reverse().filter(({ job, sequence }) =>
@@ -220,11 +250,11 @@ export class ExperimentJobQueue {
       correlationId: job.correlationId, signal: controller.signal,
       progress: (done, total, label) => {
         if (entry.controller !== controller || controller.signal.aborted || job.status !== 'running') return;
-        if (!Number.isSafeInteger(total) || !Number.isSafeInteger(done) || done < 0 || total <= 0 || done > total) return;
-        if (job.progress && job.progress.done === job.progress.total) return;
-        job.progress = { done, total, label: label.slice(0, 160) };
+        const next = nextProgress(job.progress, done, total, label);
+        if (!next) return;
+        job.progress = next;
         const now = this.clock();
-        if (done === total || now - entry.lastProgress! >= 250) {
+        if (done === total || now - entry.lastProgress! >= PROGRESS_INTERVAL_MS) {
           entry.lastProgress = now;
           this.options.onProgress?.(job.id, job.progress);
         }
@@ -240,7 +270,7 @@ export class ExperimentJobQueue {
       this.queue.unshift(entry);
       return;
     }
-    if (outcome.kind === 'error' && transient(outcome.error) && job.attempts <= 3 &&
+    if (outcome.kind === 'error' && isTransient(outcome.error) && job.attempts <= MAX_RETRIES &&
         this.queue.length < this.options.maxQueued &&
         this.queue.filter(item => item.client === entry.client).length < (this.options.maxPerClient ?? 5)) {
       const wait = RetryStrategies.calculateFullJitter(job.attempts - 1);
@@ -256,17 +286,7 @@ export class ExperimentJobQueue {
       return;
     }
     job.finishedAt = new Date(this.clock()).toISOString();
-    if (outcome.kind === 'ok') {
-      job.status = 'succeeded';
-      job.result = outcome.body;
-      job.cache = outcome.cache;
-    } else if (outcome.kind === 'timeout') {
-      job.status = 'timeout';
-      job.error = `Exceeded the ${outcome.timeoutMs} ms deadline`;
-    } else {
-      job.status = 'failed';
-      job.error = 'Experiment failed; search the logs for this correlation ID';
-    }
+    Object.assign(job, finalState(outcome));
     entry.expiresAt = this.clock() + this.options.ttlMs;
     this.options.onChange?.(job);
   }

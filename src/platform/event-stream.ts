@@ -16,7 +16,8 @@ import type { Request, Response } from 'express';
 import { RingBuffer } from '../01-runtime-systems/data-structures/data-structures.js';
 import { sendProblem } from './problem-details.js';
 
-export type Topic = 'run' | 'job' | 'progress';
+export const TOPICS = ['run', 'job', 'progress'] as const;
+export type Topic = typeof TOPICS[number];
 interface StoredEvent { id: string; event: Topic; data: string }
 export interface SharedEvent extends StoredEvent {
   /** Set by the publisher, to recognize its own events. */

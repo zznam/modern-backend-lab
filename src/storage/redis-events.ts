@@ -1,6 +1,6 @@
 import type { Redis } from 'ioredis';
 import type { DualModeRedisAdapter } from '../02-api-security-db/adapters/dual-mode-adapters.js';
-import type { EventBus, SharedEvent } from '../platform/event-stream.js';
+import { TOPICS, type EventBus, type SharedEvent } from '../platform/event-stream.js';
 
 const KEY = 'events';
 const pause = (ms: number) => new Promise<void>(resolve => { setTimeout(resolve, ms).unref(); });
@@ -49,7 +49,7 @@ export class RedisEventBus implements EventBus {
 function parse([id, fields]: [string, string[]]): SharedEvent[] {
   const values = new Map<string, string>();
   for (let index = 0; index < fields.length; index += 2) values.set(fields[index], fields[index + 1]);
-  const event = values.get('event');
+  const event = TOPICS.find(topic => topic === values.get('event'));
   const data = values.get('data');
-  return (event === 'run' || event === 'job') && data !== undefined ? [{ id, event, data, uid: values.get('uid') ?? '' }] : [];
+  return event && data !== undefined ? [{ id, event, data, uid: values.get('uid') ?? '' }] : [];
 }

@@ -103,8 +103,12 @@ export class ExperimentRunner {
     return this.active;
   }
 
+  freeSlots(): number {
+    return this.exclusive ? 0 : Math.max(0, this.options.maxConcurrent - this.active);
+  }
+
   hasCapacity(): boolean {
-    return !this.exclusive && this.active < this.options.maxConcurrent;
+    return this.freeSlots() > 0;
   }
 
   /** Called whenever a computation settles and frees its slot. */

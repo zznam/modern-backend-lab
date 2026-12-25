@@ -2,7 +2,7 @@ import { type Request } from 'express';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { outboxPublishedTotal, slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal, experimentJobsQueued } from './04-devops-reliability/observability/metrics.js';
+import { outboxPublishedTotal, slowSubscribersDropped, httpRequestsRejectedTotal, experimentRunsTotal, experimentDurationSeconds, otelSpansTotal, rateLimitStoreFallbackTotal } from './04-devops-reliability/observability/metrics.js';
 import { OrderDatabase } from './02-api-security-db/rest-standards/rest-controller.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import type { OrderRepository } from './storage/order-repository.js';
@@ -10,6 +10,7 @@ import { PostgresOrderRepository } from './storage/postgres-orders.js';
 import { ORDER_TOPIC, OrderTotalsConsumer } from './storage/order-events.js';
 import { OutboxRelay } from './storage/outbox.js';
 import { RedisEventBus } from './storage/redis-events.js';
+import { RedisJobQueue } from './storage/redis-jobs.js';
 import { RedisResultCache, releaseId } from './storage/redis-result-cache.js';
 import { createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
@@ -18,7 +19,8 @@ import { SloTracker } from './platform/slo-tracker.js';
 import { EventStreamHub } from './platform/event-stream.js';
 import { RedisBucketStore } from './platform/redis-bucket-store.js';
 import { ExperimentRunner } from './experiments/runner.js';
-import { ExperimentJobQueue } from './experiments/jobs.js';
+import { findExperiment } from './experiments/registry.js';
+import { ExperimentJobQueue, type JobQueue, type JobQueueOptions } from './experiments/jobs.js';
 import { GracefulShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 import { type RuntimeConfig } from './platform/config.js';
 
@@ -96,18 +98,21 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
       eventHub.publish('run', entry);
     },
   });
-  const jobQueue = new ExperimentJobQueue(experimentRunner, {
+  const jobOptions: JobQueueOptions = {
     ...config.jobs,
     onProgress: (id, progress) => eventHub.publish('progress', { id, ...progress }),
     onChange: job => {
-      experimentJobsQueued.set(jobQueue?.queuedCount() ?? 0);
       // Results can be large; subscribers fetch them from the job URL.
       const { result: _result, ...summary } = job;
       eventHub.publish('job', { ...summary, url: `/api/experiments/jobs/${job.id}` });
     },
-  });
+  };
+  const sharedJobs = redis.isLive() ? new RedisJobQueue(redis, experimentRunner, { ...jobOptions, leaseMs: config.jobs.leaseMs, find: findExperiment }) : null;
+  const jobQueue: JobQueue = sharedJobs ?? new ExperimentJobQueue(experimentRunner, jobOptions);
   shutdown.onDrainStart(() => eventHub.closeAll());
 
+  // Before the workers close, so their jobs go back to the queue instead of failing.
+  if (sharedJobs) shutdown.registerHook('Shared jobs', () => sharedJobs.stop());
   if (outboxRelay) shutdown.registerHook('Outbox relay', () => outboxRelay.stop());
   if (orderTotals) shutdown.registerHook('Order totals consumer', () => orderTotals.stop());
   if (eventBus) shutdown.registerHook('Live event reader', async () => eventBus.stop());

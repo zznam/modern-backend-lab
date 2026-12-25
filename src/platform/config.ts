@@ -37,7 +37,7 @@ export interface RuntimeConfig {
   /** OTLP/HTTP trace export; `endpoint` is null when no collector is configured. */
   readonly tracing: { readonly sampleRatio: number; readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
   readonly slo: { readonly latencyMs: number; readonly targetBasisPoints: number };
-  readonly jobs: { readonly maxPerClient: number; readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number };
+  readonly jobs: { readonly maxPerClient: number; readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number; readonly leaseMs: number };
   readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
 }
 
@@ -158,6 +158,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       maxQueued: int('EXPERIMENT_JOBS_MAX_QUEUED', 20, 0, 10000),
       maxStored: int('EXPERIMENT_JOBS_MAX_STORED', 500, 1, 100000),
       ttlMs: int('EXPERIMENT_JOBS_TTL_MS', 15 * 60 * 1000, 1000, 24 * 60 * 60 * 1000),
+      leaseMs: int('EXPERIMENT_JOBS_LEASE_MS', 15_000, 1000, 10 * 60 * 1000),
     },
     events: {
       maxSubscribers: int('EVENT_STREAM_MAX_SUBSCRIBERS', 100, 1, 100000),

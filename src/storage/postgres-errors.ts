@@ -1,6 +1,11 @@
+/** A service that this request needs cannot be reached. The API answers 503. */
+export class DependencyUnavailableError extends Error {
+  constructor(message: string, cause?: unknown) { super(message, { cause }); }
+}
+
 /** Thrown instead of the driver's error, whose message can name hosts and users. The original is in `cause`. */
-export class DatabaseUnavailableError extends Error {
-  constructor(cause?: unknown) { super('PostgreSQL is configured but unavailable', { cause }); }
+export class DatabaseUnavailableError extends DependencyUnavailableError {
+  constructor(cause?: unknown) { super('PostgreSQL is configured but unavailable', cause); }
 }
 
 const NETWORK_CODES = new Set(['ECONNREFUSED', 'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'EHOSTUNREACH', 'ENETUNREACH', 'ENOTFOUND', 'EAI_AGAIN']);

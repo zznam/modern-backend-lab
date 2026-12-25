@@ -17,7 +17,7 @@ import { compression } from './platform/compression.js';
 import { SpanKind, SpanStatus, nowUnixNano } from './platform/otlp-exporter.js';
 import { staticAssets } from './platform/static-assets.js';
 import { type RuntimeConfig } from './platform/config.js';
-import { DatabaseUnavailableError } from './storage/postgres-errors.js';
+import { DependencyUnavailableError } from './storage/postgres-errors.js';
 import { createRuntime, type AppDependencies } from './app-runtime.js';
 import { healthRouter } from './routes/health.js';
 import { ordersRouter } from './routes/orders.js';
@@ -125,10 +125,10 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
   app.use(jobsRouter(runtime));
   app.use((req, res) => sendProblem(req, res, 404, 'not-found', 'Not found'));
   const errorHandler: ErrorRequestHandler = (err, req, res, _next) => {
-    if (err instanceof DatabaseUnavailableError) {
+    if (err instanceof DependencyUnavailableError) {
       ContextLogger.warn('Database unavailable', { cause: err.cause instanceof Error ? err.cause.message : undefined });
       res.setHeader('Retry-After', '1');
-      return sendProblem(req, res, 503, 'dependency-unavailable', 'The database is unavailable. Try again shortly.');
+      return sendProblem(req, res, 503, 'dependency-unavailable', 'A service that this request needs is unavailable. Try again shortly.');
     }
     const status = err instanceof InputError ? 400 : [400, 413, 415].includes(err.status) ? err.status : 500;
     if (status === 500) ContextLogger.error('HTTP request failed', err);

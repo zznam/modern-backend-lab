@@ -1,6 +1,6 @@
 import { catalog as artifactTools } from '../../public/artifact-tools/catalog.js';
 import { apiRoutes } from './api-routes.js';
-import { outboxPending, outboxLagSeconds, ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
+import { experimentJobsQueued, outboxPending, outboxLagSeconds, ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 import { MemoryDiagnostics } from '../01-runtime-systems/memory-gc/memory-leak-lab.js';
 import { buildOpenApiDocument } from '../platform/openapi.js';
@@ -65,6 +65,7 @@ export function healthRouter(runtime: AppRuntime) {
       outboxLagSeconds.set(oldestSeconds);
     }
     for (const [state, count] of Object.entries(postgres.poolStats() ?? {})) dbPoolConnections.set({ state }, count);
+    experimentJobsQueued.set(jobQueue.queuedCount());
     eventLoopLagMs.set(lagSampler.lagMs());
     eventStreamSubscribers.set(eventHub.subscriberCount());
     for (const window of sloTracker.snapshot().windows) sloBurnRate.set({ window: window.window }, window.burnRate);
