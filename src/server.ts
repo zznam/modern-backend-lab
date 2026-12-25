@@ -37,7 +37,7 @@ import {
   rateLimitStoreFallbackTotal,
   experimentJobsQueued,
   eventStreamSubscribers,
-  sloBurnRate,
+  sloBurnRate, latencyOutcomes,
   scrapeRegistry,
 } from './04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
@@ -95,7 +95,7 @@ const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
   serviceVersion: packageVersion(),
   onResult: (result, count) => otelSpansTotal.inc({ result }, count),
 }) : null;
-const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000);
+const sloTracker = new SloTracker(config.slo.targetBasisPoints / 10000, Date.now, config.slo.latencyMs);
 const eventHub = new EventStreamHub(config.events);
 
 const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
@@ -176,13 +176,18 @@ app.use((req, res, next) => {
     const status = res.writableFinished ? res.statusCode : 499;
     httpRequestsTotal.inc({ method: req.method, route, status_code: status });
     // An event stream lasts as long as its client stays, which says nothing about latency.
-    if (!String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream')) {
+    const stream = String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream');
+    if (!stream) {
       httpRequestDurationSeconds.observe({
         labels: { method: req.method, route }, value: duration,
         exemplarLabels: res.locals.trace && shouldExport(res.locals.trace, status) ? { trace_id: res.locals.trace.traceId } : {},
       });
     }
-    if (isApi(req) && !isProbe(req)) sloTracker.record(status);
+    if (isApi(req) && !isProbe(req)) {
+      const experiment = route === '/api/experiments/run' || route === '/api/experiments/:id/result';
+      const outcome = sloTracker.record(status, stream || experiment ? undefined : duration * 1000);
+      if (outcome) latencyOutcomes.inc({ outcome });
+    }
 
     const trace = res.locals.trace;
     if (traceExporter && trace && shouldExport(trace, status)) {

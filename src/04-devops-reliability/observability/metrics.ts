@@ -148,3 +148,11 @@ export const sloBurnRate = new client.Gauge({
   labelNames: ['window'],
   registers: [metricsRegistry],
 });
+
+export const latencyOutcomes = new client.Counter({
+  name: 'slo_latency_requests_total',
+  help: 'Eligible API requests by latency objective outcome',
+  labelNames: ['outcome'],
+  registers: [metricsRegistry],
+});
+for (const outcome of ['fast', 'slow']) latencyOutcomes.inc({ outcome }, 0);

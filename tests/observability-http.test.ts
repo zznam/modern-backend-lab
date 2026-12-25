@@ -110,3 +110,24 @@ it('negotiates trace exemplars without altering simultaneous or subsequent Prome
     expect(result.text).not.toContain('# EOF');
   }
 });
+
+it('excludes experiment execution from the latency objective but counts it for availability', async () => {
+  const snapshot = async () => (await (await fetch(base + '/api/v1/slo')).json()) as {
+    observedSince: string;
+    windows: { requests: number }[];
+    latency: { targetMs: number; windows: { requests: number }[] };
+  };
+  const before = await snapshot();
+  const run = await fetch(base + '/api/experiments/run', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ experimentId: 'snapshot-isolation' }),
+  });
+  expect(run.status).toBe(200);
+  await run.arrayBuffer();
+  const after = await snapshot();
+  expect(after.observedSince).toBe(before.observedSince);
+  expect(after.latency.targetMs).toBe(300);
+  // Only the first SLO read contributes to latency. Availability includes both calls.
+  expect(after.latency.windows[3].requests - before.latency.windows[3].requests).toBe(1);
+  expect(after.windows[3].requests - before.windows[3].requests).toBe(2);
+});

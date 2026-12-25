@@ -31,7 +31,7 @@ export interface RuntimeConfig {
   readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
   /** OTLP/HTTP trace export; `endpoint` is null when no collector is configured. */
   readonly tracing: { readonly sampleRatio: number; readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
-  readonly slo: { readonly targetBasisPoints: number };
+  readonly slo: { readonly latencyMs: number; readonly targetBasisPoints: number };
   readonly jobs: { readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number };
   readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
 }
@@ -143,7 +143,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       batchSize: int('OTEL_BSP_MAX_EXPORT_BATCH_SIZE', 512, 1, 100000),
       flushIntervalMs: int('OTEL_BSP_SCHEDULE_DELAY', 5000, 10, 600000),
     },
-    slo: { targetBasisPoints: int('SLO_TARGET_BASIS_POINTS', 9990, 9000, 9999) },
+    slo: { latencyMs: int('SLO_LATENCY_MS', 300, 1, 60000), targetBasisPoints: int('SLO_TARGET_BASIS_POINTS', 9990, 9000, 9999) },
     jobs: {
       maxQueued: int('EXPERIMENT_JOBS_MAX_QUEUED', 20, 0, 10000),
       maxStored: int('EXPERIMENT_JOBS_MAX_STORED', 500, 1, 100000),

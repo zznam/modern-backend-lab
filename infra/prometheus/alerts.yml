@@ -40,6 +40,37 @@ groups:
         annotations:
           summary: API error budget is burning at least 6 times too fast over six hours
 
+      - record: backend_lab:api_slow_ratio:rate5m
+        expr: |
+          sum(rate(slo_latency_requests_total{outcome="slow"}[5m]))
+          / sum(rate(slo_latency_requests_total[5m]))
+      - record: backend_lab:api_slow_ratio:rate30m
+        expr: |
+          sum(rate(slo_latency_requests_total{outcome="slow"}[30m]))
+          / sum(rate(slo_latency_requests_total[30m]))
+      - record: backend_lab:api_slow_ratio:rate1h
+        expr: |
+          sum(rate(slo_latency_requests_total{outcome="slow"}[1h]))
+          / sum(rate(slo_latency_requests_total[1h]))
+      - record: backend_lab:api_slow_ratio:rate6h
+        expr: |
+          sum(rate(slo_latency_requests_total{outcome="slow"}[6h]))
+          / sum(rate(slo_latency_requests_total[6h]))
+      - alert: BackendLabLatencyFastBurn
+        expr: backend_lab:api_slow_ratio:rate1h > (14.4 * 0.001) and backend_lab:api_slow_ratio:rate5m > (14.4 * 0.001)
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: API latency budget burn exceeds 14.4 times the allowed rate
+      - alert: BackendLabLatencySlowBurn
+        expr: backend_lab:api_slow_ratio:rate6h > (6 * 0.001) and backend_lab:api_slow_ratio:rate30m > (6 * 0.001)
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: API latency budget burn exceeds 6 times the allowed rate
+
   - name: backend-lab-saturation
     rules:
       - alert: BackendLabDown

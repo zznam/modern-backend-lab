@@ -418,3 +418,23 @@ describe('logging and configuration', () => {
     expect(loadRuntimeConfig({ JWT_SECRET: 'REPLACE_ME' }).env).toBe('development');
   });
 });
+
+it('tracks latency independently of successful responses and reports when this process started observing', () => {
+  let now = Date.UTC(2026, 0, 1);
+  const tracker = new SloTracker(0.999, () => now);
+  for (let i = 0; i < 100; i++) tracker.record(200, i < 5 ? 300 : 299);
+  tracker.record(200); // Experiment with no latency sample
+  const snapshot = tracker.snapshot();
+  expect(snapshot.observedSince).toBe('2026-01-01T00:00:00.000Z');
+  expect(snapshot.windows[0]).toMatchObject({ requests: 101, availability: 1 });
+  expect(snapshot.alerts.fastBurn).toBe(false);
+  expect(snapshot.latency.alerts).toEqual({ fastBurn: true, slowBurn: true });
+  for (const window of snapshot.latency.windows) {
+    expect(window).toMatchObject({ requests: 100, slow: 5, fractionUnderTarget: 0.95, burnRate: 50 });
+  }
+  now += 6 * 60000;
+  tracker.record(503, 100);
+  expect(tracker.snapshot().latency.alerts.fastBurn).toBe(false);
+  expect(tracker.snapshot().observedSince).toBe(snapshot.observedSince);
+  expect(new SloTracker(0.999, () => now, 400).record(200, 300)).toBe('fast');
+});
