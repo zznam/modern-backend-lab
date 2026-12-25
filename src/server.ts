@@ -27,6 +27,7 @@ import {
   orderIdempotencyRecords,
   httpRequestsTotal,
   httpRequestDurationSeconds,
+  dbPoolConnections,
   httpRequestsRejectedTotal,
   experimentRunsTotal,
   experimentDurationSeconds,
@@ -174,7 +175,10 @@ app.use((req, res, next) => {
     const route = req.route ? req.baseUrl + req.route.path : res.statusCode === 404 ? 'unmatched' : 'static';
     const status = res.writableFinished ? res.statusCode : 499;
     httpRequestsTotal.inc({ method: req.method, route, status_code: status });
-    httpRequestDurationSeconds.observe({ method: req.method, route }, duration);
+    // An event stream lasts as long as its client stays, which says nothing about latency.
+    if (!String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream')) {
+      httpRequestDurationSeconds.observe({ method: req.method, route }, duration);
+    }
     if (isApi(req) && !isProbe(req)) sloTracker.record(status);
 
     const trace = res.locals.trace;
@@ -200,7 +204,7 @@ app.use((req, res, next) => {
   res.once('finish', onComplete);
   res.once('close', onComplete);
 
-  traceStorage.run({ correlationId }, () => next());
+  traceStorage.run({ correlationId, traceId: res.locals.trace?.traceId, spanId: res.locals.trace?.spanId }, () => next());
 });
 
 if (config.compression.enabled) app.use(compression({ thresholdBytes: config.compression.thresholdBytes }));
@@ -265,6 +269,7 @@ app.get('/api/v1/slo', (req, res) => {
 app.get('/metrics', async (req, res) => {
   ordersStored.set(globalOrderDb.count());
   orderIdempotencyRecords.set(globalOrderDb.keyCount());
+  for (const [state, count] of Object.entries(globalPostgresAdapter.poolStats() ?? {})) dbPoolConnections.set({ state }, count);
   eventLoopLagMs.set(lagSampler.lagMs());
   eventStreamSubscribers.set(eventHub.subscriberCount());
   for (const window of sloTracker.snapshot().windows) sloBurnRate.set({ window: window.window }, window.burnRate);

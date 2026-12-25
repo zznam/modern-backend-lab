@@ -21,12 +21,12 @@ describe.skipIf(!process.env.TEST_REDIS_URL)('shared rate limiting on live Redis
 
   it('refills over time and expires idle buckets', async () => {
     const store = new RedisBucketStore(replicaA, prefix);
-    expect((await store.take('client-3', 1, 20)).allowed).toBe(true);
-    expect((await store.take('client-3', 1, 20)).allowed).toBe(false);
-    await new Promise(resolve => setTimeout(resolve, 80));
-    expect((await store.take('client-3', 1, 20)).allowed).toBe(true);
+    expect((await store.take('client-3', 1, 2)).allowed).toBe(true);
+    expect((await store.take('client-3', 1, 2)).allowed).toBe(false);
+    await new Promise(resolve => setTimeout(resolve, 600));
+    expect((await store.take('client-3', 1, 2)).allowed).toBe(true);
     const ttl = await replicaA.evalScript("return redis.call('PTTL', KEYS[1])", [`${prefix}client-3`], []);
     expect(Number(ttl)).toBeGreaterThan(0);
-    expect(Number(ttl)).toBeLessThanOrEqual(1050);
+    expect(Number(ttl)).toBeLessThanOrEqual(1500);
   });
 });
