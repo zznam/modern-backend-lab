@@ -113,6 +113,22 @@ export function buildOpenApiDocument(version: string) {
           responses: { 200: ok('Run history') },
         },
       },
+      '/api/experiments/sweeps': {
+        post: {
+          summary: 'Sweep a deterministic control over up to 50 inclusive points on one slot',
+          requestBody: { required: true, content: json({
+            type: 'object', additionalProperties: false, required: ['experimentId', 'control', 'start', 'end', 'step'],
+            properties: {
+              experimentId: { type: 'string' }, control: { type: 'string' }, params: { type: 'object' },
+              start: { type: 'integer' }, end: { type: 'integer' }, step: { type: 'integer', not: { const: 0 } },
+            },
+          }) },
+          responses: {
+            200: experimentResult, 400: error('Invalid sweep'), 404: error('Unknown experiment'),
+            500: error('Experiment failed'), 504: error('Sweep exceeded its deadline'), ...admission,
+          },
+        },
+      },
       '/api/experiments/run': {
         post: {
           summary: 'Run an experiment',

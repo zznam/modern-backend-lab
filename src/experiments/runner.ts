@@ -113,6 +113,45 @@ export class ExperimentRunner {
     return this.history.toArray().reverse().slice(0, limit);
   }
 
+  /** Reserve a single admission slot and one deadline for the entire series. */
+  sweep(definition: ExperimentDefinition, control: string, points: Record<string, number>[], context: ExperimentContext) {
+    if (!definition.deterministic || !definition.controls.includes(control) || !points.length || points.length > 50) {
+      throw new RangeError('Invalid experiment sweep');
+    }
+    return this.run({
+      ...definition, deterministic: false, isolation: 'main',
+      run: async (_, task) => {
+        const series = [];
+        for (const point of points) {
+          task.signal!.throwIfAborted();
+          const key = this.cacheKey(definition, point);
+          let result = this.cache.get(key);
+          if (!result) {
+            result = await this.evaluate(definition, point, task, task.signal!, performance.now());
+            task.signal!.throwIfAborted();
+            this.cache.put(key, result);
+          }
+          const data = result.body.data as { metrics: unknown[] };
+          series.push({ value: point[control], metrics: data.metrics });
+        }
+        return { control, series };
+      },
+    }, {}, context);
+  }
+
+  private cacheKey(definition: ExperimentDefinition, params: Record<string, unknown>) {
+    return definition.id + '?' + JSON.stringify(controlValues(definition, params));
+  }
+
+  private async evaluate(definition: ExperimentDefinition, params: Record<string, unknown>,
+    context: ExperimentContext, signal: AbortSignal, started: number): Promise<ModelResult> {
+    const data = definition.isolation === 'worker'
+      ? await this.workers.run(definition.id, params, signal)
+      : await definition.run(params, { ...context, signal });
+    const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
+    return { body, etag: etagFor(definition.id, data) };
+  }
+
   async run(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext): Promise<RunOutcome> {
     const started = performance.now();
     const controls = controlValues(definition, params);
@@ -130,7 +169,7 @@ export class ExperimentRunner {
       return { kind: 'cancelled' };
     };
     if (context.signal?.aborted) return cancelled();
-    const key = definition.deterministic ? `${definition.id}?${JSON.stringify(controls)}` : null;
+    const key = definition.deterministic ? this.cacheKey(definition, params) : null;
     const cached = key ? this.cache.get(key) : undefined;
     if (cached) {
       record('ok', 'HIT', null);
@@ -211,11 +250,7 @@ export class ExperimentRunner {
         this.active++;
         admitted = true;
       }
-      const data = definition.isolation === 'worker'
-        ? await this.workers.run(definition.id, params, controller.signal)
-        : await definition.run(params, { ...context, signal: controller.signal });
-      const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
-      return { body, etag: etagFor(definition.id, data) };
+      return this.evaluate(definition, params, context, controller.signal, started);
     })();
     const computation: Computation = { controller, promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);
