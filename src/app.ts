@@ -125,6 +125,7 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
     ['', eventsRouter(runtime)], ['', jobsRouter(runtime)],
   ] as const) {
     app.use(prefix || '/', router);
+    for (const { method, path: route, cost } of router.declared) runtime.routeCosts.add(method, prefix + route, cost);
     routes.push(...router.declared.map(route => ({ ...route, path: (prefix + route.path).replace(/(.)\/$/, '$1') })));
   }
   app.use((req, res) => sendProblem(req, res, 404, 'not-found', 'Not found'));

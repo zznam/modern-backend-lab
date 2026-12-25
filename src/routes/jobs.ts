@@ -1,9 +1,9 @@
-import { apiRoutes } from './api-routes.js';
+import { apiRoutes, RUN_COST } from './api-routes.js';
 import { experimentInput, stringInput, knownKeys, InputError, queryInteger } from '../http-validation.js';
 import { httpRequestsRejectedTotal } from '../04-devops-reliability/observability/metrics.js';
 import { sendProblem } from '../platform/problem-details.js';
 import { findExperiment } from '../experiments/registry.js';
-import { clientKey } from '../platform/rate-limit.js';
+import { callerKey } from '../platform/rate-limit.js';
 import { IdempotencyConflictError, ClientQueueFull, jobStatuses } from '../experiments/jobs.js';
 import type { AppRuntime } from '../app-runtime.js';
 import { fieldsForExperiment } from './fields.js';
@@ -32,7 +32,7 @@ export function jobsRouter(runtime: AppRuntime) {
     if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
     let submitted;
     try {
-      submitted = await jobQueue.submit(definition, params, String(res.getHeader('X-Correlation-ID')), idempotencyKey as string | undefined, clientKey(req));
+      submitted = await jobQueue.submit(definition, params, String(res.getHeader('X-Correlation-ID')), idempotencyKey as string | undefined, callerKey(req, res));
     } catch (err) {
       if (err instanceof ClientQueueFull) {
         httpRequestsRejectedTotal.inc({ reason: 'job_client_limit' });
@@ -52,7 +52,7 @@ export function jobsRouter(runtime: AppRuntime) {
     res.setHeader('Retry-After', '1');
     if (!submitted.created) res.setHeader('X-Idempotent-Replay', 'true');
     res.status(202).json({ job: submitted.job, url: location });
-  });
+  }, RUN_COST);
 
   router.get('/api/experiments/jobs/:id', 'read', async (req, res) => {
     const job = /^[0-9a-f-]{36}$/.test(req.params.id) ? await jobQueue.get(req.params.id) : undefined;

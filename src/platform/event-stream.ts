@@ -14,6 +14,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { RingBuffer } from '../01-runtime-systems/data-structures/data-structures.js';
+import { ClientSlots } from './client-slots.js';
 import { sendProblem } from './problem-details.js';
 
 export const TOPICS = ['run', 'job', 'progress'] as const;
@@ -34,6 +35,9 @@ export const MAX_PENDING_BYTES = 256 * 1024;
 
 export interface EventStreamOptions {
   maxSubscribers: number;
+  /** Streams that one client may hold, as named by `clientOf`. */
+  maxPerClient?: number;
+  clientOf?: (req: Request, res: Response) => string;
   heartbeatMs: number;
   replaySize?: number;
   maxPendingBytes?: number;
@@ -67,6 +71,7 @@ export class EventStreamHub {
   /** Streams held back until this replica has the shared history. Without it they could miss events. */
   private readonly waiting = new Map<Response, () => void>();
   private ready = true;
+  private readonly perClient = new ClientSlots();
 
   constructor(private readonly options: EventStreamOptions) {
     const historySize = options.replaySize ?? 200;
@@ -137,6 +142,17 @@ export class EventStreamHub {
       res.setHeader('Retry-After', '5');
       sendProblem(req, res, 429, 'concurrency-limit', `The event stream already has ${this.options.maxSubscribers} subscribers. Try again shortly.`);
       return;
+    }
+    const client = this.options.clientOf?.(req, res);
+    if (client !== undefined) {
+      const limit = this.options.maxPerClient ?? Infinity;
+      const release = this.perClient.take(client, limit);
+      if (!release) {
+        res.setHeader('Retry-After', '5');
+        sendProblem(req, res, 429, 'concurrency-limit', `You already have ${limit} event streams open. Close one first.`);
+        return;
+      }
+      res.once('close', release);
     }
     res.status(200);
     res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');

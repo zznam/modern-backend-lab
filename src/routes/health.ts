@@ -1,4 +1,5 @@
 import { catalog as artifactTools } from '../../public/artifact-tools/catalog.js';
+import { seesDetail } from '../platform/auth/access.js';
 import { apiRoutes, type DeclaredRoute } from './api-routes.js';
 import { experimentJobsQueued, outboxPending, outboxLagSeconds, ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
@@ -14,9 +15,8 @@ export function healthRouter(runtime: AppRuntime, routes: () => readonly Declare
   router.get('/api/v1/health', 'public', (req, res) => {
     res.json({
       status: 'HEALTHY',
-      uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
-      memory: MemoryDiagnostics.getReport(),
+      ...(seesDetail(res) ? { uptimeSeconds: Math.round(process.uptime()), memory: MemoryDiagnostics.getReport() } : {}),
     });
   });
 
@@ -45,7 +45,8 @@ export function healthRouter(runtime: AppRuntime, routes: () => readonly Declare
         id: process.env.VERCEL_DEPLOYMENT_ID || null,
         commitSha: process.env.VERCEL_GIT_COMMIT_SHA || null,
       },
-      adapters: dependencies,
+      // Hosts, database names and error messages help an operator, and an attacker.
+      adapters: seesDetail(res) ? dependencies : Object.fromEntries(Object.entries(dependencies).map(([name, { mode, status }]) => [name, { mode, status }])),
     });
   });
 

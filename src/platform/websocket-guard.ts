@@ -9,6 +9,7 @@
  *   The timer runs only while sockets are open, so an idle server holds no interval.
  */
 import type { WebSocket, WebSocketServer } from 'ws';
+import { ClientSlots } from './client-slots.js';
 import { Bucket } from './rate-limit.js';
 
 export interface WebSocketGuardOptions {
@@ -26,6 +27,7 @@ export interface GuardedSocket {
 
 export function createWebSocketGuard(wss: WebSocketServer, options: WebSocketGuardOptions) {
   const alive = new WeakMap<WebSocket, boolean>();
+  const perClient = new ClientSlots();
   let open = 0;
   let timer: NodeJS.Timeout | undefined;
 
@@ -52,13 +54,15 @@ export function createWebSocketGuard(wss: WebSocketServer, options: WebSocketGua
 
   return {
     /** Returns null when the connection was refused and already closed. */
-    accept(ws: WebSocket): GuardedSocket | null {
+    accept(ws: WebSocket, client = 'unknown'): GuardedSocket | null {
       if (open >= options.maxConnections) {
         options.onEvent?.('refused');
         ws.close(1013, 'Connection limit reached');
         return null;
       }
       open++;
+      // The limit per client is checked before the upgrade; here the socket is only counted.
+      ws.once('close', perClient.take(client, Infinity)!);
       options.onEvent?.('opened');
       alive.set(ws, true);
       ws.on('pong', () => alive.set(ws, true));
@@ -75,6 +79,7 @@ export function createWebSocketGuard(wss: WebSocketServer, options: WebSocketGua
       };
     },
     openConnections: () => open,
+    openFor: (client: string) => perClient.count(client),
     stop() { if (timer) clearInterval(timer); timer = undefined; },
   };
 }

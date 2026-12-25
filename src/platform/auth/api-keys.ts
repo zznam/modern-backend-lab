@@ -18,6 +18,8 @@ export interface ApiKeyRecord {
   readonly scopes: readonly Scope[];
   readonly createdAt: string;
   readonly revokedAt?: string;
+  /** Replaces the general rate limit for this key. */
+  readonly rateLimit?: { readonly burst: number; readonly refillPerSecond: number };
 }
 
 const KEY = /^mbl_([0-9a-f]{12})_[A-Za-z0-9_-]{43}$/;
@@ -41,7 +43,7 @@ export function parseApiKeys(json: string): ApiKeyRecord[] {
   return entries.map((entry: Partial<Record<keyof ApiKeyRecord, unknown>> | null, index) => {
     const wrong = (field: string) => new Error(`has an entry (number ${index + 1}) with an invalid ${field}`);
     if (typeof entry !== 'object' || entry === null) throw wrong('format');
-    const { id, name, hash, scopes, createdAt, revokedAt } = entry;
+    const { id, name, hash, scopes, createdAt, revokedAt, rateLimit } = entry;
     if (typeof id !== 'string' || !/^[0-9a-f]{12}$/.test(id) || ids.has(id)) throw wrong('or repeated id');
     ids.add(id);
     if (typeof name !== 'string' || !/^[\w .-]{1,64}$/.test(name)) throw wrong('name');
@@ -51,7 +53,11 @@ export function parseApiKeys(json: string): ApiKeyRecord[] {
     if (!isTime(createdAt)) throw wrong('createdAt');
     // Any unreadable value must not leave a key active by accident.
     if (revokedAt !== undefined && !isTime(revokedAt)) throw wrong('revokedAt');
-    return { id, name, hash, scopes: [...new Set(scopes as Scope[])], createdAt: createdAt as string, ...(revokedAt === undefined ? {} : { revokedAt: revokedAt as string }) };
+    const { burst, refillPerSecond } = (rateLimit ?? {}) as { burst?: unknown; refillPerSecond?: unknown };
+    const isLimit = (value: unknown): value is number => Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 100000;
+    const hasLimit = isLimit(burst) && isLimit(refillPerSecond);
+    if (rateLimit !== undefined && !hasLimit) throw wrong('rateLimit');
+    return { id, name, hash, scopes: [...new Set(scopes as Scope[])], createdAt: createdAt as string, ...(revokedAt === undefined ? {} : { revokedAt: revokedAt as string }), ...(hasLimit ? { rateLimit: { burst, refillPerSecond } } : {}) };
   });
 }
 

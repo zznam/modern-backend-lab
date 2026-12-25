@@ -1,10 +1,12 @@
 /**
  * Decides what a request may do.
  *
- * `off` lets everyone do everything, as a local lab needs. `optional` gives anonymous callers `read`
- * and `run`, so the pages keep working, and asks for a key for the rest. `required` serves only
- * public routes, such as the health probes, to anonymous callers.
+ * `off` lets everyone do everything, as a local lab needs, except that production keeps operational
+ * detail back. `optional` gives anonymous callers `read` and `run`, so the pages keep working, and
+ * asks for a key for the rest. `required` serves only public routes, such as the health probes, to
+ * anonymous callers. `METRICS_TOKEN` gives a scraper the `operate` scope in every mode.
  */
+import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler, Response } from 'express';
 import { httpRequestsRejectedTotal } from '../../04-devops-reliability/observability/metrics.js';
 import { sendProblem } from '../problem-details.js';
@@ -27,18 +29,30 @@ declare global {
   namespace Express { interface Locals { access?: Access } }
 }
 
-const ANONYMOUS: Record<AuthMode, Access> = {
-  off: { key: null, scopes: SCOPES },
-  optional: { key: null, scopes: ['read', 'run'] },
-  required: { key: null, scopes: [] },
-};
+export interface AuthSettings {
+  readonly mode: AuthMode;
+  readonly keys: readonly ApiKeyRecord[];
+  readonly metricsToken?: string;
+  /** Whether anonymous callers see operational detail while `mode` is `off`. */
+  readonly openDetail: boolean;
+}
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
 export type Authenticate = (authorization: string | undefined) => Access;
 
-export function createAuthenticator(mode: AuthMode, keys: readonly ApiKeyRecord[]): Authenticate {
+export function createAuthenticator({ mode, keys, metricsToken, openDetail }: AuthSettings): Authenticate {
   const verify = createKeyVerifier(keys);
+  const anonymous: Access = { key: null, scopes: mode === 'required' ? [] : mode === 'off' && openDetail ? SCOPES : ['read', 'run'] };
+  const scraper: Access = { key: { id: 'metrics-token', name: 'METRICS_TOKEN' }, scopes: ['operate'] };
+  const metricsHash = metricsToken ? sha256(metricsToken) : null;
   return authorization => {
-    if (mode === 'off' || authorization === undefined) return ANONYMOUS[mode];
+    if (authorization === undefined) return anonymous;
+    if (metricsHash) {
+      const token = /^Bearer +(\S+)$/i.exec(authorization)?.[1];
+      if (token && timingSafeEqual(sha256(token), metricsHash)) return scraper;
+    }
+    if (mode === 'off') return anonymous;
     // A key that does not work is refused even where anonymous access is allowed. Otherwise a
     // revoked key would seem to work, with fewer rights.
     const token = /^Bearer +(\S+)$/i.exec(authorization)?.[1];
@@ -53,6 +67,11 @@ export function identifyCaller(authenticate: Authenticate): RequestHandler {
     res.locals.access = authenticate(req.headers.authorization);
     next();
   };
+}
+
+/** Whether this response may include hosts, memory use and similar detail. */
+export function seesDetail(res: Response): boolean {
+  return res.locals.access?.scopes.includes('operate') ?? false;
 }
 
 export interface Refusal { status: 401 | 403; challenge: string; detail: string }
