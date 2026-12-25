@@ -105,7 +105,7 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 | Capability | Behavior |
 | --- | --- |
 | Rate limiting | Each client address gets a token bucket (120-request burst, 20 requests per second). Over the limit, the API answers 429 with `Retry-After`. Every API response carries `RateLimit-Policy` and `RateLimit` headers. Buckets are stored in a bounded LRU table, so traffic from many addresses cannot exhaust memory. When `REDIS_URL` is set, buckets live in Redis, so all replicas share one limit per client. If Redis fails, a circuit breaker switches to per-process buckets for 5 s at a time, so requests never wait on a dead dependency. |
-| Load shedding | When p99 event-loop delay exceeds 250 ms, the API answers 503 with `Retry-After`. `/api/v1/ready` reports `OVERLOADED` so a load balancer stops routing to the instance. Health, readiness, metrics and static files are never shed. |
+| Load shedding | When p99 event-loop delay exceeds 250 ms, the API answers 503 with `Retry-After`. `/api/v1/ready` reports `OVERLOADED` so a load balancer stops routing to the instance. Health, readiness, metrics and static files are never shed. Shedding is off by default on Vercel, which suspends idle instances: the pause would be read as event-loop delay. |
 | Experiment admission | At most 2 experiments compute at once, each with a 30-second deadline. A run past its deadline returns 504. Its slot stays occupied until the computation actually stops. Unknown experiment IDs return 404 without taking a slot. |
 | Result caching | The 16 advanced-systems models are deterministic, so their results are cached by their controls. Identical concurrent runs share one slot and result, with a separate deadline per request. `X-Cache` reports `MISS` for new work, `COALESCED` for waiters, `HIT` for a cached result or `BYPASS` for live labs. Deterministic results carry a strong `ETag`. |
 | Cacheable GET results | `GET /api/experiments/:id/result?control=value` serves a deterministic result with `Cache-Control: immutable`, so browsers and CDNs can store it. `If-None-Match` returns 304. Experiments with side effects return 405 here and stay POST-only. |
@@ -132,7 +132,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `PORT`, `HOST` | `4000`, `127.0.0.1` | Listen address |
 | `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Per-client token bucket |
-| `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on, `250` | Event-loop delay threshold |
+| `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on (off on Vercel and in tests), `250` | Event-loop delay threshold |
 | `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `20000`, `60000`, `5000` | Slow-client bounds |
 | `ORDERS_MAX_STORED` | `50000` | Order capacity including 10,000 seeded records (range 10,000–1,000,000) |
 | `EXPERIMENTS_MAX_CONCURRENT`, `EXPERIMENT_TIMEOUT_MS` | `2`, `30000` | Experiment admission and deadline |
