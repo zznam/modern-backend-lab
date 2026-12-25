@@ -356,24 +356,23 @@ describe('operations features over HTTP', () => {
   });
 
   it('streams runs and job changes as Server-Sent Events', async () => {
-    const { request } = await import('node:http');
-    const received = new Promise<string>((resolve, reject) => {
-      const req = request(base + '/api/experiments/events', res => {
-        expect(res.headers['content-type']).toContain('text/event-stream');
-        expect(res.headers['content-encoding']).toBeUndefined();
-        let text = '';
-        res.setEncoding('utf8');
-        res.on('data', chunk => {
-          text += chunk;
-          if (text.includes('event: run') && text.includes('event: job')) { req.destroy(); resolve(text); }
-        });
-      });
-      req.on('error', error => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); });
-      req.end();
-    });
-    await new Promise(resolve => setTimeout(resolve, 50));
-    await post('/api/experiments/jobs', { experimentId: 'snapshot-isolation', params: { onCallDoctors: 4 } });
-    const text = await received;
+    // The server flushes headers when subscribing. Posting before then can lose both events.
+    const response = await fetch(base + '/api/experiments/events', { signal: AbortSignal.timeout(10000) });
+    const reader = response.body!.getReader();
+    let text = '';
+    try {
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      expect(response.headers.has('content-encoding')).toBe(false);
+      await post('/api/experiments/jobs', { experimentId: 'snapshot-isolation', params: { onCallDoctors: 4 } });
+      const decoder = new TextDecoder();
+      while (!text.includes('event: run') || !text.includes('event: job') || !text.endsWith('\n\n')) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        text += decoder.decode(chunk.value, { stream: true });
+      }
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
     expect(text).toMatch(/event: job\ndata: \{[^\n]*"experimentId":"snapshot-isolation"[^\n]*"url":"\/api\/experiments\/jobs\//);
     expect(text).toMatch(/event: run\ndata: \{[^\n]*"experimentId":"snapshot-isolation"/);
   });
