@@ -15,7 +15,7 @@
     "lab": "tsx src/cli.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.entry.json",
     "build": "tsc -p tsconfig.build.json",
     "bench:load": "tsx src/04-devops-reliability/load-testing/runner.ts",
     "bench:go": "go run src/companion-go/concurrency_bench.go",
