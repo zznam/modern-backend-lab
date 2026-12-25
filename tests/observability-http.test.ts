@@ -80,9 +80,33 @@ it('leaves event streams out of the latency histogram', async () => {
 });
 
 it('places a 12-second request between 10 and 15 seconds, and reports no pool without a database', async () => {
-  httpRequestDurationSeconds.observe({ method: 'GET', route: '/slow-test' }, 12);
+  httpRequestDurationSeconds.observe({ labels: { method: 'GET', route: '/slow-test' }, value: 12 });
   const text = await (await fetch(`${base}/metrics`)).text();
   const bucket = (le: number) => Number(text.match(new RegExp(`duration_seconds_bucket\\{le="${le}",method="GET",route="/slow-test"\\} (\\d+)`))?.[1]);
   expect([bucket(10), bucket(15), bucket(30)]).toEqual([0, 1, 1]);
   if (!process.env.DATABASE_URL) expect(text).not.toMatch(/^db_pool_connections\{/m);
+});
+
+it('negotiates trace exemplars without altering simultaneous or subsequent Prometheus scrapes', async () => {
+  const traceId = 'abc123abc123abc123abc123abc123ab';
+  const res = await fetch(base + '/api/v1/health', {
+    headers: { traceparent: `00-${traceId}-00f067aa0ba902b7-01` },
+  });
+  await res.arrayBuffer();
+  const scrape = async (accept: string) => {
+    const response = await fetch(base + '/metrics', { headers: { accept } });
+    expect(response.headers.get('vary')).toMatch(/accept/i);
+    return { type: response.headers.get('content-type'), text: await response.text() };
+  };
+  const [open, plain] = await Promise.all([scrape('application/openmetrics-text'), scrape('*/*')]);
+  expect(open.type).toMatch(/^application\/openmetrics-text/);
+  expect(open.text).toContain(` # {trace_id="${traceId}"}`);
+  expect(open.text).toMatch(/# EOF\n$/);
+  expect(open.text).not.toContain('_total_total');
+  for (const result of [plain, await scrape('text/plain, application/openmetrics-text;q=0')]) {
+    expect(result.type).toMatch(/^text\/plain/);
+    expect(result.text).toContain('# TYPE http_requests_total counter');
+    expect(result.text).not.toContain('trace_id=');
+    expect(result.text).not.toContain('# EOF');
+  }
 });

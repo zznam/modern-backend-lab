@@ -22,7 +22,6 @@ import { fileURLToPath } from 'node:url';
 // Observability
 import { baseLogger, ContextLogger, traceStorage } from './04-devops-reliability/observability/logger.js';
 import {
-  metricsRegistry,
   ordersStored,
   orderIdempotencyRecords,
   httpRequestsTotal,
@@ -39,7 +38,7 @@ import {
   experimentJobsQueued,
   eventStreamSubscribers,
   sloBurnRate,
-  getPrometheusMetricsText,
+  scrapeRegistry,
 } from './04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
@@ -177,7 +176,10 @@ app.use((req, res, next) => {
     httpRequestsTotal.inc({ method: req.method, route, status_code: status });
     // An event stream lasts as long as its client stays, which says nothing about latency.
     if (!String(res.getHeader('Content-Type') ?? '').startsWith('text/event-stream')) {
-      httpRequestDurationSeconds.observe({ method: req.method, route }, duration);
+      httpRequestDurationSeconds.observe({
+        labels: { method: req.method, route }, value: duration,
+        exemplarLabels: res.locals.trace ? { trace_id: res.locals.trace.traceId } : {},
+      });
     }
     if (isApi(req) && !isProbe(req)) sloTracker.record(status);
 
@@ -273,8 +275,10 @@ app.get('/metrics', async (req, res) => {
   eventLoopLagMs.set(lagSampler.lagMs());
   eventStreamSubscribers.set(eventHub.subscriberCount());
   for (const window of sloTracker.snapshot().windows) sloBurnRate.set({ window: window.window }, window.burnRate);
-  res.setHeader('Content-Type', metricsRegistry.contentType);
-  res.send(await getPrometheusMetricsText());
+  const registry = scrapeRegistry(req.accepts(['text/plain', 'application/openmetrics-text']) === 'application/openmetrics-text');
+  res.vary('Accept');
+  res.setHeader('Content-Type', registry.contentType);
+  res.send(await registry.metrics());
 });
 
 let openApiDocument: ReturnType<typeof buildOpenApiDocument> | undefined;

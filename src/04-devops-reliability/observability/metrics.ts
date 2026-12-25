@@ -2,7 +2,7 @@
  * The Three Pillars of Observability - Pillar 2: Metrics
  * Prometheus Registry & Standard RED (Rate, Errors, Duration) Metrics
  */
-import client from 'prom-client';
+import client, { type OpenMetricsContentType } from 'prom-client';
 
 // Create a Registry
 export const metricsRegistry = new client.Registry();
@@ -22,14 +22,19 @@ export const httpRequestsTotal = new client.Counter({
 });
 
 // 2. Histogram: Request Duration (p50, p95, p99)
-export const httpRequestDurationSeconds = new client.Histogram({
+const openMetrics = new client.Registry<OpenMetricsContentType>();
+openMetrics.setContentType(client.Registry.OPENMETRICS_CONTENT_TYPE);
+export const httpRequestDurationSeconds = new client.Histogram<string>({
+  enableExemplars: true,
   name: 'http_request_duration_seconds',
   help: 'HTTP request duration in seconds',
   labelNames: ['method', 'route'],
   // Experiments may run for 30 seconds. A percentile above the last bucket is reported as that bucket.
   buckets: [0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 15, 30],
-  registers: [metricsRegistry],
+  registers: [openMetrics],
 });
+// Both formats read the same samples. Only OpenMetrics serializes the exemplar.
+metricsRegistry.registerMetric(httpRequestDurationSeconds);
 
 export const ordersStored = new client.Gauge({
   name: 'orders_stored',
@@ -51,8 +56,16 @@ export const dbPoolConnections = new client.Gauge({
   registers: [metricsRegistry],
 });
 
-export async function getPrometheusMetricsText(): Promise<string> {
-  return metricsRegistry.metrics();
+export function scrapeRegistry(useOpenMetrics: boolean) {
+  if (!useOpenMetrics) return metricsRegistry;
+  // prom-client normalizes counter names in place while serializing OpenMetrics.
+  // Keep those writes on a separate view, sharing live samples with the original.
+  for (const { name } of metricsRegistry.getMetricsAsArray()) {
+    if (openMetrics.getSingleMetric(name)) continue;
+    const metric = metricsRegistry.getSingleMetric(name)!;
+    openMetrics.registerMetric(metric instanceof client.Counter ? Object.create(metric) : metric);
+  }
+  return openMetrics;
 }
 
 // 5. Counter: requests refused before reaching a route, by reason
