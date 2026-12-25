@@ -61,6 +61,7 @@ import { compression } from './platform/compression.js';
 import { OtlpTraceExporter, SpanKind, SpanStatus, nowUnixNano } from './platform/otlp-exporter.js';
 import { SloTracker } from './platform/slo-tracker.js';
 import { EventStreamHub } from './platform/event-stream.js';
+import { DependencyMonitor } from './platform/readiness.js';
 import { RedisBucketStore } from './platform/redis-bucket-store.js';
 import { EXPERIMENTS, TRACKS, experimentFields, findExperiment } from './experiments/registry.js';
 import { ExperimentRunner } from './experiments/runner.js';
@@ -234,17 +235,18 @@ app.get('/api/v1/health', (req, res) => {
   });
 });
 
-app.get('/api/v1/ready', async (req, res) => {
-  const [pgHealth, redisHealth] = await Promise.all([
-    globalPostgresAdapter.healthCheck(),
-    globalRedisAdapter.healthCheck(),
-  ]);
+const dependencyMonitor = new DependencyMonitor({
+  postgres: { service: 'PostgreSQL', required: true, check: () => globalPostgresAdapter.healthCheck() },
+  // Rate limits fall back to this process and only the live Redis labs fail, so the API can serve without it.
+  redis: { service: 'Redis', required: false, check: () => globalRedisAdapter.healthCheck() },
+});
 
-  const allHealthy = pgHealth.status !== 'DISCONNECTED' && redisHealth.status !== 'DISCONNECTED';
+app.get('/api/v1/ready', async (req, res) => {
+  const { dependencies, serving, degraded } = await dependencyMonitor.report();
   // An overloaded instance reports not-ready so the load balancer sends traffic elsewhere until it recovers.
   const overloaded = loadShedder.overloaded();
-  res.status(allHealthy && !overloaded ? 200 : 503).json({
-    status: overloaded ? 'OVERLOADED' : allHealthy ? 'READY' : 'DEGRADED',
+  res.status(serving && !overloaded ? 200 : 503).json({
+    status: overloaded ? 'OVERLOADED' : degraded ? 'DEGRADED' : 'READY',
     load: {
       eventLoopLagMs: Math.round(loadShedder.lagMs() * 100) / 100,
       maxEventLoopLagMs: config.loadShedding.maxEventLoopLagMs,
@@ -258,10 +260,7 @@ app.get('/api/v1/ready', async (req, res) => {
       id: process.env.VERCEL_DEPLOYMENT_ID || null,
       commitSha: process.env.VERCEL_GIT_COMMIT_SHA || null,
     },
-    adapters: {
-      postgres: pgHealth,
-      redis: redisHealth,
-    },
+    adapters: dependencies,
   });
 });
 
@@ -563,7 +562,14 @@ export async function startServer(port = config.port, host = config.host): Promi
   });
   const address = server.address();
   const actualPort = typeof address === 'object' && address ? address.port : port;
-  ContextLogger.info(`Backend Lab listening at http://${host}:${actualPort}`);
+  ContextLogger.info(`Backend Lab listening at http://${host}:${actualPort}`, {
+    postgres: process.env.DATABASE_URL ? 'live' : 'in-memory',
+    redis: process.env.REDIS_URL ? 'live' : 'in-memory',
+    rateLimitStore: config.rateLimit.store,
+  });
+  if (process.env.NODE_ENV === 'production' && config.rateLimit.enabled && config.rateLimit.store === 'memory') {
+    ContextLogger.warn('Rate limits apply per process. Set REDIS_URL to share one limit between replicas.');
+  }
 }
 
 async function shutdown(signal: 'SIGTERM' | 'SIGINT'): Promise<void> {

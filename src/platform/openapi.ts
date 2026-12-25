@@ -58,7 +58,7 @@ export function buildOpenApiDocument(version: string) {
     tags: Object.values(TRACKS).map(name => ({ name })),
     paths: {
       '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running') } } },
-      '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready'), 503: ok('Degraded, overloaded or draining') } } },
+      '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready, or DEGRADED while an optional dependency is down'), 503: ok('A required dependency is down, or the server is overloaded or draining') } } },
       '/metrics': { get: { summary: 'Prometheus metrics', responses: { 200: { description: 'Text exposition format', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
       '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document') } } },
       '/api/v1/orders': {
