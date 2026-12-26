@@ -16,6 +16,8 @@ export interface RuntimeConfig {
   readonly storage: StorageSettings;
   readonly port: number;
   readonly ordersMaxStored: number;
+  /** How long PostgreSQL remembers an order's Idempotency-Key. The in-memory store keeps keys for a minute. */
+  readonly idempotencyTtlHours: number;
   readonly host: string;
   readonly env: string;
   /** Express `trust proxy` hop count, so the rate limiter keys on the real client address. */
@@ -35,7 +37,7 @@ export interface RuntimeConfig {
   /** OTLP/HTTP trace export; `endpoint` is null when no collector is configured. */
   readonly tracing: { readonly sampleRatio: number; readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
   readonly slo: { readonly latencyMs: number; readonly targetBasisPoints: number };
-  readonly jobs: { readonly maxPerClient: number; readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number };
+  readonly jobs: { readonly maxPerClient: number; readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number; readonly leaseMs: number };
   readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
 }
 
@@ -92,6 +94,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
   problems.push(...storage.problems);
   const config: RuntimeConfig = {
     storage: storage.settings,
+    idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,
@@ -155,6 +158,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       maxQueued: int('EXPERIMENT_JOBS_MAX_QUEUED', 20, 0, 10000),
       maxStored: int('EXPERIMENT_JOBS_MAX_STORED', 500, 1, 100000),
       ttlMs: int('EXPERIMENT_JOBS_TTL_MS', 15 * 60 * 1000, 1000, 24 * 60 * 60 * 1000),
+      leaseMs: int('EXPERIMENT_JOBS_LEASE_MS', 15_000, 1000, 10 * 60 * 1000),
     },
     events: {
       maxSubscribers: int('EVENT_STREAM_MAX_SUBSCRIBERS', 100, 1, 100000),

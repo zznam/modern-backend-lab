@@ -22,6 +22,12 @@ export interface IdempotencyRecord {
 
 export class StorageFullError extends Error {}
 
+/** The same for payloads that differ only in the order of their fields. */
+export function hashPayload(payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify(payload, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)).digest('hex');
+}
+
 export class IdempotencyStore {
   private records = new Map<string, IdempotencyRecord>();
   private readonly defaultTtlMs = 60 * 1000; // 60 seconds TTL
@@ -31,11 +37,6 @@ export class IdempotencyStore {
   public size(): number {
     this.evictExpired();
     return this.records.size;
-  }
-
-  public hashPayload(payload: any): string {
-    return createHash('sha256').update(JSON.stringify(payload, (_key, value) => value && typeof value === 'object' && !Array.isArray(value)
-      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]])) : value)).digest('hex');
   }
 
   public acquireOrCheck(
@@ -55,7 +56,7 @@ export class IdempotencyStore {
       const createdAt = performance.timeOrigin + performance.now();
       this.records.set(key, {
         key,
-        requestHash: this.hashPayload(payload),
+        requestHash: hashPayload(payload),
         status: 'PROCESSING',
         createdAt,
         expiresAt: createdAt + this.defaultTtlMs,
@@ -63,7 +64,7 @@ export class IdempotencyStore {
       return { action: 'PROCEED' };
     }
 
-    if (existing.requestHash !== this.hashPayload(payload)) {
+    if (existing.requestHash !== hashPayload(payload)) {
       throw new Error('422 Unprocessable: Idempotency key reused with different request payload!');
     }
 

@@ -38,13 +38,31 @@ metricsRegistry.registerMetric(httpRequestDurationSeconds);
 
 export const ordersStored = new client.Gauge({
   name: 'orders_stored',
-  help: 'Orders in this process, including seeded records',
+  help: 'Orders in the store, including seeded records. Replicas that share a database all report the same number',
+  registers: [metricsRegistry],
+});
+
+export const outboxPending = new client.Gauge({
+  name: 'outbox_pending_messages',
+  help: 'Order messages not yet published. Replicas that share a database all report the same number',
+  registers: [metricsRegistry],
+});
+
+export const outboxLagSeconds = new client.Gauge({
+  name: 'outbox_lag_seconds',
+  help: 'Age of the oldest order message not yet published, or 0 when there is none',
+  registers: [metricsRegistry],
+});
+
+export const outboxPublishedTotal = new client.Counter({
+  name: 'outbox_published_total',
+  help: 'Order messages this process published and marked',
   registers: [metricsRegistry],
 });
 
 export const orderIdempotencyRecords = new client.Gauge({
   name: 'order_idempotency_records',
-  help: 'Unexpired order idempotency records in this process',
+  help: 'Unexpired order idempotency keys in the store. Replicas that share a database all report the same number',
   registers: [metricsRegistry],
 });
 

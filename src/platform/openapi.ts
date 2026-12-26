@@ -46,7 +46,7 @@ export function buildOpenApiDocument(version: string) {
     currency: { type: 'string', enum: orderCurrencies, default: 'USD' },
     amount: { type: 'number', deprecated: true, exclusiveMinimum: 0, description: 'Major units, exact to the currency precision' },
   };
-  const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded or shutting down; see Retry-After') };
+  const admission = { 429: error('Rate limit or concurrency limit reached; see Retry-After'), 503: error('Overloaded, shutting down, or missing a required service; see Retry-After') };
 
   return {
     openapi: '3.1.0',
@@ -101,7 +101,7 @@ export function buildOpenApiDocument(version: string) {
         get: {
           summary: 'Read one order; supports If-None-Match',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', pattern: orderIdPattern.source } }],
-          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order') },
+          responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order'), ...admission },
         },
       },
       '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },
@@ -111,6 +111,22 @@ export function buildOpenApiDocument(version: string) {
           summary: 'Most recent experiment runs, newest first',
           parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }],
           responses: { 200: ok('Run history') },
+        },
+      },
+      '/api/experiments/sweeps': {
+        post: {
+          summary: 'Sweep a deterministic control over up to 50 inclusive points on one slot',
+          requestBody: { required: true, content: json({
+            type: 'object', additionalProperties: false, required: ['experimentId', 'control', 'start', 'end', 'step'],
+            properties: {
+              experimentId: { type: 'string' }, control: { type: 'string' }, params: { type: 'object' },
+              start: { type: 'integer' }, end: { type: 'integer' }, step: { type: 'integer', not: { const: 0 } },
+            },
+          }) },
+          responses: {
+            200: experimentResult, 400: error('Invalid sweep'), 404: error('Unknown experiment'),
+            500: error('Experiment failed'), 504: error('Sweep exceeded its deadline'), ...admission,
+          },
         },
       },
       '/api/experiments/run': {
@@ -166,8 +182,8 @@ export function buildOpenApiDocument(version: string) {
       },
       '/api/experiments/events': {
         get: {
-          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change',
-          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID including the server epoch. An unavailable cursor causes a reset event.' }],
+          summary: 'Server-Sent Events: `run` for each experiment run, `job` for each job state change and `progress` for work updates',
+          parameters: [{ name: 'Last-Event-ID', in: 'header', schema: { type: 'string' }, description: 'Opaque event ID from an earlier event. When replicas share Redis, any of them accepts it. An unavailable cursor causes a reset event.' }],
           responses: { 200: { description: 'Event stream', content: { 'text/event-stream': { schema: { type: 'string' } } } }, 429: error('Subscriber limit reached') },
         },
       },
@@ -245,6 +261,9 @@ export function buildOpenApiDocument(version: string) {
           properties: {
             id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
             status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] },
+            attempts: { type: 'integer', minimum: 0 },
+            nextAttemptAt: { type: ['string', 'null'], format: 'date-time' },
+            progress: { type: ['object', 'null'], properties: { done: { type: 'integer' }, total: { type: 'integer' }, label: { type: 'string' } } },
             position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
             createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
             cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },

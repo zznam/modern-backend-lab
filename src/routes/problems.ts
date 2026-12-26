@@ -69,6 +69,10 @@ const catalog: Record<ProblemType, Guidance> = {
     meaning: 'The server has reached a storage limit.', cause: 'The order or replay store has no remaining capacity.',
     retry: 'Wait for capacity to become available or contact the operator.', example: 'A new order exceeded the configured maximum.',
   },
+  'dependency-unavailable': {
+    meaning: 'A service that the API needs is unreachable.', cause: 'The configured database is down or cannot be reached.',
+    retry: 'Wait for Retry-After. Send an Idempotency-Key when you repeat an order.', example: 'Orders were requested while PostgreSQL was restarting.',
+  },
   internal: {
     meaning: 'The server could not finish the operation.', cause: 'An unexpected error occurred during processing.',
     retry: 'Keep the correlation ID. Retry only safe operations after a delay.', example: 'An experiment reported an unexpected failure.',

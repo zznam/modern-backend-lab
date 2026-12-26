@@ -49,15 +49,15 @@ it('cancels queued and running jobs, updates positions and rejects terminal or m
   const events = vi.spyOn(eventHub, 'publish');
   try {
     const slow = findExperiment('locking-benchmark')!;
-    const active = jobQueue.submit(slow, { concurrency: 100 }, 'a')!.job;
-    const queued = jobQueue.submit(slow, { concurrency: 100 }, 'b')!.job;
-    const next = jobQueue.submit(findExperiment('snapshot-isolation')!, {}, 'c')!.job;
+    const active = (await jobQueue.submit(slow, { concurrency: 100 }, 'a'))!.job;
+    const queued = (await jobQueue.submit(slow, { concurrency: 100 }, 'b'))!.job;
+    const next = (await jobQueue.submit(findExperiment('snapshot-isolation')!, {}, 'c'))!.job;
     expect(next.position).toBe(2);
     expect(await (await cancel(queued.id)).json()).toMatchObject({ job: { status: 'cancelled', position: null } });
-    expect(jobQueue.get(next.id)?.position).toBe(1);
+    expect((await jobQueue.get(next.id))?.position).toBe(1);
     expect((await cancel(active.id)).status).toBe(200);
-    await vi.waitFor(() => expect(jobQueue.get(next.id)?.status).toBe('succeeded'));
-    expect(jobQueue.get(active.id)?.status).toBe('cancelled');
+    await vi.waitFor(async () => expect((await jobQueue.get(next.id))?.status).toBe('succeeded'), { timeout: 5000 });
+    expect((await jobQueue.get(active.id))?.status).toBe('cancelled');
     expect(events).toHaveBeenCalledWith('job', expect.objectContaining({ id: active.id, status: 'cancelled' }));
     expect((await cancel(next.id)).status).toBe(409);
     expect((await cancel(queued.id)).status).toBe(409);
@@ -68,7 +68,7 @@ it('cancels queued and running jobs, updates positions and rejects terminal or m
 it('keeps coalesced work alive until the final waiter leaves', async () => {
   const runner = new ExperimentRunner({ maxConcurrent: 1, timeoutMs: 1000, historySize: 10, cacheEntries: 2 });
   const controller = new AbortController();
-  const work = { ...findExperiment('snapshot-isolation')!, run: async (_: unknown, context: { signal?: AbortSignal }) =>
+  const work = { ...findExperiment('snapshot-isolation')!, isolation: 'main' as const, run: async (_: unknown, context: { signal?: AbortSignal }) =>
     delay(20, 42, { signal: context.signal }) };
   const first = runner.run(work, {}, { correlationId: 'a', signal: controller.signal });
   const second = runner.run(work, {}, { correlationId: 'b' });

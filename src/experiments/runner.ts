@@ -1,3 +1,4 @@
+import { LabWorkers } from './lab-workers.js';
 /**
  * Runs experiments with admission control, deadlines, result caching and a run history.
  *
@@ -6,7 +7,8 @@
  *   against capacity while it keeps using CPU.
  * - Deadlines: a run that takes longer than `timeoutMs` returns `timeout` to the caller.
  * - Caching: deterministic experiments are cached by their controls in an LRU cache. A hit takes no
- *   slot, so cached results stay available while live labs saturate the server.
+ *   slot, so cached results stay available while live labs saturate the server. A cache shared
+ *   between replicas is asked next, inside the slot, before the experiment is computed.
  * - History: the latest runs, including refused ones, are kept in a ring buffer.
  */
 import { createHash } from 'node:crypto';
@@ -21,14 +23,20 @@ export interface ExperimentBody {
   data: unknown;
 }
 
-interface ModelResult {
+export interface ModelResult {
   body: ExperimentBody;
   etag: string;
 }
 
+/** A second cache behind the one in this process. Neither method may throw. */
+export interface SharedResultCache {
+  get(key: string): Promise<ModelResult | null>;
+  put(key: string, result: ModelResult): Promise<void>;
+}
+
 interface Computation {
   controller: AbortController;
-  promise: Promise<ModelResult>;
+  promise: Promise<{ result: ModelResult; shared: boolean }>;
   waiters: number;
   settled: boolean;
 }
@@ -51,10 +59,12 @@ export interface HistoryEntry {
 }
 
 export interface RunnerOptions {
+  workerEntry?: URL;
   maxConcurrent: number;
   timeoutMs: number;
   cacheEntries: number;
   historySize: number;
+  sharedCache?: SharedResultCache;
   onFinish?: (entry: HistoryEntry, computeSeconds: number | null) => void;
 }
 
@@ -73,22 +83,32 @@ export function etagFor(experimentId: string, data: unknown): string {
 
 export class ExperimentRunner {
   private active = 0;
+  private exclusive = false;
+  private wakeExclusive?: () => void;
+  private readonly workers: LabWorkers;
   private readonly cache: LRUCache<string, ModelResult>;
   private readonly running = new Map<string, Computation>();
   private readonly history: RingBuffer<HistoryEntry>;
   private readonly slotListeners = new Set<() => void>();
 
   constructor(private readonly options: RunnerOptions) {
+    this.workers = new LabWorkers(options.maxConcurrent, options.workerEntry);
     this.cache = new LRUCache(options.cacheEntries);
     this.history = new RingBuffer(options.historySize);
   }
+
+  closeWorkers() { return this.workers.close(); }
 
   activeRuns(): number {
     return this.active;
   }
 
+  freeSlots(): number {
+    return this.exclusive ? 0 : Math.max(0, this.options.maxConcurrent - this.active);
+  }
+
   hasCapacity(): boolean {
-    return this.active < this.options.maxConcurrent;
+    return this.freeSlots() > 0;
   }
 
   /** Called whenever a computation settles and frees its slot. */
@@ -103,6 +123,45 @@ export class ExperimentRunner {
   /** Newest first. */
   recent(limit: number): HistoryEntry[] {
     return this.history.toArray().reverse().slice(0, limit);
+  }
+
+  /** Reserve a single admission slot and one deadline for the entire series. */
+  sweep(definition: ExperimentDefinition, control: string, points: Record<string, number>[], context: ExperimentContext) {
+    if (!definition.deterministic || !definition.controls.includes(control) || !points.length || points.length > 50) {
+      throw new RangeError('Invalid experiment sweep');
+    }
+    return this.run({
+      ...definition, deterministic: false, isolation: 'main',
+      run: async (_, task) => {
+        const series = [];
+        for (const point of points) {
+          task.signal!.throwIfAborted();
+          const key = this.cacheKey(definition, point);
+          let result = this.cache.get(key);
+          if (!result) {
+            result = await this.evaluate(definition, point, task, task.signal!, performance.now());
+            task.signal!.throwIfAborted();
+            this.cache.put(key, result);
+          }
+          const data = result.body.data as { metrics: unknown[] };
+          series.push({ value: point[control], metrics: data.metrics });
+        }
+        return { control, series };
+      },
+    }, {}, context);
+  }
+
+  private cacheKey(definition: ExperimentDefinition, params: Record<string, unknown>) {
+    return definition.id + '?' + JSON.stringify(controlValues(definition, params));
+  }
+
+  private async evaluate(definition: ExperimentDefinition, params: Record<string, unknown>,
+    context: ExperimentContext, signal: AbortSignal, started: number): Promise<ModelResult> {
+    const data = definition.isolation === 'worker'
+      ? await this.workers.run(definition.id, params, signal)
+      : await definition.run(params, { ...context, signal });
+    const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
+    return { body, etag: etagFor(definition.id, data) };
   }
 
   async run(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext): Promise<RunOutcome> {
@@ -122,7 +181,7 @@ export class ExperimentRunner {
       return { kind: 'cancelled' };
     };
     if (context.signal?.aborted) return cancelled();
-    const key = definition.deterministic ? `${definition.id}?${JSON.stringify(controls)}` : null;
+    const key = definition.deterministic ? this.cacheKey(definition, params) : null;
     const cached = key ? this.cache.get(key) : undefined;
     if (cached) {
       record('ok', 'HIT', null);
@@ -130,7 +189,7 @@ export class ExperimentRunner {
     }
 
     const pending = key ? this.running.get(key) : undefined;
-    if (!pending && this.active >= this.options.maxConcurrent) {
+    if (!pending && !this.hasCapacity()) {
       record('busy', null, null);
       return { kind: 'busy' };
     }
@@ -153,13 +212,17 @@ export class ExperimentRunner {
     const computation = pending ?? this.compute(definition, params, context, started, key);
     computation.waiters++;
     try {
-      const result = await Promise.race([computation.promise, deadline]);
-      if (result === stopped) return cancelled();
-      if (result === expired || overdue()) return timeout();
+      const settled = await Promise.race([computation.promise, deadline]);
+      if (settled === stopped) return cancelled();
+      if (settled === expired || overdue()) return timeout();
+      const { result, shared } = settled;
       // Only an on-time waiter may publish the result, even if the initiator timed out.
-      if (key && !this.cache.get(key)) this.cache.put(key, result);
-      const cache = pending ? 'COALESCED' : key ? 'MISS' : 'BYPASS';
-      record('ok', cache, pending ? null : result.body.executionDurationMs / 1000);
+      if (key && !this.cache.get(key)) {
+        this.cache.put(key, result);
+        if (!shared) void this.options.sharedCache?.put(key, result);
+      }
+      const cache = pending ? 'COALESCED' : shared ? 'HIT' : key ? 'MISS' : 'BYPASS';
+      record('ok', cache, pending || shared ? null : result.body.executionDurationMs / 1000);
       return { kind: 'ok', ...result, cache };
     } catch (error) {
       if (overdue()) return timeout();
@@ -182,17 +245,42 @@ export class ExperimentRunner {
 
   private compute(definition: ExperimentDefinition, params: Record<string, any>, context: ExperimentContext,
     started: number, key: string | null): Computation {
-    this.active++;
+    // Reserve one exclusive turn before waiting so new work cannot starve it.
+    // Waiting is covered by this caller's existing deadline.
+    if (definition.exclusive) this.exclusive = true;
+    const waiting = definition.exclusive && this.active > 0;
+    if (!waiting) this.active++;
+    let admitted = !waiting;
     const controller = new AbortController();
     const promise = (async () => {
-      const data = await definition.run(params, { ...context, signal: controller.signal });
-      const body = { experimentId: definition.id, executionDurationMs: round(performance.now() - started), data };
-      return { body, etag: etagFor(definition.id, data) };
+      if (waiting) {
+        await new Promise<void>((resolve, reject) => {
+          const abort = () => reject(controller.signal.reason);
+          this.wakeExclusive = () => {
+            controller.signal.removeEventListener('abort', abort);
+            resolve();
+          };
+          controller.signal.addEventListener('abort', abort, { once: true });
+        });
+        controller.signal.throwIfAborted();
+        this.active++;
+        admitted = true;
+      }
+      const known = key && this.options.sharedCache ? await this.options.sharedCache.get(key) : null;
+      if (known) return { result: known, shared: true };
+      controller.signal.throwIfAborted();
+      return { result: await this.evaluate(definition, params, context, controller.signal, started), shared: false };
     })();
     const computation: Computation = { controller, promise, waiters: 0, settled: false };
     if (key) this.running.set(key, computation);
     const release = (succeeded: boolean) => {
-      this.active--;
+      if (admitted) this.active--;
+      if (definition.exclusive) {
+        this.exclusive = false;
+        this.wakeExclusive = undefined;
+      } else if (this.active === 0) {
+        this.wakeExclusive?.();
+      }
       computation.settled = true;
       // Keep a successful result joinable until the waiters can publish it.
       // If all callers timed out or the work failed, allow a fresh retry.

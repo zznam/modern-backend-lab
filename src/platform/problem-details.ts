@@ -16,7 +16,7 @@ const TITLES: Record<number, string> = {
 
 /** Short, stable identifiers for each failure class, published under `type`. */
 export type ProblemType =
-  | 'storage-full' | 'precondition-failed' | 'precondition-required'
+  | 'storage-full' | 'dependency-unavailable' | 'precondition-failed' | 'precondition-required'
   | 'invalid-input' | 'not-found' | 'method-not-allowed' | 'conflict' | 'payload-too-large' | 'unsupported-media-type' | 'unprocessable'
   | 'rate-limited' | 'concurrency-limit' | 'overloaded' | 'shutting-down' | 'experiment-timeout' | 'internal';
 

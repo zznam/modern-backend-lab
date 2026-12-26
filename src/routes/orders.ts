@@ -8,7 +8,7 @@ import type { AppRuntime } from '../app-runtime.js';
 export function ordersRouter(runtime: AppRuntime) {
   const router = apiRoutes();
   const { orders } = runtime;
-  router.get('/api/v1/orders', (req, res) => {
+  router.get('/api/v1/orders', async (req, res) => {
     knownKeys(req.query, 'order query', ['limit', 'offset', 'cursor', 'status']);
     const { cursor, status } = req.query;
     const limit = queryInteger(req.query.limit, 'limit', 10, 1, 100);
@@ -21,36 +21,36 @@ export function ordersRouter(runtime: AppRuntime) {
       if (cursor && (!/^[A-Za-z0-9+/]+={0,2}$/.test(cursor) || !/^ord_\d+$/.test(Buffer.from(cursor, 'base64').toString('utf8')))) {
         throw new InputError('cursor must encode an order ID in base64');
       }
-      return res.json(orders.getWithCursorPagination(cursor || null, limit, status as string));
+      return res.json(await orders.getWithCursorPagination(cursor || null, limit, status as string));
     }
-    res.json(orders.getWithOffsetPagination(offset, limit, status as string));
+    res.json(await orders.getWithOffsetPagination(offset, limit, status as string));
   });
 
-  router.post('/api/v1/orders', (req, res) => {
+  router.post('/api/v1/orders', async (req, res) => {
     knownKeys(objectInput(req.body, 'Order'), 'order', ['customerName', 'amount', 'amountMinor', 'currency']);
     const idempotencyKey = req.headers['idempotency-key'];
     if (idempotencyKey !== undefined) stringInput(idempotencyKey, 'Idempotency-Key', 200);
     try {
-      const result = orders.createOrder(req.body, idempotencyKey as string | undefined);
+      const result = await orders.createOrder(req.body, idempotencyKey as string | undefined);
       if (result.idempotentReplay) {
         res.setHeader('X-Cache', 'IDEMPOTENT-HIT');
       }
       res.setHeader('Cache-Control', 'private, no-cache, no-transform');
       res.setHeader('ETag', orderTag(result.order));
       res.status(result.statusCode).json(result.order);
-    } catch (err: any) {
+    } catch (err) {
       if (err instanceof StorageFullError) return sendProblem(req, res, 507, 'storage-full', err.message);
-      if (err.message.includes('409 Conflict')) {
-        return sendProblem(req, res, 409, 'conflict', err.message);
-      }
-      sendProblem(req, res, 422, 'unprocessable', err.message);
+      const message = err instanceof Error ? err.message : '';
+      if (message.startsWith('409 ')) return sendProblem(req, res, 409, 'conflict', message);
+      if (message.startsWith('422 ')) return sendProblem(req, res, 422, 'unprocessable', message);
+      throw err;
     }
   });
 
-  router.get('/api/v1/orders/:id', (req, res) => {
+  router.get('/api/v1/orders/:id', async (req, res) => {
     const { id } = req.params;
     if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
-    const order = orders.getById(id);
+    const order = await orders.getById(id);
     if (!order) return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
     // Keep the strong validator usable for If-Match regardless of compression settings.
     res.setHeader('Cache-Control', 'private, no-cache, no-transform');
@@ -58,14 +58,14 @@ export function ordersRouter(runtime: AppRuntime) {
     res.json(order);
   });
 
-  router.patch('/api/v1/orders/:id', (req, res) => {
+  router.patch('/api/v1/orders/:id', async (req, res) => {
     const { id } = req.params;
     if (!orderIdPattern.test(id)) throw new InputError('id must look like ord_000123');
     knownKeys(objectInput(req.body, 'Order update'), 'order update', ['status']);
     if (!orderStatuses.includes(req.body.status)) {
       throw new InputError('Provide only status, one of PENDING, PROCESSING, COMPLETED or CANCELLED');
     }
-    const result = orders.changeStatus(id, req.body.status, req.headers['if-match']);
+    const result = await orders.changeStatus(id, req.body.status, req.headers['if-match']);
     switch (result.kind) {
       case 'missing': return sendProblem(req, res, 404, 'not-found', `Order ${id} does not exist`);
       case 'required': return sendProblem(req, res, 428, 'precondition-required', 'Send the order ETag in If-Match');

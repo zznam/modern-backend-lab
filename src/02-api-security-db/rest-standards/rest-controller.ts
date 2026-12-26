@@ -3,10 +3,13 @@
  */
 import { createHash } from 'node:crypto';
 import { IdempotencyStore, StorageFullError } from './idempotency.js';
-import { orderPrice, type Currency, type PriceInput } from './order-money.js';
+import { orderPrice, type Currency } from './order-money.js';
+import type { CreatedOrder, CursorPage, NewOrder, OffsetPage, OrderRepository, StatusChange } from '../../storage/order-repository.js';
 
 export const orderStatuses = ['PENDING', 'PROCESSING', 'COMPLETED', 'CANCELLED'] as const;
 export const orderIdPattern = /^ord_\d{1,12}$/;
+
+export type OrderStatus = typeof orderStatuses[number];
 
 export interface OrderItem {
   amountMinor: number;
@@ -15,17 +18,40 @@ export interface OrderItem {
   orderNumber: number;
   customerName: string;
   amount: number;
-  status: typeof orderStatuses[number];
+  status: OrderStatus;
   createdAt: string;
 }
 
-type Status = OrderItem['status'];
-const transitions: Record<Status, readonly Status[]> = {
+const transitions: Record<OrderStatus, readonly OrderStatus[]> = {
   PENDING: ['PROCESSING', 'CANCELLED'],
   PROCESSING: ['COMPLETED', 'CANCELLED'],
   COMPLETED: [],
   CANCELLED: [],
 };
+
+export const canChangeStatus = (from: OrderStatus, to: OrderStatus): boolean => transitions[from].includes(to);
+
+export const orderId = (orderNumber: number): string => `ord_${orderNumber.toString().padStart(6, '0')}`;
+export const orderCursor = (order: OrderItem): string => Buffer.from(order.id).toString('base64');
+
+export function cursorOrderNumber(cursor: string): number {
+  const id = Buffer.from(cursor, 'base64').toString('utf8');
+  if (!/^ord_\d+$/.test(id)) throw new Error('Invalid cursor');
+  return Number(id.slice(4));
+}
+
+export function checkPage(limit: number, offset = 0): void {
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be between 1 and 100');
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('offset must be a nonnegative integer');
+}
+
+/** Checks a new order and returns the fields to store. PostgreSQL text cannot hold a NUL character. */
+export function normalizeOrder(payload: NewOrder) {
+  if (!payload || typeof payload.customerName !== 'string' || !payload.customerName.trim() || payload.customerName.length > 200 || payload.customerName.includes('\0')) {
+    throw new Error('422 Unprocessable: customerName must contain 1 to 200 characters');
+  }
+  return { customerName: payload.customerName.trim(), ...orderPrice(payload) };
+}
 
 export function orderTag(order: OrderItem): string {
   return `"${createHash('sha256').update(JSON.stringify(order)).digest('base64url')}"`;
@@ -43,7 +69,7 @@ function firstGreater(dataset: readonly OrderItem[], orderNumber: number): numbe
 }
 
 // In-Memory Simulated Database Table with 10,000 indexed records
-export class OrderDatabase {
+export class OrderDatabase implements OrderRepository {
   private readonly orders: OrderItem[] = [];
   private readonly byStatus = new Map<string, OrderItem[]>();
 
@@ -70,7 +96,7 @@ export class OrderDatabase {
 
     for (let i = 1; i <= count; i++) {
       this.append({
-        id: `ord_${i.toString().padStart(6, '0')}`,
+        id: orderId(i),
         orderNumber: i,
         customerName: `Customer ${i}`,
         ...orderPrice({ amountMinor: 1000 + (i % 500) * 150 }),
@@ -86,15 +112,10 @@ export class OrderDatabase {
     offset: number,
     limit: number,
     filterStatus?: string
-  ): {
-    data: OrderItem[];
-    pagination: { offset: number; limit: number; total: number; hasMore: boolean };
-    scanComplexity: string;
-  } {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be between 1 and 100');
+  ): OffsetPage {
+    checkPage(limit, offset);
     const dataset = this.dataset(filterStatus);
 
-    if (!Number.isSafeInteger(offset) || offset < 0) throw new RangeError('offset must be a nonnegative integer');
     const total = dataset.length;
     const data = dataset.slice(offset, offset + limit);
 
@@ -116,27 +137,20 @@ export class OrderDatabase {
     cursor: string | null,
     limit: number,
     filterStatus?: string
-  ): {
-    data: OrderItem[];
-    pagination: { nextCursor: string | null; limit: number; hasMore: boolean };
-    scanComplexity: string;
-  } {
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError('limit must be between 1 and 100');
+  ): CursorPage {
+    checkPage(limit);
     const dataset = this.dataset(filterStatus);
 
     let startIndex = 0;
     if (cursor) {
-      const decodedCursor = Buffer.from(cursor, 'base64').toString('utf8');
-      if (!/^ord_\d+$/.test(decodedCursor)) throw new Error('Invalid cursor');
-      const orderNumber = Number(decodedCursor.slice(4));
       // Seek the first greater key even if the cursor row is missing or excluded by a filter.
-      startIndex = firstGreater(dataset, orderNumber);
+      startIndex = firstGreater(dataset, cursorOrderNumber(cursor));
     }
 
     const data = dataset.slice(startIndex, startIndex + limit);
     const lastItem = data[data.length - 1];
     const hasMore = startIndex + data.length < dataset.length;
-    const nextCursor = hasMore && lastItem ? Buffer.from(lastItem.id).toString('base64') : null;
+    const nextCursor = hasMore && lastItem ? orderCursor(lastItem) : null;
 
     return {
       data,
@@ -150,13 +164,10 @@ export class OrderDatabase {
   }
 
   public createOrder(
-    payload: { customerName: string } & PriceInput,
+    payload: NewOrder,
     idempotencyKey?: string
-  ): { statusCode: number; order: OrderItem; idempotentReplay: boolean } {
-    if (!payload || typeof payload.customerName !== 'string' || !payload.customerName.trim() || payload.customerName.length > 200) {
-      throw new Error('422 Unprocessable: customerName must contain 1 to 200 characters');
-    }
-    const normalized = { customerName: payload.customerName.trim(), ...orderPrice(payload) };
+  ): CreatedOrder {
+    const normalized = normalizeOrder(payload);
     const full = this.orders.length >= this.maxStored;
     if (full && !idempotencyKey) {
       throw new StorageFullError('Order storage is full. Reads and existing key replays remain available.');
@@ -175,9 +186,8 @@ export class OrderDatabase {
       }
     }
 
-    const newId = `ord_${(this.orders.length + 1).toString().padStart(6, '0')}`;
     const newOrder: OrderItem = {
-      id: newId,
+      id: orderId(this.orders.length + 1),
       orderNumber: this.orders.length + 1,
       ...normalized,
       status: 'PENDING',
@@ -198,15 +208,13 @@ export class OrderDatabase {
   }
 
   // Check and replace synchronously. The frozen creation snapshot remains valid for POST retries.
-  public changeStatus(id: string, status: Status, ifMatch: string | undefined):
-    | { kind: 'updated'; order: OrderItem }
-    | { kind: 'missing' | 'required' | 'stale' | 'forbidden' } {
+  public changeStatus(id: string, status: OrderStatus, ifMatch: string | undefined): StatusChange {
     const current = this.getById(id);
     if (!current) return { kind: 'missing' };
     if (ifMatch === undefined) return { kind: 'required' };
     const tag = orderTag(current);
     if (!ifMatch.split(',').some(value => value.trim() === tag)) return { kind: 'stale' };
-    if (!transitions[current.status].includes(status)) return { kind: 'forbidden' };
+    if (!canChangeStatus(current.status, status)) return { kind: 'forbidden' };
 
     const order = Object.freeze({ ...current, status });
     const previous = this.byStatus.get(current.status)!;

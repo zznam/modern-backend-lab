@@ -10,8 +10,9 @@ import crypto from 'node:crypto';
 import { RedisEngineSimulator } from '../polyglot-storage/polyglot-manager.js';
 import { AcidSimulator } from '../rdbms-acid/acid-transactions.js';
 import { runIsolationAnomalies, type LevelResult } from '../rdbms-acid/isolation-anomalies.js';
-import { CircuitBreaker } from '../../04-devops-reliability/resilience/circuit-breaker.js';
-import { isDatabaseUnavailable } from '../../storage/postgres-errors.js';
+import { CircuitBreaker, CircuitOpenError } from '../../04-devops-reliability/resilience/circuit-breaker.js';
+import { migrate, MigrationHistoryError } from '../../storage/migrate.js';
+import { DatabaseUnavailableError, isDatabaseUnavailable, isPoolExhausted } from '../../storage/postgres-errors.js';
 import { readStorageSettings, type StorageSettings } from '../../storage/settings.js';
 
 export interface AdapterHealthStatus {
@@ -44,9 +45,12 @@ export class DualModePostgresAdapter {
   /** Opens after three connection failures, so calls fail at once instead of each waiting for a timeout. */
   private readonly breaker = new CircuitBreaker(3, 1000, 1, isDatabaseUnavailable);
   private schemaReady = false;
+  private migrating: Promise<void> | null = null;
+  private readonly connectTimeoutMs: number;
 
   constructor(databaseUrl?: string, settings: StorageSettings['postgres'] = readStorageSettings().settings.postgres) {
     this.databaseUrl = databaseUrl || process.env.DATABASE_URL;
+    this.connectTimeoutMs = settings.connectTimeoutMs;
     this.inMemoryFallback = new AcidSimulator();
 
     if (this.databaseUrl) {
@@ -60,8 +64,10 @@ export class DualModePostgresAdapter {
           max: settings.poolMax,
         });
 
-        // Suppress unhandled error events on idle clients
+        // The pool reports errors of idle connections only. One that dies while a transaction holds it
+        // emits its own event, and without a listener that would end the process.
         this.pool.on('error', () => {});
+        this.pool.on('connect', client => client.on('error', () => {}));
       } catch (err) {
         this.pool = null;
       }
@@ -75,37 +81,29 @@ export class DualModePostgresAdapter {
   /** Runs work on the pool unless the database is known to be down. */
   private async guarded<T>(work: (pool: pg.Pool) => Promise<T>): Promise<T> {
     const pool = this.pool;
-    if (!pool) throw new Error('PostgreSQL is configured but unavailable');
-    return (await this.breaker.execute(() => work(pool))).result;
+    if (!pool) throw new DatabaseUnavailableError();
+    try { return (await this.breaker.execute(() => work(pool))).result; }
+    catch (error) { throw error instanceof CircuitOpenError || isDatabaseUnavailable(error) || isPoolExhausted(error) ? new DatabaseUnavailableError(error) : error; }
   }
 
-  public async initSchema(): Promise<void> {
-    if (!this.pool) return;
-
-    try { await this.guarded(pool => this.createSchema(pool)); }
-    catch { this.schemaReady = false; }
+  /**
+   * Runs pending migrations. An unreachable database leaves the service unready, and the next health
+   * check tries again. A migration history that does not match this build is thrown: no retry can fix it.
+   */
+  public initSchema(): Promise<void> {
+    // Health checks repeat while one replica waits for another to finish; they share this attempt.
+    this.migrating ??= this.runMigrations().finally(() => { this.migrating = null; });
+    return this.migrating;
   }
 
-  private async createSchema(pool: pg.Pool): Promise<void> {
-    const client = await pool.connect();
+  private async runMigrations(): Promise<void> {
+    if (!this.databaseUrl) return;
     try {
-      await client.query(`
-        CREATE TABLE IF NOT EXISTS accounts (
-          id VARCHAR(50) PRIMARY KEY,
-          name VARCHAR(50) NOT NULL,
-          balance NUMERIC NOT NULL,
-          version INT NOT NULL DEFAULT 1
-        );
-      `);
-      // Concurrent app replicas may initialize the same database.
-      await client.query(`
-        INSERT INTO accounts (id, name, balance, version) VALUES
-          ('acc_alice', 'Alice', 1000, 1), ('acc_bob', 'Bob', 500, 1)
-        ON CONFLICT (id) DO NOTHING;
-      `);
+      await this.guarded(() => migrate(this.databaseUrl!, { connectTimeoutMs: this.connectTimeoutMs }));
       this.schemaReady = true;
-    } finally {
-      client.release();
+    } catch (error) {
+      this.schemaReady = false;
+      if (error instanceof MigrationHistoryError) throw error;
     }
   }
 
@@ -120,6 +118,26 @@ export class DualModePostgresAdapter {
       ].filter(Boolean),
       rowCount: 2,
     };
+  }
+
+  /** Commits what `work` did, or rolls all of it back if it throws. Only for a live database. */
+  public async transaction<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+    return this.guarded(async pool => {
+      const client = await pool.connect();
+      let broken = false;
+      try {
+        await client.query('BEGIN');
+        const result = await work(client);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        // Report the original failure. A connection that cannot roll back must not be reused.
+        await client.query('ROLLBACK').catch(() => { broken = true; });
+        throw error;
+      } finally {
+        client.release(broken);
+      }
+    });
   }
 
   /** What each isolation level really allows, or null when no database is configured. */
@@ -289,8 +307,8 @@ export class DualModeRedisAdapter {
     finally { this.connectionPromise = null; }
   }
 
-  /** Runs a command on the live server. Never falls back to in-memory data. */
-  private async live<T>(command: (client: Redis) => Promise<T>): Promise<T> {
+  /** Runs commands on the live server, for features with no in-memory equivalent here. Throws if it is unavailable. */
+  public async live<T>(command: (client: Redis) => Promise<T>): Promise<T> {
     if (!this.client || !await this.connect()) throw new Error('Redis is configured but unavailable');
     return command(this.client);
   }
