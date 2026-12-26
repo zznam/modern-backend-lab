@@ -97,18 +97,17 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Integration status
 
-The area tables track all 100 items. **96 are complete and four need owner decisions.** The “Now” sections describe the original baseline. Each linked PR records the change or the part that has landed.
+The area tables track all 100 items. **99 are complete.** The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) has an [MIT license draft](https://github.com/zznam/modern-backend-lab/pull/147) awaiting confirmation of the copyright line.
 
-### Outstanding decisions
+### Release and reporting
 
-| Item | Verified work | Remaining decision |
-| --- | --- | --- |
-| [A04-09](A04-identity-access.md#a04-09) | CSP reports and `security.txt` are tested. The default contact links to [reporting instructions](../../SECURITY.md). | Select a private reporting address or enable the GitHub private reporting form before changing `SECURITY_CONTACT`. |
-| [A06-05](A06-delivery.md#a06-05) | The [release workflow](../signed-images.md) built and tested both architectures in read-only mode. | Approve GHCR publication and public signing records. Verify the first published digest and signing identity before deployment. |
-| [A06-08](A06-delivery.md#a06-08) | The aggregate CI job requires successful tests on Node 22, 24 and 26. | Approve enforcing the gate in repository settings. The current workflow skips documentation-only PRs, so provide a reporting path for those before requiring the check globally. |
-| [A10-10](A10-toolkit-cli-quality.md#a10-10) | [Contributor guidance](../../CONTRIBUTING.md), [agent instructions](../../AGENTS.md), the PR template and Node version are present. | Confirm the license and exact copyright line. The package declares MIT. |
+- [A04-09](A04-identity-access.md#a04-09) uses the [GitHub private reporting form](https://github.com/zznam/modern-backend-lab/security/advisories/new). The production security.txt contact matches [the reporting policy](../../SECURITY.md).
+- [A06-05](A06-delivery.md#a06-05) published the [first signed release](https://github.com/zznam/modern-backend-lab/actions/runs/51889151467) for `be14864`. GHCR preserved the tested amd64 and arm64 index digest `sha256:a51c22055d56bdaef2e5d1f14342d02e69d1c0882f813b3f56379d249ef1b6b2`. Cosign accepted the workflow identity and rejected a different identity. See [release verification](../signed-images.md).
+- [A06-08](A06-delivery.md#a06-08) requires the GitHub Actions check `Typecheck & Test Suite` on main through [ruleset 30537118](https://github.com/zznam/modern-backend-lab/rules/30537118). The check requires Node 22 with live services plus Node 24 and 26 unit tests. Documentation-only PRs now report the same check.
 
 ### Verification notes
+
+- [The Vercel entry fix](https://github.com/zznam/modern-backend-lab/pull/144) restored production HTTP responses. Desktop and mobile Chrome passed the live search, keyboard navigation and progress persistence test. The combined application tree with [normalized trace names](https://github.com/zznam/modern-backend-lab/pull/146) passed all 2,250 tests in 114 files against disposable PostgreSQL and Redis instances.
 
 - The tree merged at [be14864](https://github.com/zznam/modern-backend-lab/commit/be148649d19f8b40c4db516d3974ed5f89d00253) passed `npm run check` with live PostgreSQL and Redis. All 2,248 tests in 113 files passed, along with lint, type checking and the production build.
 - [Kubernetes checks](https://github.com/zznam/modern-backend-lab/actions/runs/51885426268) allowed 30 requests out of 60 across three replicas. All 564 readiness requests during rollout and drain succeeded. The job completed in 2 minutes 17 seconds. A separate local kind test held three ready replicas for 15 minutes, sampled 41–65 MiB per pod and completed the memory lab without a restart.

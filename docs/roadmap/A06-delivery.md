@@ -12,10 +12,10 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A06-02](#a06-02) | Set memory requests from measurements | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | done [#71](https://github.com/zznam/modern-backend-lab/pull/71), [#129](https://github.com/zznam/modern-backend-lab/pull/129) |
 | [A06-03](#a06-03) | Test the manifests in a real cluster | M | [A06-01](#a06-01) | done [#129](https://github.com/zznam/modern-backend-lab/pull/129) |
 | [A06-04](#a06-04) | Separate configuration for each environment | M | [A06-03](#a06-03) | done [#120](https://github.com/zznam/modern-backend-lab/pull/120) |
-| [A06-05](#a06-05) | Publish signed images (needs owner) | M | None | doing [#141](https://github.com/zznam/modern-backend-lab/pull/141) |
+| [A06-05](#a06-05) | Publish signed images (needs owner) | M | None | done [#141](https://github.com/zznam/modern-backend-lab/pull/141) |
 | [A06-06](#a06-06) | Make the canary stage real | M | [A06-03](#a06-03), [A05-06](A05-observability.md#a05-06) | done [#140](https://github.com/zznam/modern-backend-lab/pull/140) |
 | [A06-07](#a06-07) | Pin every image and action | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | done [#128](https://github.com/zznam/modern-backend-lab/pull/128) |
-| [A06-08](#a06-08) | Test every Node version the project supports | S | None | doing [#120](https://github.com/zznam/modern-backend-lab/pull/120) |
+| [A06-08](#a06-08) | Test every Node version the project supports | S | None | done [#120](https://github.com/zznam/modern-backend-lab/pull/120) [#145](https://github.com/zznam/modern-backend-lab/pull/145) |
 | [A06-09](#a06-09) | Monitor the pods in Kubernetes | S | [A06-03](#a06-03) | done [#130](https://github.com/zznam/modern-backend-lab/pull/130) |
 | [A06-10](#a06-10) | Notice when production checks stop running | M | None | done [#49](https://github.com/zznam/modern-backend-lab/pull/49) |
 
