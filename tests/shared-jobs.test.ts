@@ -193,6 +193,10 @@ describe.skipIf(!redisUrl)('one job queue for several replicas', () => {
     const replicas = Array.from({ length: 3 }, () => redisQueue(prefix, [definition], { maxConcurrent: 2, maxQueued: 60, maxPerClient: 60, maxStored: 100 }));
     const ids = await Promise.all(Array.from({ length: 50 }, async (_, index) => (await replicas[index % 3].queue.submit(definition, {}, 'c'))!.job.id));
     await expect.poll(async () => (await replicas[0].queue.list({ limit: 100, status: 'succeeded' })).jobs.length, { timeout: 15_000 }).toBe(50);
+    // Redis exposes the committed state before every replica receives its write reply.
+    // Wait for the callbacks, then check exact identities and counts for every transition.
+    await expect.poll(() => replicas.flatMap(replica => replica.changes)
+      .filter(change => change.status === 'succeeded').length).toBe(ids.length);
     expect(runs).toBe(50);
     for (const status of ['queued', 'running', 'succeeded']) {
       expect(replicas.flatMap(replica => replica.changes).filter(change => change.status === status).map(change => change.id).sort()).toEqual([...ids].sort());
