@@ -1,5 +1,5 @@
 # Stage 1: Build & Dependencies
-FROM node:26-alpine AS builder
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS builder
 
 WORKDIR /app
 
@@ -15,7 +15,7 @@ COPY scripts/build-assets.mjs ./scripts/
 RUN npm run build && npm prune --omit=dev
 
 # Stage 2: Minimal Production Runtime
-FROM node:26-alpine AS runner
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runner
 
 WORKDIR /app
 

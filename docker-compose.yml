@@ -28,7 +28,7 @@ services:
 
   # Makes a random token once, for Prometheus to read /metrics with. It never leaves the volume.
   metrics-token:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     network_mode: none
     volumes:
       - metrics-token:/run/metrics-token
@@ -36,7 +36,7 @@ services:
 
   # 2. Relational Database: PostgreSQL 16
   postgres:
-    image: postgres:16-alpine
+    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
     container_name: lab-postgres
     restart: always
     environment:
@@ -57,7 +57,7 @@ services:
 
   # 3. In-Memory Data Store: Redis 7
   redis:
-    image: redis:7-alpine
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     container_name: lab-redis
     restart: always
     ports:
@@ -75,7 +75,7 @@ services:
 
   # 4. Metrics Scraper: Prometheus
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.55.1@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3
     container_name: lab-prometheus
     ports:
       - "127.0.0.1:9090:9090"
@@ -91,7 +91,7 @@ services:
 
   # 5. Metrics Dashboards: Grafana
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:12.3.3@sha256:9e1e77ade304069aee3196e9a4f210830e96e80ce9a2640891eccc324b152faf
     container_name: lab-grafana
     ports:
       - "127.0.0.1:3001:3000"
@@ -106,7 +106,7 @@ services:
 
   # 6. Distributed Tracing: Jaeger (OTLP-native)
   jaeger:
-    image: jaegertracing/all-in-one:latest
+    image: jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364b6de148e1798eb5816bacac
     container_name: lab-jaeger
     environment:
       - COLLECTOR_OTLP_ENABLED=true
