@@ -20,7 +20,8 @@ const app = createApp(config, {
   shutdown: globalShutdownCoordinator,
   openWebSockets: () => wsGuard.openConnections(),
 });
-const server = createServer(app);
+// Node looks for late requests only this often, every 30 seconds by default, whatever the limits below say.
+const server = createServer({ connectionsCheckingInterval: Math.min(5000, config.http.headersTimeoutMs / 2) }, app);
 // Slowloris protection: bound how long a client may take to send headers and a whole request.
 server.headersTimeout = config.http.headersTimeoutMs;
 server.requestTimeout = config.http.requestTimeoutMs;

@@ -25,6 +25,7 @@ import { healthRouter } from './routes/health.js';
 import { ordersRouter } from './routes/orders.js';
 import { experimentsRouter } from './routes/experiments.js';
 import { eventsRouter } from './routes/events.js';
+import { CSP_REPORT_PATH, CSP_REPORT_TYPES, reportsRouter } from './routes/reports.js';
 import { jobsRouter } from './routes/jobs.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -122,6 +123,7 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
   app.use(loadShedder);
   app.use(rateLimiter);
   app.post('/api/v1/orders', express.json({ limit: '64kb', reviver: reviveOrderNumber }));
+  app.post(CSP_REPORT_PATH, express.json({ limit: '16kb', type: CSP_REPORT_TYPES }));
   app.use(express.json({ limit: '64kb' }));
   const builtPages = path.join(__dirname, 'public');
   app.use(...staticAssets(existsSync(builtPages) ? builtPages : path.join(projectRoot, 'public')));
@@ -129,7 +131,7 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
   for (const [prefix, router] of [
     ['/api/workbench', workbenchRouter], ['/api/playground', playgroundRouter], ['', problemRouter()],
     ['', healthRouter(runtime, () => routes)], ['', ordersRouter(runtime)], ['', experimentsRouter(runtime)],
-    ['', eventsRouter(runtime)], ['', jobsRouter(runtime)],
+    ['', eventsRouter(runtime)], ['', jobsRouter(runtime)], ['', reportsRouter(runtime)],
   ] as const) {
     app.use(prefix || '/', router);
     for (const { method, path: route, cost } of router.declared) runtime.routeCosts.add(method, prefix + route, cost);
@@ -145,7 +147,9 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
     const status = err instanceof InputError ? 400 : [400, 413, 415].includes(err.status) ? err.status : 500;
     if (status === 500) ContextLogger.error('HTTP request failed', err);
     const type: ProblemType = status === 413 ? 'payload-too-large' : status === 415 ? 'unsupported-media-type' : status === 400 ? 'invalid-input' : 'internal';
-    sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message);
+    sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large'
+      // Reading prices exactly walks the JSON recursively, so extreme nesting exhausts the stack there.
+      : err instanceof RangeError || /call stack/i.test(err.message) ? 'The JSON is nested too deeply' : err.message);
   };
   app.use(errorHandler);
   return Object.assign(app, { shutdownCoordinator: shutdown, eventHub: runtime.eventHub, authenticate: runtime.authenticate, audit: runtime.audit, declaredRoutes: routes });

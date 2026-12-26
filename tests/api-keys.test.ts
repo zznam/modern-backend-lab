@@ -81,6 +81,7 @@ describe('authentication modes', () => {
 const EXPECTED: Record<string, RouteAccess> = {
   'get /problems': 'public', 'get /problems/:type': 'public',
   'get /api/v1/health': 'public', 'get /api/v1/ready': 'public', 'get /api/openapi.json': 'public',
+  'post /api/csp-reports': 'public', 'get /.well-known/security.txt': 'public',
   'get /api/v1/slo': 'read', 'get /metrics': 'operate',
   'get /api/telemetry/trace': 'read', 'get /api/artifact-tools': 'read',
   'get /api/workbench': 'read', 'post /api/workbench/:id': 'run', 'post /api/workbench/chain': 'run', 'post /api/workbench/:id/compare': 'run',
