@@ -1,0 +1,14 @@
+{
+  "name": "Backend Lab",
+  "short_name": "Backend Lab",
+  "description": "Hands-on experiments, simulators and tools for backend engineering.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#101624",
+  "theme_color": "#101624",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }],
+  "shortcuts": [
+    { "name": "Artifact toolkit", "url": "/artifacts.html" },
+    { "name": "Study studio", "url": "/studio.html" }
+  ]
+}
