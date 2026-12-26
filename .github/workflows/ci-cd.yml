@@ -24,8 +24,8 @@ jobs:
   # ========================================================
   # Stage 1: Typecheck, Audit & Automated Testing (Unit, Integration, Contract)
   # ========================================================
-  test:
-    name: Typecheck & Test Suite
+  live-test:
+    name: Node 22 with PostgreSQL and Redis
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -131,6 +131,40 @@ jobs:
           path: |
             playwright-report/
             test-results/
+
+  node-tests:
+    name: Node ${{ matrix.node }} unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  # Preserve the existing status check name and require every runtime before
+  # forwarding the image-build decision to downstream jobs.
+  test:
+    name: Typecheck & Test Suite
+    needs: [live-test, node-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      container: ${{ needs.live-test.outputs.container }}
+    steps:
+      - name: Require all supported Node versions
+        env:
+          LIVE: ${{ needs.live-test.result }}
+          UNIT: ${{ needs.node-tests.result }}
+        run: test "$LIVE" = success && test "$UNIT" = success
 
   browser-e2e:
     name: Browser E2E
