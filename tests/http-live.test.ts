@@ -84,11 +84,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL || !process.env.TEST_REDIS_URL)('
 
   it('reports a checked-out PostgreSQL connection while a query runs', async () => {
     const active = async () => Number((await (await fetch(`${base}/metrics`)).text()).match(/^db_pool_connections\{state="active"\} (\d+)$/m)?.[1]);
-    expect(await active()).toBe(0);
+    // The outbox relay also borrows a connection for a moment, now and then.
+    await expect.poll(active).toBe(0);
     const slow = adapters.globalPostgresAdapter.query('SELECT pg_sleep(1)');
     await expect.poll(active, { timeout: 900 }).toBe(1);
     await slow;
-    expect(await active()).toBe(0);
+    await expect.poll(active).toBe(0);
   });
 
   it('uses live Redis for the HTTP leaderboard and releases its acquired lock', async () => {
