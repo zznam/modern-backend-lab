@@ -73,6 +73,7 @@ import { runTwoPhaseCommitLab } from '../05-advanced-systems/two-phase-commit.js
 import { runStreamWatermarkLab } from '../05-advanced-systems/stream-watermarks.js';
 
 export interface ExperimentContext {
+  signal?: AbortSignal;
   correlationId: string;
   /** The W3C trace of the request that started this run. Background jobs have none. */
   traceId?: string;
@@ -142,8 +143,8 @@ const definitions: ExperimentDefinition[] = [
   live(1, 'event-loop', 'Event loop phases & microtasks', [], () => runEventLoopExperiment()),
   live(1, 'worker-threads', 'Worker threads vs CPU lag', ['limit'], p => compareSyncVsWorkerConcurrency(p.limit || 25000)),
   live(1, 'memory-leak', 'V8 heap & memory leak debugger', [], () => runMemoryLeakExperiment()),
-  live(1, 'raw-tcp-udp', 'Raw TCP & UDP sockets', [], () => runRawTcpUdpDemo()),
-  live(1, 'dns-resolution', 'DNS resolution & TTL', [], () => runDnsResolutionDemo()),
+  live(1, 'raw-tcp-udp', 'Raw TCP & UDP sockets', [], (_, context) => runRawTcpUdpDemo(context.signal)),
+  live(1, 'dns-resolution', 'DNS resolution & TTL', [], (_, context) => runDnsResolutionDemo(context.signal)),
   live(1, 'tls-handshake', 'TLS 1.3 handshake & ECDHE', [], () => ({ handshake13: getTls13HandshakeFlow(), ecdhKeyExchange: simulateECDHEKeyExchange() })),
   live(1, 'load-balancer', 'L4 vs L7 proxies & load balancing', [], p => {
     const lb = new LoadBalancer([
@@ -241,10 +242,10 @@ const definitions: ExperimentDefinition[] = [
       crashRollback: await simulation.executeAtomicTransfer('acc_alice', 'acc_bob', 100, 1),
     };
   }),
-  live(2, 'locking-benchmark', 'Lost updates vs pessimistic vs optimistic locking', ['concurrency'], async p => ({
-    noLock: await LockingBenchmark.runNoLock(1000, 10, p.concurrency || 30),
-    pessimisticLock: await LockingBenchmark.runPessimisticLock(1000, 10, p.concurrency || 30),
-    optimisticLock: await LockingBenchmark.runOptimisticLock(1000, 10, p.concurrency || 30),
+  live(2, 'locking-benchmark', 'Lost updates vs pessimistic vs optimistic locking', ['concurrency'], async (p, context) => ({
+    noLock: await LockingBenchmark.runNoLock(1000, 10, p.concurrency || 30, context.signal),
+    pessimisticLock: await LockingBenchmark.runPessimisticLock(1000, 10, p.concurrency || 30, context.signal),
+    optimisticLock: await LockingBenchmark.runOptimisticLock(1000, 10, p.concurrency || 30, context.signal),
   })),
   live(2, 'db-tuning', 'Index tuning & pool sizing', ['cpuCores'], p => ({
     indexMatrix: getIndexTypesComparison(),
@@ -313,8 +314,8 @@ const definitions: ExperimentDefinition[] = [
     const failedSaga = await saga.executeOrderSaga({ orderId: 'ord_fail_2', customerId: 'cust_b', amount: 250.0, inventoryAvailable: false });
     return { successSaga, failedSaga };
   }),
-  live(3, 'cache-stampede', 'Cache stampede & singleflight', ['concurrency'], async p => {
-    const lab = new CachingEngineLab();
+  live(3, 'cache-stampede', 'Cache stampede & singleflight', ['concurrency'], async (p, context) => {
+    const lab = new CachingEngineLab(context.signal);
     const withoutMutex = await lab.simulateStampedeWithoutMutex('product_1', p.concurrency || 50);
     const withMutex = await lab.simulateStampedeWithSingleflight('product_1', p.concurrency || 50);
     const penetrationTest = lab.queryWithPenetrationDefense('product_unknown_99999');

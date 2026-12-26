@@ -79,6 +79,8 @@ curl -s http://localhost:4000/api/playground/work-queue/replay \
 
 `public/` holds plain JavaScript and CSS. `npm run dev` serves it as it is. `npm run build` also writes `dist/public`, where each script, style and font has a hash of its content in its name, so browsers can keep it for a year. Write every import path out in full: the build rewrites the paths and fails if a file is missing.
 
+A built copy also installs a service worker (`public/sw.js`), so the pages, the artifact toolkit and Study studio open without a connection. Labs, calculators and simulators still need the server. When a new version is ready the page offers to reload, and never reloads by itself.
+
 ## Engineering workbench
 
 Open **Engineering workbench** from the dashboard or visit `/workbench.html` to use 160 calculators. Search by name, topic, or unit. Each calculator opens with an editable example and states its model assumptions.
@@ -129,7 +131,7 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 | WebSocket limits | The server accepts up to 500 sockets and closes further ones with code 1013. A client that exceeds 20 messages per second (40-message burst) is closed with 1008. Heartbeat pings every 30 s terminate sockets that stop answering. |
 | Discovery | `GET /api/experiments` lists every experiment, with its track, control bounds and whether it is deterministic. `GET /api/openapi.json` serves an OpenAPI 3.1 document. Both are generated from the registry the dispatcher uses. `GET /api/v1/orders/:id` reads one order and supports `If-None-Match`. |
 | Compression | Text responses of 1 KiB or more are compressed with Brotli or gzip, negotiated from `Accept-Encoding`. The 285 KB artifact catalog is sent as about 25 KB. Event streams, partial content, 304s and `no-transform` responses are not compressed. A compressed response's strong ETag becomes weak. |
-| Experiment jobs | `POST /api/experiments/jobs` queues a run instead of refusing it when both slots are busy. It returns 202 with a `Location` to poll; `GET /api/experiments/jobs/:id` reports the queue position and, when done, the result. The queue holds 20 jobs; beyond that the API answers 429. Finished jobs are kept for 15 minutes. An `Idempotency-Key` returns the original job on resubmission. |
+| Experiment jobs | `POST /api/experiments/jobs` queues a run instead of refusing it when both slots are busy. It returns 202 with a `Location` to poll; `GET /api/experiments/jobs/:id` reports the queue position and, when done, the result. List summaries with `GET /api/experiments/jobs?limit=20` and pass `nextCursor` as `cursor` for older jobs. Optional `status` and `experimentId` filters reflect live state. Cancel queued or running work with `DELETE /api/experiments/jobs/:id` (409 once finished). Cancellation is cooperative. Shared computations continue for remaining callers. The queue holds 20 jobs; beyond that the API answers 429. Finished jobs are kept for 15 minutes. An `Idempotency-Key` returns the original job on resubmission. |
 | Live events | `GET /api/experiments/events` is a Server-Sent Events stream with a `run` event for each experiment run and a `job` event for each job state change. A reconnecting `EventSource` sends the opaque `Last-Event-ID` and receives missed events still in the buffer. On `reset`, refresh history and job snapshots because the server restarted or the cursor expired. Streams end when the server starts draining. With `REDIS_URL`, replicas share their events through a capped Redis stream, so a client can resume on any of them. While Redis is down, each replica sends only its own events. |
 | Live SLO | `GET /api/v1/slo` reports availability and error-budget burn rate over 5 minutes, 30 minutes, 1 hour and 6 hours against a 99.9% objective. It also reports whether the fast-burn (14.4×) and slow-burn (6×) paging conditions hold. Only 5xx responses spend the budget. |
 | Trace export | Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `JAEGER_ENDPOINT`, as `docker compose` does) to send a server span for every request, and a child span for every experiment, to an OpenTelemetry collector over OTLP/HTTP. Spans continue the caller's trace. A bounded queue drops spans rather than slow requests when the collector is down, and shutdown flushes what is queued. |
@@ -162,6 +164,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `OTEL_SERVICE_NAME`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_SCHEDULE_DELAY` | `modern-backend-lab`, `2048`, `512`, `5000` | Span batching |
 | `SLO_LATENCY_MS` | `300` | 99.9% of eligible API responses should finish below this duration. Excludes probes, experiment runs and event streams. The SLO snapshot reports `observedSince` for this process. |
 | `SLO_TARGET_BASIS_POINTS` | `9990` | Availability objective (99.9%) |
+| `EXPERIMENT_JOBS_MAX_PER_CLIENT` | `5` | Waiting jobs per rate-limit client. Dispatch rotates among clients. |
 | `EXPERIMENT_JOBS_MAX_QUEUED`, `EXPERIMENT_JOBS_MAX_STORED`, `EXPERIMENT_JOBS_TTL_MS` | `20`, `500`, `900000` | Job queue limits |
 | `EVENT_STREAM_MAX_SUBSCRIBERS`, `EVENT_STREAM_HEARTBEAT_MS` | `100`, `15000` | Event stream limits |
 
@@ -254,6 +257,8 @@ npm start
 ```
 Then visit: **`http://localhost:4000`**. No external services are required: the lab uses in-memory adapters when database URLs are absent.
 
+When all experiment slots are busy the dashboard queues the run automatically. Reload the same tab to resume waiting. Cancel run requests cancellation and awards no progress. Only the pending job ID and topic are saved in session storage.
+
 The dashboard lists every runnable topic; see [how to add a lab](docs/adding-a-lab.md). Search by concept (for example, `raft`, `write skew`, or `watermarks`), filter by difficulty or completion, or choose a guided path: **Backend foundations**, **Distributed correctness**, **Production reliability**, or **Advanced data systems**. Every topic includes a learning objective, prerequisites, mechanics, production considerations, and a practice prompt. The advanced topics also include adjustable parameters, summary metrics, execution traces, and primary references.
 
 The four new data-systems labs include **scenario presets** that populate the controls and explain what to look for before you run. Run an advanced lab twice to compare the previous and current parameters and metrics. Comparisons keep successful runs for each topic in memory during the current page session; reloading clears them.
@@ -274,7 +279,7 @@ Open **Learning journey** in the header (or `/#journey`) for:
 - **Achievement showcase:** feature any earned badge at the top of your journey, replace it, or unpin it. Your selection survives reloads. If you undo the completion needed for that badge, it stays hidden until earned again. Section shortcuts let you jump to challenges, review, weekly missions, and achievements while keeping the journey URL.
 - **Skill tracks:** see explored and completed counts for foundations, applied engineering, and advanced systems. Continue at the first unfinished lab, with conflicting filters cleared, or revisit a completed track.
 - **Achievements:** ten milestones with earned/locked filters and visible requirements. New milestones reward a three-day best streak, a weekly claim, exploring all difficulty levels, and five advanced completions. Completion-based badges reflect current progress, including undo; historical streak and claim badges remain earned.
-- **Quest hub:** six tabs add [56 documented gamification features](docs/GAMIFICATION.md), with 13 campaigns, 12 knowledge checks, daily featured labs, focus sprints, eight claimable milestones, and seven cosmetic rewards. Personalize a profile, earn coins, organize favorites and a practice queue, rate confidence, write searchable reflections, and inspect mastery, weekly goals, and monthly activity. The lab toolbar opens the current topic's notebook and shows active campaign/sprint progress. Successful runs advance the queue; failed or abandoned requests never advance quests.
+- **Quest hub:** six tabs add [56 documented gamification features](docs/GAMIFICATION.md), with 13 campaigns, one knowledge check per lab, daily featured labs, focus sprints, eight claimable milestones, and seven cosmetic rewards. Personalize a profile, earn coins, organize favorites and a practice queue, rate confidence, write searchable reflections, and inspect mastery, weekly goals, and monthly activity. The lab toolbar opens the current topic's notebook and shows active campaign/sprint progress. Successful runs advance the queue; failed or abandoned requests never advance quests.
 
 **Copy settings link** shares the selected lab’s numeric controls in the URL fragment. For example, `/#lsm-compaction?memtableLimit=2&compaction=0` opens with compaction disabled. Recipients can review settings before selecting Run. Invalid or repeated settings restore the lab defaults. **Copy topic link** always opens the default example.
 
@@ -348,6 +353,8 @@ npx playwright install chromium
 npm run test:e2e
 ```
 Playwright builds and starts an isolated compiled server on `127.0.0.1:4179`, then exercises every lab and every scenario preset through their UI and real HTTP API. Desktop and mobile flows cover filters, keyboard navigation, completion persistence, campaign and sprint rewards, quizzes, private notes, backup download/import, failure recovery, and narrow layouts. A browser WebSocket test checks the `/ws` upgrade, welcome message, JSON acknowledgement, and connection cleanup. Cancellation and timeout tests deliberately delay a response to verify that abandoned runs earn no progress and can be retried. External font requests are blocked so unavailable font services cannot break local tests. Each test gets fresh browser storage; database URLs are cleared for these simulator-based tests. The live PostgreSQL and Redis tests below validate real storage separately.
+
+The browser suite also scans every page, dialog and lab result with [axe](https://github.com/dequelabs/axe-core), at desktop and mobile widths. A serious or critical finding fails the test. Accept one only by adding it to `EXCEPTIONS` in [`accessibility.js`](tests/e2e/accessibility.js) with a reason.
 
 Use `PLAYWRIGHT_CHANNEL=chrome npm run test:e2e` to test with installed Google Chrome, or `E2E_PORT=4180 npm run test:e2e` if the default port is occupied. The runner refuses to reuse an existing server. Run `npm run check && npm run test:e2e` for both validation gates. Inspect the HTML report with `npm run test:e2e:report`; failing tests retain screenshots and traces under `test-results/`. CI runs the same desktop/mobile Chromium suite and uploads its report.
 
@@ -467,7 +474,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ## API behavior and teaching boundaries
 
-- Every dashboard topic has a runnable handler. Results return after the experiment completes; there is no SSE stream. `/ws` is a separate echo demonstration.
+- Open **Live operations** at [operations.html](public/operations.html) to see current load, SLO windows, recent runs and live events. The page keeps the last snapshot visible during outages and refreshes on reconnect. Experiment responses still return after completion.
 - `GET /api/experiments/controls` lists every numeric experiment control as `{ type: 'integer', min, max }`, generated from the table the run endpoint validates against.
 - `POST /api/experiments/run` requires an `experimentId` string and optional object `params`. Numeric controls are checked on the server (up to 80,000 primes, 100 concurrent tasks, 5,000 requests/keys, or 100,000 serialization iterations). At most two experiments run concurrently; additional runs receive 429 and `Retry-After`.
 - Unknown fields in order requests, history queries and experiment runs return 400 with the field name and accepted names. Experiment parameters are checked against the selected lab. A control from a different lab cannot silently change the meaning of a run.

@@ -326,6 +326,21 @@ describe('operations features over HTTP', () => {
     expect(metrics.headers['content-encoding']).toBe('br');
   });
 
+  it('lists filtered job summaries and rejects invalid pages', async () => {
+    const path = '/api/experiments/jobs';
+    const accepted = await post(path, { experimentId: 'snapshot-isolation' });
+    expect(accepted.status).toBe(202);
+    const response = await fetch(base + path + '?limit=1&experimentId=snapshot-isolation');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    const { jobs } = await response.json() as { jobs: Array<{ id: string }> };
+    expect(jobs).toHaveLength(1);
+    expect(accepted.headers.get('location')).toBe(path + '/' + jobs[0].id);
+    expect(jobs[0]).not.toHaveProperty('result');
+    for (const query of ['limit=101', 'status=unknown', 'experimentId=missing', 'cursor=-1', 'extra=1']) {
+      expect((await fetch(base + path + '?' + query)).status).toBe(400);
+    }
+  });
+
   it('queues a job, returns 202 with a Location, and serves the result there', async () => {
     const accepted = await post('/api/experiments/jobs', { experimentId: 'hedged-requests', params: { hedgeDelayMs: 40 } });
     expect(accepted.status).toBe(202);

@@ -28,9 +28,9 @@ it('derives Allow from each resource and agrees with the OpenAPI paths', async (
     const verbs = Object.keys(operations).filter(key => /^(get|patch|post|put|delete)$/.test(key)).map(key => key.toUpperCase());
     if (verbs.includes('GET')) verbs.push('HEAD');
     verbs.push('OPTIONS');
-    for (const method of ['DELETE', 'OPTIONS']) {
+    for (const method of ['PUT', 'OPTIONS']) {
       const response = await fetch(url, { method });
-      expect(response.status, method + ' ' + path).toBe(method === 'DELETE' ? 405 : 204);
+      expect(response.status, method + ' ' + path).toBe(method === 'PUT' ? 405 : 204);
       expect(response.headers.get('Allow')?.split(/, */).sort(), path).toEqual([...verbs].sort());
       if (method === 'OPTIONS') expect(await response.text()).toBe('');
       else await response.arrayBuffer();
