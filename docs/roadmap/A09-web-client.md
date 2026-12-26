@@ -12,7 +12,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A09-02](#a09-02) | Let browsers cache the assets | M | [A09-01](#a09-01) | done [#80](https://github.com/zznam/modern-backend-lab/pull/80) |
 | [A09-03](#a09-03) | Host the fonts locally | S | None | done [#79](https://github.com/zznam/modern-backend-lab/pull/79) |
 | [A09-04](#a09-04) | Remove inline styles | M | [A09-01](#a09-01) | done [#79](https://github.com/zznam/modern-backend-lab/pull/79) |
-| [A09-05](#a09-05) | Add a light theme to every page | M | [A09-04](#a09-04), [A09-06](#a09-06) | review [#122](https://github.com/zznam/modern-backend-lab/pull/122) |
+| [A09-05](#a09-05) | Add a light theme to every page | M | [A09-04](#a09-04), [A09-06](#a09-06) | done [#122](https://github.com/zznam/modern-backend-lab/pull/122) |
 | [A09-06](#a09-06) | Test accessibility automatically | S | None | done [#113](https://github.com/zznam/modern-backend-lab/pull/113) |
 | [A09-07](#a09-07) | Add a live operations page | M | [A02-08](A02-http-api.md#a02-08) | done [#93](https://github.com/zznam/modern-backend-lab/pull/93) |
 | [A09-08](#a09-08) | Queue a run when the server is busy | M | [A01-03](A01-experiment-runtime.md#a01-03) | done [#109](https://github.com/zznam/modern-backend-lab/pull/109) |

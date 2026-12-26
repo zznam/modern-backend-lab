@@ -8,15 +8,15 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A10-01](#a10-01) | Add a linter | M | None | review [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
-| [A10-02](#a10-02) | Track test coverage | S | None | review [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
+| [A10-01](#a10-01) | Add a linter | M | None | done [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
+| [A10-02](#a10-02) | Track test coverage | S | None | done [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
 | [A10-03](#a10-03) | Type-check the browser code | L | None | done [#94](https://github.com/zznam/modern-backend-lab/pull/94) |
 | [A10-04](#a10-04) | Run every lab from the command line | M | None | done [#83](https://github.com/zznam/modern-backend-lab/pull/83) |
 | [A10-05](#a10-05) | Add property-based tests | M | None | done [#97](https://github.com/zznam/modern-backend-lab/pull/97) |
 | [A10-06](#a10-06) | Test in Firefox and Safari's engine | M | None | done [#95](https://github.com/zznam/modern-backend-lab/pull/95) |
-| [A10-07](#a10-07) | Catch performance regressions | M | None | doing, Claude session |
+| [A10-07](#a10-07) | Catch performance regressions | M | None | done [#139](https://github.com/zznam/modern-backend-lab/pull/139) |
 | [A10-08](#a10-08) | Give the Go companion a real comparison | M | None | done [#88](https://github.com/zznam/modern-backend-lab/pull/88) |
-| [A10-09](#a10-09) | Add a Terraform plan collection | M | None | review [#138](https://github.com/zznam/modern-backend-lab/pull/138) |
+| [A10-09](#a10-09) | Add a Terraform plan collection | M | None | done [#138](https://github.com/zznam/modern-backend-lab/pull/138) |
 | [A10-10](#a10-10) | Write the contributor documents (needs owner) | S | None | doing [#96](https://github.com/zznam/modern-backend-lab/pull/96) |
 
 ### A10-01
