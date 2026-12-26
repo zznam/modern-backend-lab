@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 
 // Compose-only sink. Never store request bodies, labels or annotations in logs.
-createServer(async (req, res) => {
+async function receive(req, res) {
   if (req.method !== 'POST' || !['/tickets', '/pages'].includes(req.url)) return res.writeHead(404).end();
   try {
     let size = 0;
@@ -20,4 +20,6 @@ createServer(async (req, res) => {
   } catch {
     res.writeHead(400).end();
   }
-}).listen(8080, '0.0.0.0');
+}
+
+createServer((req, res) => { void receive(req, res); }).listen(8080, '0.0.0.0');
