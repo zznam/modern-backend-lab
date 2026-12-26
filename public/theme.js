@@ -22,13 +22,13 @@
   }
   function show(theme) {
     root.dataset.theme = theme;
-    for (const menu of document.querySelectorAll('.theme-choice select')) menu.value = theme;
+    for (const menu of document.querySelectorAll('.theme-choice select')) if (menu instanceof HTMLSelectElement) menu.value = theme;
   }
 
   show(saved());
   document.addEventListener('DOMContentLoaded', () => show(root.dataset.theme));
   document.addEventListener('change', event => {
-    if (!event.target.matches?.('.theme-choice select')) return;
+    if (!(event.target instanceof HTMLSelectElement) || !event.target.matches('.theme-choice select')) return;
     const theme = event.target.value;
     show(theme);
     // Never replace a workspace that cannot be read: it may hold someone's notes. The choice then lasts until the page closes.
