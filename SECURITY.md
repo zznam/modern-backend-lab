@@ -2,7 +2,7 @@
 
 ## Report a problem
 
-Keep security details private. Check [these reporting instructions](https://github.com/zznam/modern-backend-lab/blob/main/SECURITY.md#report-a-problem) for the current channel. If GitHub offers **Report a vulnerability** on the repository Security tab, use that private form. If no private form is available, [ask for a private contact](https://github.com/zznam/modern-backend-lab/issues/new) with a message such as “Please provide a private security contact.” Do not include any findings, affected versions, logs, credentials or attachments in a public issue.
+Use the [private vulnerability reporting form](https://github.com/zznam/modern-backend-lab/security/advisories/new). Include steps to reproduce the problem and the affected version. Remove credentials, personal data and unrelated logs. If the form is unavailable, ask for a private contact in an issue without disclosing the finding.
 
 Once you have a private channel, share the affected version and impact privately. Use only your own copy of the lab and data you created.
 

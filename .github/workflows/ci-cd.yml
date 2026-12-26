@@ -4,9 +4,9 @@ on:
   push:
     branches: [main]
     paths-ignore: ['docs/**', '**.md']
+  # The required Node gate must also report on documentation-only PRs.
   pull_request:
     branches: [main]
-    paths-ignore: ['docs/**', '**.md']
 
 # Least privilege: jobs read the repository and nothing else unless they ask for more.
 permissions:
