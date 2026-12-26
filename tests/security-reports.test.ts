@@ -71,7 +71,7 @@ describe('security.txt', () => {
     const response = await fetch(`${base}/.well-known/security.txt`);
     const fields = Object.fromEntries((await response.text()).trim().split('\n').map(line => line.split(/: (.*)/)));
     expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-    expect(fields.Contact).toMatch(/^https:\/\/github\.com\//);
+    expect(fields.Contact).toBe('https://github.com/zznam/modern-backend-lab/security/advisories/new');
     expect(fields.Expires).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
     const days = (Date.parse(fields.Expires) - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(90);

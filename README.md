@@ -153,7 +153,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
 | `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable. A record may have its own `rateLimit`: `{ "burst": 600, "refillPerSecond": 100 }`. |
 | `AUDIT_LOG_ENABLED`, `AUDIT_LOG_FILE` | on (off in tests), unset | Security events, written to standard output or to this file |
-| `SECURITY_CONTACT` | [Reporting instructions](SECURITY.md#report-a-problem) | Contact in `/.well-known/security.txt`: an `https://`, `mailto:` or `tel:` address |
+| `SECURITY_CONTACT` | [Private reporting form](https://github.com/zznam/modern-backend-lab/security/advisories/new) | Contact in `/.well-known/security.txt`: an `https://`, `mailto:` or `tel:` address |
 | `METRICS_TOKEN`, `METRICS_TOKEN_FILE` | unset | A token of 32 or more random characters that may read `/metrics` and other operational detail |
 | `ALLOWED_ORIGINS` | unset | Other websites, separated by commas, whose pages may open `/ws` |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Token bucket per API key, or per client address (per /64 network for IPv6). Running or queuing a lab takes 5 tokens, a sweep 10, any other API request 1. |
