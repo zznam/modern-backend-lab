@@ -1,14 +1,24 @@
 export const limits = Object.freeze({ source: 32768, parameter: 4096, output: 262144 });
 const encoder = new TextEncoder();
 
+/** @param {string} message @returns {never} */
 export function fail(message) {
   throw new Error(message);
 }
 
+/**
+ * @param {string} id
+ * @param {string} title
+ * @param {string} description
+ * @param {string} example
+ * @param {(source: string, parameter: string) => unknown} run
+ * @param {{format?: string, parameter?: {label: string, example: string}, sourceLimit?: number}} options
+ */
 export function tool(id, title, description, example, run, options = {}) {
   return { id, title, description, example, format: 'json', ...options, run };
 }
 
+/** @param {string} source */
 export function parseJson(source) {
   let value;
   try { value = JSON.parse(source.replace(/^\uFEFF/, '')); }
@@ -50,11 +60,13 @@ function formatJson(result) {
   }, 2);
 }
 
+/** @param {string} source @param {string} [parameter] @param {number} [sourceLimit] */
 export function checkInputs(source, parameter = '', sourceLimit = limits.source) {
   checkSize(source, sourceLimit, 'Input');
   checkSize(parameter, limits.parameter, 'Parameter');
 }
 
+/** @param {ReturnType<typeof tool>} definition @param {string} source */
 export function execute(definition, source, parameter = '') {
   checkInputs(source, parameter, definition.sourceLimit);
   if (!definition.parameter && parameter) fail('This tool does not take a parameter.');
