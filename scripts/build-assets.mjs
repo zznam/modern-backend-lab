@@ -15,6 +15,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const HASHED = /\.[0-9a-f]{10}\.(?:js|css|woff2)$/;
+// The service worker keeps its name: browsers look for a new version at the same address.
+const WORKER = 'sw.js';
 const ASSET = /\.(?:js|css|woff2)$/;
 // Each pattern captures the text before a reference, and the reference.
 const REFERENCES = {
@@ -61,8 +63,18 @@ export function buildAssets(source, target) {
     return manifest[file] = name;
   }
 
-  for (const file of files) if (ASSET.test(file)) hashedName(file);
-  for (const file of files) if (!ASSET.test(file)) output.set(file, file.endsWith('.html') ? rewrite(file) : null);
+  const isAsset = file => ASSET.test(file) && file !== WORKER;
+  for (const file of files) if (isAsset(file)) hashedName(file);
+  for (const file of files) if (!isAsset(file) && file !== WORKER) output.set(file, file.endsWith('.html') ? rewrite(file) : null);
+  if (known.has(WORKER)) {
+    const offline = [...output.keys()].filter(file => !/\.(?:txt|d\.ts)$/.test(file)).sort();
+    const version = createHash('sha256');
+    for (const file of offline) version.update(file).update(output.get(file) ?? readFileSync(path.join(source, file)));
+    const build = { version: version.digest('hex').slice(0, 10), files: offline.map(file => '/' + file) };
+    const worker = readFileSync(path.join(source, WORKER), 'utf8');
+    if (!/^const BUILD = .*;$/m.test(worker)) throw new Error(`${WORKER} has no BUILD line to fill in`);
+    output.set(WORKER, Buffer.from(worker.replace(/^const BUILD = .*;$/m, () => `const BUILD = ${JSON.stringify(build)};`)));
+  }
   if (!inPlace) rmSync(target, { recursive: true, force: true });
   for (const [file, content] of output) {
     const to = path.join(target, file);

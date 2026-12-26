@@ -97,7 +97,12 @@ class QuestEngine {
     else if (state.sprint?.status === 'complete') state.sprint.status = 'paused';
     if (state.sprint && state.sprint.status !== 'complete' && state.sprint.topics.length >= state.sprint.target) state.sprint.topics = state.sprint.topics.slice(0, state.sprint.target - 1);
     const claims = Array.isArray(data.milestoneClaims) ? data.milestoneClaims : [];
-    state.milestoneClaims = this.milestoneDefinitions(state).filter(item => claims.includes(item.id) && item.value >= item.max).map(item => item.id);
+    // Keep an existing award only when every original answer has a validated, dated success.
+    // New claims still require the full catalog.
+    const originalComplete = ORIGINAL_QUIZZES.every(quiz => state.quizSuccesses[quiz.id]);
+    state.milestoneClaims = this.milestoneDefinitions(state).filter(item =>
+      claims.includes(item.id) && (item.value >= item.max || (item.id === 'quiz-master' && originalComplete))
+    ).map(item => item.id);
     // Replay unique purchases in order against earned coins; fabricated balances do nothing.
     let budget = this.earnedCoins(state);
     for (const id of Array.isArray(data.purchases) ? data.purchases : []) {

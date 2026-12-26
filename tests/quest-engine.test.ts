@@ -398,3 +398,15 @@ describe('Local quest tools, recommendations and portable progress', () => {
     expect(completed.has(keys[0])).toBe(true);
   });
 });
+
+it('keeps an earned original quiz milestone without accepting an incomplete record or awarding it twice', () => {
+  const original = quizzes.slice(0, 12);
+  const quizSuccesses = Object.fromEntries(original.map(q => [q.id, { day: '2026-10-22', answer: q.answer }]));
+  const stored = { quizSuccesses, milestoneClaims: ['quiz-master'], pinnedMilestone: 'quiz-master' };
+  const { engine } = setup(stored);
+  expect(engine.state.pinnedMilestone).toBe('quiz-master');
+  expect(engine.claimMilestone('quiz-master')).toBe(false);
+  expect(setup({ quizSuccesses }).engine.claimMilestone('quiz-master')).toBe(false);
+  delete quizSuccesses[original[0].id];
+  expect(setup(stored).engine.state.milestoneClaims).toEqual([]);
+});
