@@ -14,16 +14,16 @@ export class TokenBucketRateLimiter {
   private tokens: number;
   private lastRefillTimestamp: number;
 
-  constructor(capacity: number, refillRatePerSec: number) {
+  constructor(capacity: number, refillRatePerSec: number, private readonly clock: () => number = () => Date.now()) {
     if (!Number.isFinite(capacity) || capacity <= 0 || !Number.isFinite(refillRatePerSec) || refillRatePerSec <= 0) throw new Error('Capacity and refill rate must be finite and positive');
     this.capacity = capacity;
     this.refillRatePerSec = refillRatePerSec;
     this.tokens = capacity;
-    this.lastRefillTimestamp = Date.now();
+    this.lastRefillTimestamp = this.clock();
   }
 
   private refill(): void {
-    const now = Date.now();
+    const now = this.clock();
     const elapsedSeconds = Math.max(0, now - this.lastRefillTimestamp) / 1000;
     const tokensToAdd = elapsedSeconds * this.refillRatePerSec;
 

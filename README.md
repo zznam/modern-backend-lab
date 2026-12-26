@@ -419,7 +419,11 @@ The external load report labels its available tail percentile as `latencyP97_5`;
 Measure spawn time and stack memory with 100,000 goroutines alive at once. OS threads are discussed as context; the program does not create or measure 100,000 OS threads:
 ```bash
 npm run bench:go
+npm run compare:go
+(cd src/companion-go && go vet ./... && go test -race ./... && go test -bench=. ./compare)
 ```
+
+The comparison checks each prime and every token decision against the Node labs using a fixed clock. It prints machine details and one timing sample per implementation. Go uses two workers and Node runs sequentially. These timings exclude startup and compilation and cannot rank the runtimes.
 
 ### 5. Live Production Server Troubleshooting Script
 Run the automated diagnostic tool to inspect CPU steal, memory pressure, open file descriptors, and socket states:

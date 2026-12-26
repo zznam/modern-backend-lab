@@ -70,7 +70,7 @@ jobs:
           }
           ci=.github/workflows/ci-cd.yml
           select_check dependencies "$ci" package.json package-lock.json
-          select_check go "$ci" src/companion-go
+          select_check go "$ci" src/companion-go scripts/compare-go.mjs src/01-runtime-systems/worker-threads src/04-devops-reliability/resilience/rate-limiter.ts
           select_check container "$ci" Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
 
       - name: Setup Node.js 22
@@ -104,7 +104,10 @@ jobs:
 
       - name: Run Go Concurrency Benchmark
         if: steps.changes.outputs.go == 'true'
-        run: npm run bench:go
+        run: |
+          (cd src/companion-go && go vet ./... && go test -race ./...)
+          npm run compare:go
+          npm run bench:go
 
   browser-e2e:
     name: Browser E2E

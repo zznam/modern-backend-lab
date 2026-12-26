@@ -22,6 +22,7 @@
     "build": "tsc -p tsconfig.build.json && node scripts/build-assets.mjs dist/public",
     "vercel-build": "npm run build && node scripts/build-assets.mjs public",
     "bench:load": "tsx src/04-devops-reliability/load-testing/runner.ts",
+    "compare:go": "npm run build && node scripts/compare-go.mjs",
     "bench:go": "go run src/companion-go/concurrency_bench.go",
     "troubleshoot": "bash src/scripts/live-troubleshoot.sh",
     "check": "npm run typecheck && npm test && npm run build",
