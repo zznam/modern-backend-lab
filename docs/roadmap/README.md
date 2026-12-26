@@ -97,7 +97,7 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Integration status
 
-The area tables track all 100 items. **99 are complete.** The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) has an [MIT license draft](https://github.com/zznam/modern-backend-lab/pull/147) awaiting confirmation of the copyright line.
+**All 100 roadmap items are complete.** The area tables link each update to its pull requests. The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) includes the [approved MIT license](https://github.com/zznam/modern-backend-lab/pull/147) with the notice `Copyright (c) 2026 Modern Backend Lab contributors`.
 
 ### Release and reporting
 
@@ -108,7 +108,6 @@ The area tables track all 100 items. **99 are complete.** The “Now” sections
 ### Verification notes
 
 - [The Vercel entry fix](https://github.com/zznam/modern-backend-lab/pull/144) restored production HTTP responses. Desktop and mobile Chrome passed the live search, keyboard navigation and progress persistence test. The combined application tree with [normalized trace names](https://github.com/zznam/modern-backend-lab/pull/146) passed all 2,250 tests in 114 files against disposable PostgreSQL and Redis instances.
-
 - The tree merged at [be14864](https://github.com/zznam/modern-backend-lab/commit/be148649d19f8b40c4db516d3974ed5f89d00253) passed `npm run check` with live PostgreSQL and Redis. All 2,248 tests in 113 files passed, along with lint, type checking and the production build.
 - [Kubernetes checks](https://github.com/zznam/modern-backend-lab/actions/runs/51885426268) allowed 30 requests out of 60 across three replicas. All 564 readiness requests during rollout and drain succeeded. The job completed in 2 minutes 17 seconds. A separate local kind test held three ready replicas for 15 minutes, sampled 41–65 MiB per pod and completed the memory lab without a restart.
 - [The canary run](https://github.com/zznam/modern-backend-lab/actions/runs/51886804047) rejected the candidate with two failures out of 40 trial requests, promoted the healthy candidate, and observed one firing down alert at zero replicas. [Local alert delivery](../runbooks/README.md) produced one firing page and one recovery after the Compose API restarted.
