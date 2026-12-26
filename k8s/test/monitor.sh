@@ -10,4 +10,5 @@ kubectl apply --server-side -f "$bundle"
 kubectl rollout status deployment/prometheus-operator --timeout=180s
 kubectl label service modern-backend-lab-svc metrics-job=backend-lab --overwrite
 kubectl apply -f k8s/components/monitoring/monitor.yaml -f k8s/components/monitoring/rules.yaml -f k8s/test/prometheus.yaml
+kubectl -n monitoring wait --for=create pod/prometheus-lab-0 --timeout=90s
 kubectl -n monitoring wait --for=condition=Ready pod/prometheus-lab-0 --timeout=240s

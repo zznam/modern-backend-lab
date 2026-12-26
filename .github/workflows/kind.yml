@@ -1,10 +1,10 @@
 name: Local Kubernetes checks
 on:
   pull_request:
-    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile']
+    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile', 'src/**']
   push:
     branches: [main]
-    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile']
+    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile', 'src/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,3 +32,43 @@ jobs:
         run: |
           kubectl get pods -A -o wide
           kubectl get events --sort-by=.metadata.creationTimestamp | tail -30
+
+  canary:
+    name: Measured kind canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: baseline
+          ref: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+          persist-credentials: false
+      - name: Build stable and candidate images
+        run: |
+          curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.30.0/kind-linux-amd64 -o kind
+          echo '517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889  kind' | sha256sum -c -
+          install -m 755 kind "$RUNNER_TEMP/kind"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          docker build -t modern-backend-lab:stable baseline
+          docker build -t modern-backend-lab:candidate .
+          "$RUNNER_TEMP/kind" create cluster --name lab-trial --config k8s/test/kind.yaml --wait 120s
+      - name: Establish stable service and monitor it
+        run: |
+          bash k8s/test/setup.sh lab-trial modern-backend-lab:stable
+          kind load docker-image --name lab-trial modern-backend-lab:candidate
+          bash k8s/test/monitor.sh lab-trial
+          bash k8s/test/check-monitor.sh lab-trial
+      - name: A five percent error rate must prevent promotion
+        run: |
+          set -o pipefail
+          result=0
+          bash k8s/test/canary.sh lab-trial modern-backend-lab:candidate --negative-control | tee negative.log || result=$?
+          test "$result" = 42
+          grep -q '"errorRate":0.05,' negative.log
+      - name: Promote the candidate and verify outage detection
+        run: |
+          bash k8s/test/canary.sh lab-trial modern-backend-lab:candidate
+          bash k8s/test/check-monitor.sh lab-trial --outage

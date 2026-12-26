@@ -242,7 +242,7 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 | | Distributed Tracing (OTel / Jaeger) | W3C `traceparent` & waterfall span spans | [`tracer.ts`](src/04-devops-reliability/observability/tracer.ts) |
 | | Contract Testing & Load Stressing | Consumer-driven verification & Autocannon load | [`contract-testing.ts`](src/04-devops-reliability/testing/contract-testing.ts) |
 | | Containerization & K8s | Multi-stage Dockerfile, Compose & K8s HPA | [`Dockerfile`](Dockerfile), [`k8s/`](k8s/) |
-| | CI/CD Progressive Delivery | GitHub Actions with simulated Canary rollout | [`ci-cd.yml`](.github/workflows/ci-cd.yml) |
+| | CI/CD Progressive Delivery | 10% canary in disposable kind, evaluated with Prometheus | [`kind.yml`](.github/workflows/kind.yml) |
 | **5. Advanced Systems** | Consensus, Quorum Loss & Log Repair | Partition an old leader, elect a majority, repair the log | [`consensus.ts`](src/05-advanced-systems/consensus.ts) |
 | | Lease Expiry & Fencing Tokens | Reject a paused stale owner at the protected resource | [`fencing.ts`](src/05-advanced-systems/fencing.ts) |
 | | Event Sourcing & CQRS | Version conflicts, projection lag, replay & deduplication | [`event-sourcing.ts`](src/05-advanced-systems/event-sourcing.ts) |
@@ -467,7 +467,7 @@ Optional environment variables:
 
 Copy `.env.example` if helpful. The app does not load `.env` automatically; export variables in your shell or use `node --env-file=.env dist/server.js` after building.
 
-Kubernetes manifests require a built image, real service addresses, generated secrets, an ingress controller, and certificate setup. The workflow's canary job prints a deployment simulation; it does not deploy or validate a cluster. Its security-audit step currently permits audit failure. Infrastructure CI behavior has not been changed by this validation pass.
+Kubernetes manifests require a built image, real service addresses, generated secrets, an ingress controller, and certificate setup. The [canary checks](k8s/README.md) promote or reject the candidate inside an isolated kind cluster. Production deployment is separate.
 
 ---
 

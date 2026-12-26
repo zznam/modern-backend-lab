@@ -47,3 +47,9 @@ Include `../../components/monitoring` under `components` in an overlay when the 
 Edit `infra/prometheus/alerts.yml` and run `node scripts/generate-prometheus-rule.mjs` whenever the shared rules change. CI checks the generated file.
 
 In a disposable kind cluster after setup, run `bash k8s/test/monitor.sh "$name"` and `bash k8s/test/check-monitor.sh "$name"`. Add `--outage` to the second command to scale the lab to zero, verify the missing-target alert and restore three replicas. Finish the idle test before simulating an outage.
+
+## Measured canary
+
+In a disposable kind cluster with monitoring installed, load a separately tagged image on both workers and run `bash k8s/test/canary.sh "$name" modern-backend-lab:candidate`. The client sends 360 HEAD requests to the stable service and 40 to the trial service. Prometheus must report all 40 trial requests, an error rate at most 1% and p99 latency at most 500 ms. The trial service is removed on exit. Missing measurements fail closed. If promotion stalls the previous image is restored.
+
+CI first runs a negative control that changes every twentieth candidate HEAD response to 503. The gate must return 42 with the measured 5% error rate before CI can exercise normal promotion. All changes stay in the temporary cluster.
