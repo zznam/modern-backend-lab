@@ -5,7 +5,7 @@
  * A page never reloads by itself. A page with unsaved work cancels `backend-lab:before-update`.
  */
 (() => {
-  if (!('serviceWorker' in navigator) || !/\.[0-9a-f]{10}\.js$/.test(document.currentScript.src)) return;
+  if (!('serviceWorker' in navigator) || !(document.currentScript instanceof HTMLScriptElement) || !/\.[0-9a-f]{10}\.js$/.test(document.currentScript.src)) return;
   const button = (text, action) => {
     const node = document.createElement('button');
     node.type = 'button';
@@ -28,8 +28,9 @@
     actions.append(button('Reload', () => {
       if (window.dispatchEvent(new Event('backend-lab:before-update', { cancelable: true }))) return reload();
       text.textContent = 'This page has work that is not saved. Save it first, or reload and lose it.';
-      actions.firstChild.replaceWith(button('Reload and lose it', reload));
-      actions.firstChild.focus();
+      const confirm = button('Reload and lose it', reload);
+      actions.firstChild.replaceWith(confirm);
+      confirm.focus();
     }), button('Later', () => notice.remove()));
     notice.append(text, actions);
     document.body.append(notice);

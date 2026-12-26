@@ -1,3 +1,4 @@
+/// <reference lib="webworker" />
 /**
  * Lets the pages open without a connection.
  *
@@ -7,24 +8,25 @@
  */
 const BUILD = { version: 'source', files: [] };
 
+const workerScope = /** @type {ServiceWorkerGlobalScope} */ (/** @type {unknown} */ (self));
 const CACHE = 'backend-lab-' + BUILD.version;
 const CATALOGS = ['/api/artifact-tools', '/api/workbench', '/api/playground'];
 const saved = new Set(BUILD.files);
 
-self.addEventListener('install', event => {
+workerScope.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache =>
     // Pages must match the files saved with them, so skip the HTTP cache for anything without a hash.
     cache.addAll([...BUILD.files, ...CATALOGS].map(file => new Request(file, isHashed(file) ? {} : { cache: 'reload' })))));
 });
 
-self.addEventListener('activate', event => {
+workerScope.addEventListener('activate', event => {
   event.waitUntil(caches.keys()
     .then(names => Promise.all(names.filter(name => name.startsWith('backend-lab-') && name !== CACHE).map(name => caches.delete(name))))
-    .then(() => self.clients.claim()));
+    .then(() => workerScope.clients.claim()));
 });
 
 // The page sends this only after the visitor agrees to reload.
-self.addEventListener('message', event => { if (event.data === 'use-new-version') self.skipWaiting(); });
+workerScope.addEventListener('message', event => { if (event.data === 'use-new-version') workerScope.skipWaiting(); });
 
 function isHashed(path) { return /\.[0-9a-f]{10}\.(?:js|css|woff2)$/.test(path); }
 const fromCache = path => caches.open(CACHE).then(cache => cache.match(path, { ignoreVary: true }));
@@ -41,7 +43,7 @@ async function networkFirst(request, path) {
   }
 }
 
-self.addEventListener('fetch', event => {
+workerScope.addEventListener('fetch', event => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== location.origin) return;
