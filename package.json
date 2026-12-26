@@ -64,6 +64,8 @@
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
     "@vitest/coverage-v8": "5.1.2",
+    "ajv": "8.20.0",
+    "ajv-formats": "3.0.1",
     "autocannon": "^9.0.0",
     "eslint-plugin-no-unsanitized": "4.1.5",
     "fast-check": "^5.0.1",
