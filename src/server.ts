@@ -12,7 +12,7 @@ import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { attachEventSocket } from './platform/event-socket.js';
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
 import { refuseUpgrade, upgradeAddress, upgradeClient, type AdmissionOptions } from './platform/websocket-admission.js';
-import { createApp } from './app.js';
+import { createApp } from './app-factory.js';
 
 const __filename = fileURLToPath(import.meta.url);
 // Invalid configuration stops the process here, listing every problem at once.

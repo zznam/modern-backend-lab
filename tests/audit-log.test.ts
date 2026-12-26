@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { createApiKey } from '../src/platform/auth/api-keys.js';
 import { runAuditCli } from '../src/platform/auth/audit-cli.js';
 import { AuditLog, verifyAuditLog, type AuditEntry, type AuditFacts } from '../src/platform/auth/audit-log.js';

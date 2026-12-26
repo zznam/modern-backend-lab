@@ -77,7 +77,7 @@ describe.skipIf(!DATABASE || !REDIS)('spans of live storage calls', () => {
     // The labs share one adapter, which reads its address when it is first loaded.
     vi.stubEnv('DATABASE_URL', DATABASE);
     vi.resetModules();
-    const { createApp } = await import('../src/app.js');
+    const { createApp } = await import('../src/app-factory.js');
     const { OtlpTraceExporter } = await import('../src/platform/otlp-exporter.js');
     const { globalPostgresAdapter } = await import('../src/02-api-security-db/adapters/dual-mode-adapters.js');
     await globalPostgresAdapter.initSchema();

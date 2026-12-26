@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DualModePostgresAdapter, DualModeRedisAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 import { orderTag } from '../src/02-api-security-db/rest-standards/rest-controller.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { ORDER_TOPIC, OrderTotalsConsumer } from '../src/storage/order-events.js';
 import { addToOutbox, BackgroundLoop, OutboxRelay, parseMessage, streamKey } from '../src/storage/outbox.js';
