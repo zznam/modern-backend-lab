@@ -157,10 +157,13 @@ describe('connections per client', () => {
     const server = createServer(app).listen(0, '127.0.0.1');
     await once(server, 'listening');
     cleanups.push(async () => { server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await app.shutdownCoordinator.triggerShutdown('MANUAL'); });
+    // Node cancels the body of a response that nothing refers to, which would free the slot early.
+    const held: Response[] = [];
     const open = async (address: string, headers = {}) => {
       const controller = new AbortController();
-      const { status } = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/experiments/events`, { signal: controller.signal, headers: { 'X-Forwarded-For': address, ...headers } });
-      return { status, close: () => controller.abort() };
+      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/experiments/events`, { signal: controller.signal, headers: { 'X-Forwarded-For': address, ...headers } });
+      held.push(response);
+      return { status: response.status, close: () => controller.abort() };
     };
     const first = await open('192.0.2.1');
     expect([first.status, (await open('192.0.2.1')).status, (await open('192.0.2.1')).status]).toEqual([200, 200, 429]);
