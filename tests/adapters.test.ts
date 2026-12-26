@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  pool: { on: vi.fn(), query: vi.fn(), connect: vi.fn(), end: vi.fn() },
+  pool: { on: vi.fn(), connect: vi.fn(), end: vi.fn() },
   connection: { query: vi.fn(), release: vi.fn() },
   client: { on: vi.fn(), connect: vi.fn(), query: vi.fn(), end: vi.fn() },
-  redis: { status: 'wait', on: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
+  redis: { sendCommand: vi.fn(), status: 'wait', on: vi.fn(), connect: vi.fn(), disconnect: vi.fn(),
     ping: vi.fn(), set: vi.fn(), get: vi.fn(), zadd: vi.fn(), zrevrange: vi.fn(), eval: vi.fn() },
 }));
 vi.mock('pg', () => ({ default: { Pool: class { constructor() { return mocks.pool; } }, Client: class { constructor() { return mocks.client; } } } }));
@@ -25,7 +25,7 @@ describe('Configured services must not silently switch data stores', () => {
   it('keeps readiness degraded when schema initialization fails', async () => {
     const db = new DualModePostgresAdapter('postgresql://localhost/db');
     mocks.client.query.mockRejectedValue(new Error('permission denied'));
-    mocks.pool.query.mockResolvedValue({ rows: [{ '?column?': 1 }] });
+    mocks.connection.query.mockResolvedValue({ rows: [{ '?column?': 1 }] });
     await db.initSchema();
     expect((await db.healthCheck()).status).toBe('DISCONNECTED');
     mocks.client.query.mockResolvedValue({ rows: [] });
@@ -40,7 +40,7 @@ describe('Configured services must not silently switch data stores', () => {
   });
   it('propagates live query failures and redacts health credentials', async () => {
     const db = new DualModePostgresAdapter('postgresql://lab:secret@localhost/db?password=also-secret');
-    mocks.pool.query.mockRejectedValue(new Error('connection secret failed'));
+    mocks.connection.query.mockRejectedValue(new Error('connection secret failed'));
     await expect(db.query('SELECT 1')).rejects.toThrow();
     const health = await db.healthCheck();
     expect(health).toMatchObject({ status: 'DISCONNECTED', mode: 'LIVE_DATABASE' });

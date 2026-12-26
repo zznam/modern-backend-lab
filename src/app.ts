@@ -11,6 +11,7 @@ import { httpRequestsTotal, httpRequestDurationSeconds, latencyOutcomes } from '
 import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
 import { reviveOrderNumber } from './02-api-security-db/rest-standards/order-money.js';
 import { securityHeaders } from './platform/security-headers.js';
+import { withActiveSpan } from './platform/storage-spans.js';
 import { shouldExport, traceContext } from './platform/trace-context.js';
 import { sendProblem, type ProblemType } from './platform/problem-details.js';
 import { compression } from './platform/compression.js';
@@ -107,7 +108,12 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
     res.once('finish', onComplete);
     res.once('close', onComplete);
 
-    traceStorage.run({ correlationId, traceId: res.locals.trace?.traceId, spanId: res.locals.trace?.spanId }, () => next());
+    traceStorage.run({ correlationId, traceId: res.locals.trace?.traceId, spanId: res.locals.trace?.spanId }, () => {
+      const trace = res.locals.trace;
+      // A trace that the caller chose not to sample is never exported. Others may be, if the request fails.
+      if (traceExporter && trace && (trace.sampled || trace.parentSpanId === null)) withActiveSpan(trace, next);
+      else next();
+    });
   });
 
   if (config.compression.enabled) app.use(compression({ thresholdBytes: config.compression.thresholdBytes }));
