@@ -97,11 +97,21 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Integration status
 
-As of the merge of [#120](https://github.com/zznam/modern-backend-lab/pull/120), **82 items are done, 5 are partial and 13 remain open**. The area tables link to the original pull requests, including work integrated through [#112](https://github.com/zznam/modern-backend-lab/pull/112) and [#120](https://github.com/zznam/modern-backend-lab/pull/120). The “Now” descriptions record the original baseline.
+The area tables track all 100 items. **96 are complete and four need owner decisions.** The “Now” sections describe the original baseline. Each linked PR records the change or the part that has landed.
 
-### Partial items
+### Outstanding decisions
 
-- [A04-09](A04-identity-access.md#a04-09) includes CSP reporting and disclosure instructions. The owner still needs to confirm a private reporting channel.
-- [A06-01](A06-delivery.md#a06-01) and [A06-02](A06-delivery.md#a06-02) have container measurements. Verify shared limits and memory use in a cluster. Follow [the Kubernetes guide](../../k8s/README.md) to supply the real image digest, host and external Secret.
-- [A06-08](A06-delivery.md#a06-08) runs Node 22, 24 and 26 behind the aggregate test job. Confirm the required check in branch settings and measure the CI time budget on comparable runs.
-- [A10-10](A10-toolkit-cli-quality.md#a10-10) includes contributor guidance. License and copyright confirmation remain with the owner.
+| Item | Verified work | Remaining decision |
+| --- | --- | --- |
+| [A04-09](A04-identity-access.md#a04-09) | CSP reports and `security.txt` are tested. The default contact links to [reporting instructions](../../SECURITY.md). | Select a private reporting address or enable the GitHub private reporting form before changing `SECURITY_CONTACT`. |
+| [A06-05](A06-delivery.md#a06-05) | The [release workflow](../signed-images.md) built and tested both architectures in read-only mode. | Approve GHCR publication and public signing records. Verify the first published digest and signing identity before deployment. |
+| [A06-08](A06-delivery.md#a06-08) | The aggregate CI job requires successful tests on Node 22, 24 and 26. | Approve enforcing the gate in repository settings. The current workflow skips documentation-only PRs, so provide a reporting path for those before requiring the check globally. |
+| [A10-10](A10-toolkit-cli-quality.md#a10-10) | [Contributor guidance](../../CONTRIBUTING.md), [agent instructions](../../AGENTS.md), the PR template and Node version are present. | Confirm the license and exact copyright line. The package declares MIT. |
+
+### Verification notes
+
+- The tree merged at [be14864](https://github.com/zznam/modern-backend-lab/commit/be148649d19f8b40c4db516d3974ed5f89d00253) passed `npm run check` with live PostgreSQL and Redis. All 2,248 tests in 113 files passed, along with lint, type checking and the production build.
+- [Kubernetes checks](https://github.com/zznam/modern-backend-lab/actions/runs/51885426268) allowed 30 requests out of 60 across three replicas. All 564 readiness requests during rollout and drain succeeded. The job completed in 2 minutes 17 seconds. A separate local kind test held three ready replicas for 15 minutes, sampled 41–65 MiB per pod and completed the memory lab without a restart.
+- [The canary run](https://github.com/zznam/modern-backend-lab/actions/runs/51886804047) rejected the candidate with two failures out of 40 trial requests, promoted the healthy candidate, and observed one firing down alert at zero replicas. [Local alert delivery](../runbooks/README.md) produced one firing page and one recovery after the Compose API restarted.
+- [Route comparisons](../performance-comparison.md) raised no alarms in ten unchanged runs. Adding 5 ms to the orders handler triggered the confirmation check twice.
+- In PRs #122, #125, #127, #128, #129, #130, #137 and #139, the Node 24 and 26 jobs both finished before the live Node 22 job. The aggregate check finished 7–12 seconds after Node 22. This measures the additional wait for the gate. Overall runner queue and browser times vary independently.

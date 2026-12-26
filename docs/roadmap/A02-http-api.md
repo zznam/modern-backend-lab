@@ -14,7 +14,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A02-04](#a02-04) | Store order amounts as whole cents | M | None | done [#53](https://github.com/zznam/modern-backend-lab/pull/53) |
 | [A02-05](#a02-05) | Change order status safely | M | [A02-04](#a02-04) | done [#54](https://github.com/zznam/modern-backend-lab/pull/54) |
 | [A02-06](#a02-06) | Bound the order store | S | None | done [#56](https://github.com/zznam/modern-backend-lab/pull/56) |
-| [A02-07](#a02-07) | Test the API against its own OpenAPI document | M | [A02-01](#a02-01) | review [#125](https://github.com/zznam/modern-backend-lab/pull/125) |
+| [A02-07](#a02-07) | Test the API against its own OpenAPI document | M | [A02-01](#a02-01) | done [#125](https://github.com/zznam/modern-backend-lab/pull/125) |
 | [A02-08](#a02-08) | Make the event stream survive slow clients and restarts | M | [A02-01](#a02-01) | done [#92](https://github.com/zznam/modern-backend-lab/pull/92) |
 | [A02-09](#a02-09) | Publish what each error means | S | [A02-01](#a02-01) | done [#91](https://github.com/zznam/modern-backend-lab/pull/91) |
 | [A02-10](#a02-10) | Give the WebSocket a useful protocol | M | [A02-08](#a02-08) | done [#92](https://github.com/zznam/modern-backend-lab/pull/92) |

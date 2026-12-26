@@ -10,13 +10,13 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | --- | --- | --- | --- | --- |
 | [A05-01](#a05-01) | Feed or delete the unused metrics | S | [A02-01](A02-http-api.md#a02-01) | done [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
 | [A05-02](#a05-02) | Respect the caller's sampling decision | M | None | done [#87](https://github.com/zznam/modern-backend-lab/pull/87) |
-| [A05-03](#a05-03) | Trace PostgreSQL and Redis calls | M | [A05-02](#a05-02) | review [#126](https://github.com/zznam/modern-backend-lab/pull/126) |
+| [A05-03](#a05-03) | Trace PostgreSQL and Redis calls | M | [A05-02](#a05-02) | done [#126](https://github.com/zznam/modern-backend-lab/pull/126), [#127](https://github.com/zznam/modern-backend-lab/pull/127) |
 | [A05-04](#a05-04) | Put the trace ID on every log line | S | [A02-01](A02-http-api.md#a02-01) | done [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
 | [A05-05](#a05-05) | Extend the Grafana dashboard | S | [A05-01](#a05-01) | done [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
 | [A05-06](#a05-06) | Measure slow requests correctly | S | None | done [#72](https://github.com/zznam/modern-backend-lab/pull/72), [#85](https://github.com/zznam/modern-backend-lab/pull/85) |
 | [A05-07](#a05-07) | Add a latency objective | M | [A05-06](#a05-06) | done [#89](https://github.com/zznam/modern-backend-lab/pull/89) |
 | [A05-08](#a05-08) | Test every alert | S | None | done [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
-| [A05-09](#a05-09) | Deliver alerts, and say what to do | M | [A05-08](#a05-08) | doing, Claude session |
+| [A05-09](#a05-09) | Deliver alerts, and say what to do | M | [A05-08](#a05-08) | done [#137](https://github.com/zznam/modern-backend-lab/pull/137) |
 | [A05-10](#a05-10) | Capture a CPU profile from a running server | M | None | done [#99](https://github.com/zznam/modern-backend-lab/pull/99) |
 
 ### A05-01
