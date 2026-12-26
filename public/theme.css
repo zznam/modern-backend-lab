@@ -1,0 +1,98 @@
+/*
+ * Every color of every page. Other style sheets use these names and contain no colors of their own.
+ *
+ * light-dark() takes its first value in the light theme and its second in the dark one, following
+ * `color-scheme`. The system decides, unless theme.js has put a choice in `data-theme`.
+ * Text colors have a contrast of at least 4.5:1 on the surfaces they are used on, in both themes.
+ */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root {
+  /* Workbench, playground, toolkit, studio and operations. */
+  --bg: light-dark(#f2f5f8, #101624);
+  --panel: light-dark(#ffffff, #182235);
+  --field: light-dark(#ffffff, #0d1420);
+  --ink: light-dark(#172636, #e8eef7);
+  --muted: light-dark(#4a6075, #adbed1);
+  --line: light-dark(#bdcbd6, #35455e);
+  --control-line: light-dark(#708396, #72849a);
+  --accent: light-dark(#12604a, #9fe6ce);
+  --on-accent: light-dark(#ffffff, #10231e);
+  --button: light-dark(#def4eb, #284a46);
+  --danger: light-dark(#9d2525, #ffb4b4);
+  --warning: light-dark(#874100, #ffd283);
+  --backdrop: rgb(5 12 25 / .7);
+  --shadow: light-dark(rgb(23 38 54 / .25), rgb(0 0 0 / .45));
+
+  /* Dashboard surfaces, from the page up to raised controls. */
+  --bg-primary: light-dark(#f2f5f8, #0a0d14);
+  --bg-secondary: light-dark(#ffffff, #101522);
+  --bg-tertiary: light-dark(#edf1f6, #161d2f);
+  --bg-elevated: light-dark(#e1e8f0, #1e263d);
+  --border-color: light-dark(#c3ceda, #2b3652);
+  --border-focus: light-dark(#2563eb, #3b82f6);
+
+  /* Dashboard text. */
+  --text-strong: light-dark(#0b1726, #ffffff);
+  --text-main: light-dark(#172636, #f8fafc);
+  --text-muted: light-dark(#3a4d61, #cbd5e1);
+  --text-dim: light-dark(#4a5d72, #94a3b8);
+  --link: light-dark(#075985, #7dd3fc);
+  --link-strong: light-dark(#0c4a6e, #bae6fd);
+  --code: light-dark(#075985, #38bdf8);
+  --text-info: light-dark(#1d4ed8, #60a5fa);
+  --text-good: light-dark(#065f46, #6ee7b7);
+  --text-good-strong: light-dark(#064e3b, #d6f8ed);
+  --text-bad: light-dark(#b01c1c, #f87171);
+  --text-blue: light-dark(#1d4ed8, #93c5fd);
+  --text-cyan: light-dark(#155e75, #67e8f9);
+  --text-amber: light-dark(#7c4a03, #fcd34d);
+  --text-violet: light-dark(#5b21b6, #c4b5fd);
+
+  --accent-blue: light-dark(#2563eb, #3b82f6);
+  --accent-cyan: light-dark(#155e75, #06b6d4);
+  --accent-green: light-dark(#065f46, #10b981);
+  --accent-yellow: light-dark(#854003, #f59e0b);
+  --accent-red: light-dark(#b01c1c, #ef4444);
+  --accent-purple: light-dark(#6d28d9, #8b5cf6);
+
+  /* Outlines and backgrounds of highlighted parts. The washes let the surface below show through. */
+  --line-info: light-dark(#7fa6bf, #42677c);
+  --line-good: light-dark(#4f9f88, #327360);
+  --line-amber: light-dark(#b08a3c, #735a26);
+  --line-violet: light-dark(#a18fd0, #5b4b88);
+  --fill-info: light-dark(#e2f0f9, #142d3b);
+  --fill-good: light-dark(#def4eb, #12322d);
+  --wash-blue: rgb(59 130 246 / .13);
+  --wash-sky: rgb(14 165 233 / .08);
+  --wash-cyan: rgb(6 182 212 / .1);
+  --wash-green: rgb(16 185 129 / .14);
+  --wash-amber: rgb(245 158 11 / .09);
+  --wash-red: rgb(239 68 68 / .15);
+  --wash-violet: rgb(139 92 246 / .1);
+
+  /* Filled with a strong color, with white text, in both themes. */
+  --on-strong: #ffffff;
+  --strong-blue: #2563eb;
+  --strong-blue-end: #1d4ed8;
+  --strong-blue-hover: #1e40af;
+  --strong-red: #dc2626;
+  --strong-green: #047857;
+  --brand-from: #3b82f6;
+  --brand-to: #06b6d4;
+  --strong-edge: rgb(255 255 255 / .15);
+  --glow: light-dark(rgb(37 99 235 / .22), rgb(37 99 235 / .45));
+}
+
+/* Paper is white, whatever the screen shows. */
+@media print {
+  :root, :root[data-theme] {
+    color-scheme: light;
+    --bg: #ffffff; --panel: #ffffff; --ink: #000000; --muted: #333333; --line: #cccccc; --accent: #154d3c;
+  }
+}
+
+.theme-choice { display: inline-flex; align-items: center; gap: .4rem; margin: 0; font-size: .85rem; font-weight: 400; white-space: nowrap; }
+.theme-choice select { width: auto; min-height: 32px; padding: .2rem .4rem; border: 1px solid var(--control-line); border-radius: 5px; background: var(--field); color: var(--ink); font: inherit; }

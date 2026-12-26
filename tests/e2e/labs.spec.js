@@ -16,6 +16,8 @@ for (const id of topicIds) {
     await expect(page.locator('#stage-viewport')).not.toHaveText('');
     await expect(page.locator('#metrics-cards')).not.toHaveText('');
     await expectAccessible(page, `the result of ${id}`, '#experiment-view');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectAccessible(page, `the dark result of ${id}`, '#experiment-view');
     await page.setViewportSize(MOBILE);
     await expectAccessible(page, `the result of ${id} on mobile`, '#experiment-view');
   });

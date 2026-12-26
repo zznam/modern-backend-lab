@@ -6,8 +6,9 @@ const STUDIO_VIEWS = ['notes', 'cards', 'plans', 'scenarios', 'snippets', 'decis
 const openDetails = (page, root) => page.locator(`${root} details`).evaluateAll(details => details.forEach(element => { element.open = true; }));
 
 /** Results of labs are scanned in labs.spec.js, where each lab runs anyway. */
-for (const [name, viewport] of [['desktop', undefined], ['mobile', MOBILE]]) {
-  test.describe(`accessibility on ${name}`, () => {
+for (const [name, viewport, colorScheme] of [['desktop', undefined, 'light'], ['desktop', undefined, 'dark'], ['mobile', MOBILE, 'light'], ['mobile', MOBILE, 'dark']]) {
+  test.describe(`accessibility on ${name}, ${colorScheme}`, () => {
+    test.use({ colorScheme });
     if (viewport) test.use({ viewport });
     // Each test visits many states, and a scan takes up to a second.
     test.slow();

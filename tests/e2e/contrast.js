@@ -31,7 +31,10 @@ export function findLowContrast() {
       if (color[3] > 0) layers.push([color]);
       if (color[3] === 1) break;
     }
-    const canvas = matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark') ? [18, 18, 18, 1] : [255, 255, 255, 1];
+    const schemes = getComputedStyle(document.documentElement).colorScheme.split(' ');
+    // With both schemes the system decides. With one, the page did.
+    const dark = schemes.includes('dark') && (!schemes.includes('light') || matchMedia('(prefers-color-scheme: dark)').matches);
+    const canvas = dark ? [18, 18, 18, 1] : [255, 255, 255, 1];
     return layers.reverse().reduce((colors, layer) => colors.flatMap(below => layer.map(top => over(top, below))), [canvas]);
   };
 
