@@ -28,7 +28,7 @@ services:
 
   # Makes a random token once, for Prometheus to read /metrics with. It never leaves the volume.
   metrics-token:
-    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     network_mode: none
     volumes:
       - metrics-token:/run/metrics-token
@@ -57,7 +57,7 @@ services:
 
   # 3. In-Memory Data Store: Redis 7
   redis:
-    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: lab-redis
     restart: always
     ports:
