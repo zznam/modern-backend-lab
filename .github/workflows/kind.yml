@@ -1,0 +1,34 @@
+name: Local Kubernetes checks
+on:
+  pull_request:
+    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile']
+  push:
+    branches: [main]
+    paths: ['k8s/**', '.github/workflows/kind.yml', 'Dockerfile']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  rollout:
+    name: Shared Redis, restart and drain
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build and start isolated cluster
+        run: |
+          curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.30.0/kind-linux-amd64 -o kind
+          echo '517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889  kind' | sha256sum -c -
+          chmod +x kind
+          install -m 755 kind "$RUNNER_TEMP/kind"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          docker build -t modern-backend-lab:check . &
+          build=$!
+          ./kind create cluster --name lab-ci --config k8s/test/kind.yaml --wait 120s
+          wait "$build"
+      - run: bash k8s/test/setup.sh lab-ci modern-backend-lab:check
+      - run: bash k8s/test/rollout.sh lab-ci
+      - if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl get events --sort-by=.metadata.creationTimestamp | tail -30
