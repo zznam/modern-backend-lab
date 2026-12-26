@@ -74,7 +74,7 @@ groups:
   - name: backend-lab-saturation
     rules:
       - alert: BackendLabDown
-        expr: up{job="backend-lab"} == 0
+        expr: up{job="backend-lab"} == 0 or label_replace(absent(up{job="backend-lab"}), "instance", "all replicas", "job", ".*")
         for: 1m
         labels:
           severity: page

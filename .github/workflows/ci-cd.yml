@@ -58,6 +58,10 @@ jobs:
 
       - name: Check action and container pins
         run: node scripts/check-pins.mjs
+      - name: Check generated Prometheus rules
+        run: |
+          node scripts/generate-prometheus-rule.mjs --check
+          kubectl kustomize k8s/test/discovery > /dev/null
 
       - name: Select the checks this change needs
         id: changes
