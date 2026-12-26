@@ -80,6 +80,11 @@ function describeApi(version: string) {
       '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running') } } },
       '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready, or DEGRADED while an optional dependency is down'), 503: ok('A required dependency is down, or the server is overloaded or draining') } } },
       '/metrics': { get: { summary: 'Prometheus metrics', responses: { 200: { description: 'Text exposition format', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
+      '/api/csp-reports': { post: { summary: 'Receives Content Security Policy violation reports from browsers', requestBody: { required: true, content: {
+        'application/csp-report': { schema: { type: 'object', required: ['csp-report'], properties: { 'csp-report': { type: 'object' } } } },
+        'application/reports+json': { schema: { type: 'array', maxItems: 20, items: { type: 'object' } } },
+      } }, responses: { 204: { description: 'Counted' }, 400: error('Not a report'), 413: error('Larger than 16 KB') } } },
+      '/.well-known/security.txt': { get: { summary: 'Where to report security problems (RFC 9116)', responses: { 200: { description: 'Contact and expiry date', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
       '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document') } } },
       '/api/v1/orders': {
         get: {

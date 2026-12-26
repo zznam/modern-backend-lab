@@ -55,7 +55,11 @@ describe('operational detail in production', () => {
     expect(JSON.parse(ready.text).adapters).toEqual({
       postgres: { mode: 'LIVE_DATABASE', status: 'DISCONNECTED' }, redis: { mode: 'IN_MEMORY_FALLBACK', status: 'FALLBACK_READY' },
     });
-    expect([metrics.status, slo.status]).toEqual([401, 401]);
+    expect([metrics.status, slo.status]).toEqual([401, 200]);
+    // What the Live operations page reads must stay public.
+    expect(JSON.parse(slo.text)).toMatchObject({ windows: expect.any(Array), latency: expect.any(Object), observedSince: expect.any(String) });
+    expect(slo.text).not.toContain('tracing');
+    expect(JSON.parse(ready.text).load).toHaveProperty('activeExperiments');
     for (const { text } of [health, ready, metrics, slo]) expect(text).not.toMatch(/heap|private_db|127\.0\.0\.1|someone|secret/i);
 
     const detail = bearer(metricsToken);

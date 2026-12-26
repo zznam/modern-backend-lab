@@ -37,6 +37,8 @@ export interface RuntimeConfig {
   readonly experiments: { readonly maxConcurrent: number; readonly timeoutMs: number; readonly cacheEntries: number; readonly historySize: number };
   readonly websocket: { readonly maxPerClient: number; readonly allowedOrigins: readonly string[]; readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
   readonly auth: AuthSettings;
+  /** Where `/.well-known/security.txt` sends people. */
+  readonly securityContact: string;
   /** Security events. `file` is null for standard output. */
   readonly audit: { readonly enabled: boolean; readonly file: string | null };
   readonly hsts: boolean;
@@ -129,6 +131,9 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
 
   const profileDir = env.PROFILE_DIR || '/tmp';
   if (!isAbsolute(profileDir) || profileDir.includes('\0')) problems.push('PROFILE_DIR must be an absolute path');
+  const securityContact = env.SECURITY_CONTACT?.trim() || 'https://github.com/zznam/modern-backend-lab/blob/main/SECURITY.md#report-a-problem';
+  if (!/^(?:https:\/\/|mailto:|tel:)\S+$/.test(securityContact)) problems.push('SECURITY_CONTACT must start with https://, mailto: or tel:');
+
   const config: RuntimeConfig = {
     storage: storage.settings,
     idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
@@ -175,6 +180,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       messageBurst: int('WS_MESSAGE_BURST', 40, 1, 10000),
     },
     audit: { enabled: bool('AUDIT_LOG_ENABLED', !isTest), file: env.AUDIT_LOG_FILE?.trim() || null },
+    securityContact,
     auth: { mode: authMode, keys: apiKeys, metricsToken, openDetail: !isProduction },
     hsts: bool('HSTS_ENABLED', isProduction),
     compression: {
