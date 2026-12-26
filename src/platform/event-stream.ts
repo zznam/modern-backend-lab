@@ -148,6 +148,7 @@ export class EventStreamHub {
       const limit = this.options.maxPerClient ?? Infinity;
       const release = this.perClient.take(client, limit);
       if (!release) {
+        res.locals.audit?.('connection_refused', 'client_limit');
         res.setHeader('Retry-After', '5');
         sendProblem(req, res, 429, 'concurrency-limit', `You already have ${limit} event streams open. Close one first.`);
         return;

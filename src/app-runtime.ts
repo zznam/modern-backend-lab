@@ -22,6 +22,9 @@ import { ExperimentRunner } from './experiments/runner.js';
 import { findExperiment } from './experiments/registry.js';
 import { ExperimentJobQueue, type JobQueue, type JobQueueOptions } from './experiments/jobs.js';
 import { GracefulShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
+import { LRUCache } from './01-runtime-systems/data-structures/data-structures.js';
+import { baseLogger } from './04-devops-reliability/observability/logger.js';
+import { AuditLog } from './platform/auth/audit-log.js';
 import { createAuthenticator } from './platform/auth/access.js';
 import { type RuntimeConfig } from './platform/config.js';
 
@@ -69,6 +72,11 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     openWebSockets = () => 0,
     clock = Date.now,
   } = dependencies;
+  const audit = config.audit.enabled ? new AuditLog({
+    file: config.audit.file, onError: error => baseLogger.error({ message: error.message }, 'audit log cannot be written'),
+  }) : null;
+  // A client over its limit can send thousands of requests. One entry a minute says enough about it.
+  const auditedLimits = new LRUCache<string, number>(10000);
   const authenticate = createAuthenticator(config.auth);
   const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
     ...config.tracing,
@@ -109,7 +117,12 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     refillPerSecond: config.rateLimit.refillPerSecond,
     maxClients: config.rateLimit.maxClients,
     skip: req => !config.rateLimit.enabled || isProbe(req) || !isApi(req),
-    onReject: () => httpRequestsRejectedTotal.inc({ reason: 'rate_limited' }),
+    onReject: (_req, res, key) => {
+      httpRequestsRejectedTotal.inc({ reason: 'rate_limited' });
+      if (clock() - (auditedLimits.get(key) ?? -Infinity) < 60000) return;
+      auditedLimits.put(key, clock());
+      res.locals.audit?.('rate_limited', 'over_budget');
+    },
     store: config.rateLimit.store === 'redis' ? new RedisBucketStore(redis) : undefined,
     onStoreFallback: () => rateLimitStoreFallbackTotal.inc(),
   });
@@ -144,7 +157,7 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {
-    config, shutdown, authenticate, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
+    config, shutdown, authenticate, audit, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
     isProbe, isApi, lagSampler, loadShedder, rateLimiter, routeCosts, experimentRunner, jobQueue, packageVersion,
   };
 }

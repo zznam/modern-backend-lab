@@ -146,6 +146,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
 | `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
 | `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable. A record may have its own `rateLimit`: `{ "burst": 600, "refillPerSecond": 100 }`. |
+| `AUDIT_LOG_ENABLED`, `AUDIT_LOG_FILE` | on (off in tests), unset | Security events, written to standard output or to this file |
 | `METRICS_TOKEN`, `METRICS_TOKEN_FILE` | unset | A token of 32 or more random characters that may read `/metrics` and other operational detail |
 | `ALLOWED_ORIGINS` | unset | Other websites, separated by commas, whose pages may open `/ws` |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Token bucket per API key, or per client address (per /64 network for IPv6). Running or queuing a lab takes 5 tokens, a sweep 10, any other API request 1. |
@@ -180,6 +181,7 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 
 ### Operating it
 
+- **Audit log.** Refused keys, missing scopes, exceeded limits and refused connections each write one JSON line with `"log":"audit"`. A client over its rate limit is logged once a minute. Each line holds the hash of the one before, so `npm run audit:verify -- <file>` finds a removed or edited line and names it. It cannot tell if the newest lines were cut off, or if someone rewrote the whole file: for that, keep the last hash it prints somewhere else. Give each process its own `AUDIT_LOG_FILE`.
 - **Operational detail.** In production, anonymous callers of `/api/v1/health` and `/api/v1/ready` see only statuses and load, and `/metrics` and `/api/v1/slo` answer 401. Give Prometheus `METRICS_TOKEN` (see [`prometheus.yml`](infra/prometheus/prometheus.yml)), or an API key with the `operate` scope. `docker compose` creates a random token by itself. In development everything stays open.
 - **API keys.** `npm run keys -- create ci --scopes read,run` prints a new key once and adds its hash to `api-keys.json`. Start the server with `AUTH_MODE=optional API_KEYS_FILE=api-keys.json`, and send `Authorization: Bearer <key>`. The scopes are `read`, `run` and `operate`. `/api/openapi.json` lists the scope of every operation. `npm run keys -- revoke <id>` withdraws a key; restart the server to apply it. The browser pages send no key, so with `required` they load but cannot run anything.
 - **Trace exemplars.** Request `/metrics` with `Accept: application/openmetrics-text` to see a recent `trace_id` on HTTP duration buckets. Trace IDs are exemplars and do not create new time series. A trace may be unavailable if export is disabled. Plain Prometheus scrapes remain the default.

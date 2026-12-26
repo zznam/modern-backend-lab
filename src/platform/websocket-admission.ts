@@ -5,6 +5,7 @@
  * a truthful `Origin`, so a page of another site is refused here. Other clients send no `Origin`.
  */
 import type { IncomingMessage } from 'node:http';
+import type { AuditEvent } from './auth/audit-log.js';
 import { refusal, type Authenticate } from './auth/access.js';
 import { clientAddress } from './rate-limit.js';
 
@@ -17,7 +18,7 @@ export interface AdmissionOptions {
   openFor: (client: string) => number;
 }
 
-export interface UpgradeRefusal { status: number; message: string; headers: Record<string, string>; reason: 'foreign_origin' | 'unauthenticated' | 'forbidden' | 'client_limit' }
+export interface UpgradeRefusal { status: number; message: string; headers: Record<string, string>; reason: 'foreign_origin' | 'unauthenticated' | 'forbidden' | 'client_limit'; event: AuditEvent; outcome: string }
 
 /** The client's address, found as Express does: each trusted proxy adds one entry on the right. */
 export function upgradeAddress(req: IncomingMessage, trustProxyHops: number): string | undefined {
@@ -39,15 +40,15 @@ function isOwnOrigin(origin: string, host: string | undefined): boolean {
 export function refuseUpgrade(req: IncomingMessage, options: AdmissionOptions): UpgradeRefusal | null {
   const { origin, host } = req.headers;
   if (origin !== undefined && !isOwnOrigin(origin, host) && !options.allowedOrigins.includes(origin)) {
-    return { status: 403, message: 'This origin may not open a WebSocket', headers: {}, reason: 'foreign_origin' };
+    return { status: 403, message: 'This origin may not open a WebSocket', headers: {}, reason: 'foreign_origin', event: 'connection_refused', outcome: 'foreign_origin' };
   }
   // The socket carries the same events as the event stream, so it needs the same scope.
   const refused = refusal(options.authenticate(req.headers.authorization), 'read');
   if (refused) {
-    return { status: refused.status, message: refused.detail, headers: { 'WWW-Authenticate': refused.challenge }, reason: refused.status === 401 ? 'unauthenticated' : 'forbidden' };
+    return { status: refused.status, message: refused.detail, headers: { 'WWW-Authenticate': refused.challenge }, reason: refused.status === 401 ? 'unauthenticated' : 'forbidden', event: refused.event, outcome: refused.outcome };
   }
   if (options.openFor(upgradeClient(req, options)) >= options.maxPerClient) {
-    return { status: 429, message: `You already have ${options.maxPerClient} WebSockets open`, headers: { 'Retry-After': '5' }, reason: 'client_limit' };
+    return { status: 429, message: `You already have ${options.maxPerClient} WebSockets open`, headers: { 'Retry-After': '5' }, reason: 'client_limit', event: 'connection_refused', outcome: 'client_limit' };
   }
   return null;
 }

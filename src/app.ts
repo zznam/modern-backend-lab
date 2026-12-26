@@ -112,6 +112,13 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
   if (config.compression.enabled) app.use(compression({ thresholdBytes: config.compression.thresholdBytes }));
   app.use(securityHeaders({ hsts: config.hsts }));
   app.use(identifyCaller(runtime.authenticate));
+  app.use((req, res, next) => {
+    res.locals.audit = (event, outcome) => runtime.audit?.record({
+      event, outcome, keyId: res.locals.access?.key?.id ?? null, address: req.ip ?? null, method: req.method,
+      route: req.route ? req.baseUrl + req.route.path : req.path, correlationId: String(res.getHeader('X-Correlation-ID')),
+    });
+    next();
+  });
   app.use(loadShedder);
   app.use(rateLimiter);
   app.post('/api/v1/orders', express.json({ limit: '64kb', reviver: reviveOrderNumber }));
@@ -141,5 +148,5 @@ export function createApp(config: RuntimeConfig, dependencies: AppDependencies =
     sendProblem(req, res, status, type, status === 500 ? 'Internal server error' : status === 413 ? 'Request body too large' : err.message);
   };
   app.use(errorHandler);
-  return Object.assign(app, { shutdownCoordinator: shutdown, eventHub: runtime.eventHub, authenticate: runtime.authenticate, declaredRoutes: routes });
+  return Object.assign(app, { shutdownCoordinator: shutdown, eventHub: runtime.eventHub, authenticate: runtime.authenticate, audit: runtime.audit, declaredRoutes: routes });
 }

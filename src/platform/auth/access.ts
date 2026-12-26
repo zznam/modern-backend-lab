@@ -10,6 +10,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import type { Request, RequestHandler, Response } from 'express';
 import { httpRequestsRejectedTotal } from '../../04-devops-reliability/observability/metrics.js';
 import { sendProblem } from '../problem-details.js';
+import type { AuditEvent } from './audit-log.js';
 import { createKeyVerifier, SCOPES, type ApiKeyRecord, type Scope } from './api-keys.js';
 
 export type AuthMode = 'off' | 'optional' | 'required';
@@ -26,7 +27,7 @@ export interface Access {
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
-  namespace Express { interface Locals { access?: Access } }
+  namespace Express { interface Locals { access?: Access; audit?: (event: AuditEvent, outcome: string) => void } }
 }
 
 export interface AuthSettings {
@@ -74,7 +75,7 @@ export function seesDetail(res: Response): boolean {
   return res.locals.access?.scopes.includes('operate') ?? false;
 }
 
-export interface Refusal { status: 401 | 403; challenge: string; detail: string }
+export interface Refusal { status: 401 | 403; challenge: string; detail: string; event: AuditEvent; outcome: string }
 
 /** Why this caller may not use a route, or null when it may. */
 export function refusal(access: Access | undefined, needed: RouteAccess): Refusal | null {
@@ -82,12 +83,13 @@ export function refusal(access: Access | undefined, needed: RouteAccess): Refusa
   const realm = 'Bearer realm="modern-backend-lab"';
   if (access?.rejected) {
     return {
+      event: 'authentication_failed', outcome: `${access.rejected}_key`,
       status: 401, challenge: `${realm}, error="${access.rejected === 'malformed' ? 'invalid_request' : 'invalid_token'}"`,
       detail: access.rejected === 'malformed' ? 'The Authorization header must read: Bearer <API key>' : 'This API key is unknown or revoked',
     };
   }
-  if (!access?.key) return { status: 401, challenge: realm, detail: `This request needs an API key with the ${needed} scope` };
-  return { status: 403, challenge: `${realm}, error="insufficient_scope", scope="${needed}"`, detail: `This API key does not have the ${needed} scope` };
+  if (!access?.key) return { event: 'authentication_failed', outcome: 'missing_key', status: 401, challenge: realm, detail: `This request needs an API key with the ${needed} scope` };
+  return { event: 'access_denied', outcome: `needs_${needed}`, status: 403, challenge: `${realm}, error="insufficient_scope", scope="${needed}"`, detail: `This API key does not have the ${needed} scope` };
 }
 
 /** Answers and returns false when the caller may not use the route. */
@@ -95,6 +97,7 @@ export function admits(needed: RouteAccess, req: Request, res: Response): boolea
   const refused = refusal(res.locals.access, needed);
   if (!refused) return true;
   httpRequestsRejectedTotal.inc({ reason: refused.status === 401 ? 'unauthenticated' : 'forbidden' });
+  res.locals.audit?.(refused.event, refused.outcome);
   res.setHeader('WWW-Authenticate', refused.challenge);
   res.setHeader('Cache-Control', 'no-store');
   sendProblem(req, res, refused.status, refused.status === 401 ? 'unauthenticated' : 'forbidden', refused.detail,

@@ -9,7 +9,8 @@ import { globalShutdownCoordinator } from './04-devops-reliability/resilience/gr
 import { loadRuntimeConfig } from './platform/config.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { attachEventSocket } from './platform/event-socket.js';
-import { refuseUpgrade, upgradeClient, type AdmissionOptions } from './platform/websocket-admission.js';
+import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
+import { refuseUpgrade, upgradeAddress, upgradeClient, type AdmissionOptions } from './platform/websocket-admission.js';
 import { createApp } from './app.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -30,6 +31,10 @@ const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024,
     const refused = refuseUpgrade(req, admission);
     if (!refused) return done(true);
     httpRequestsRejectedTotal.inc({ reason: `ws_${refused.reason}` });
+    app.audit?.record({
+      event: refused.event, outcome: refused.outcome, keyId: app.authenticate(req.headers.authorization).key?.id ?? null,
+      address: upgradeAddress(req, config.trustProxyHops) ?? null, method: 'GET', route: '/ws', correlationId: DistributedTracer.generateTraceId(),
+    });
     done(false, refused.status, refused.message, refused.headers);
   },
 });

@@ -69,7 +69,7 @@ export interface RateLimiterOptions {
   costOf?: (req: Request) => number;
   /** Requests for which this returns true are neither counted nor limited. */
   skip?: (req: Request) => boolean;
-  onReject?: (req: Request) => void;
+  onReject?: (req: Request, res: Response, key: string) => void;
   /**
    * Shared store. When it fails, the limiter falls back to this process's own buckets, and a
    * circuit breaker skips the store for `storeRetryMs` so each request does not wait on a dead
@@ -132,11 +132,12 @@ export function createRateLimiter(options: RateLimiterOptions): RequestHandler &
     const budget = options.budgetFor?.(req, res) ?? options;
     // A request may never cost more than a full bucket, or it could not succeed at all.
     const cost = Math.min(options.costOf?.(req) ?? 1, budget.burst);
-    const result = await take(keyFor(req, res), budget, cost);
+    const key = keyFor(req, res);
+    const result = await take(key, budget, cost);
     res.setHeader('RateLimit-Policy', policyOf(budget));
     res.setHeader('RateLimit', `"burst";r=${result.remaining};t=${result.resetSeconds}`);
     if (result.allowed) return next();
-    options.onReject?.(req);
+    options.onReject?.(req, res, key);
     res.setHeader('Retry-After', String(result.retryAfterSeconds));
     sendProblem(req, res, 429, 'rate-limited', `Rate limit exceeded. Retry in ${result.retryAfterSeconds} second(s).`);
   };

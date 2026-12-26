@@ -35,6 +35,8 @@ export interface RuntimeConfig {
   readonly experiments: { readonly maxConcurrent: number; readonly timeoutMs: number; readonly cacheEntries: number; readonly historySize: number };
   readonly websocket: { readonly maxPerClient: number; readonly allowedOrigins: readonly string[]; readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
   readonly auth: AuthSettings;
+  /** Security events. `file` is null for standard output. */
+  readonly audit: { readonly enabled: boolean; readonly file: string | null };
   readonly hsts: boolean;
   readonly compression: { readonly enabled: boolean; readonly thresholdBytes: number };
   readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
@@ -167,6 +169,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       messagesPerSecond: int('WS_MESSAGES_PER_SECOND', 20, 1, 10000),
       messageBurst: int('WS_MESSAGE_BURST', 40, 1, 10000),
     },
+    audit: { enabled: bool('AUDIT_LOG_ENABLED', !isTest), file: env.AUDIT_LOG_FILE?.trim() || null },
     auth: { mode: authMode, keys: apiKeys, metricsToken, openDetail: !isProduction },
     hsts: bool('HSTS_ENABLED', isProduction),
     compression: {
