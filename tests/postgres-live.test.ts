@@ -53,6 +53,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Isolation anomalies on live Pos
   let pool: pg.Pool;
   beforeAll(() => { pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL, max: 6 }); });
   afterAll(async () => { await pool?.end(); });
+  // Other test files run the same lab at the same time, so poll: their tables go away, a leaked one stays.
   const leftovers = async () => (await pool.query("SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename LIKE 'isolation_lab_%'")).rows;
 
   it('observes what each level allows, and a retry succeeds after a serialization failure', async () => {
@@ -63,13 +64,13 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Isolation anomalies on live Pos
       { level: 'SERIALIZABLE', dirtyRead: false, nonRepeatableRead: false, phantomRead: false,
         writeSkew: { allowed: false, errorCode: '40001', retry: 'committed: Bob stays on call, because Alice has left', doctorsOnCall: 1 } },
     ]);
-    expect(await leftovers()).toEqual([]);
+    await expect.poll(leftovers, { timeout: 10000 }).toEqual([]);
   });
   it('keeps concurrent runs apart', async () => {
     const runs = await Promise.all([1, 2, 3].map(() => runIsolationAnomalies(pool)));
     expect(runs[1]).toEqual(runs[0]);
     expect(runs[2]).toEqual(runs[0]);
-    expect(await leftovers()).toEqual([]);
+    await expect.poll(leftovers, { timeout: 10000 }).toEqual([]);
   });
   it('drops its table and returns both connections after a failure', async () => {
     let queries = 0;
@@ -85,7 +86,7 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('Isolation anomalies on live Pos
       };
     } });
     await expect(runIsolationAnomalies(failing)).rejects.toThrow('connection reset');
-    expect(await leftovers()).toEqual([]);
+    await expect.poll(leftovers, { timeout: 10000 }).toEqual([]);
     expect(pool.idleCount).toBe(pool.totalCount);
   });
 });
