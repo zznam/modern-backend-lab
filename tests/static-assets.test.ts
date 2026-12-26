@@ -62,6 +62,18 @@ describe('asset build', () => {
     expect(() => build()).toThrow('Import cycle');
   });
 
+  it('lists every file in the service worker, with a version that follows any change', () => {
+    write({ 'public/sw.js': "const BUILD = { version: 'source', files: [] };\nrun();" });
+    const read2 = () => { build(); return JSON.parse(/^const BUILD = (.*);$/m.exec(read('sw.js'))![1]) as { version: string; files: string[] }; };
+    const first = read2();
+    expect(first.files).toContain('/index.html');
+    expect(first.files.filter(file => file.endsWith('.js')).every(file => /\.[0-9a-f]{10}\.js$/.test(file))).toBe(true);
+    expect(first.files.some(file => /sw\.js|\.txt/.test(file))).toBe(false);
+    expect(read2()).toEqual(first);
+    write({ 'public/index.html': 'only the page changed' });
+    expect(read2().version).not.toBe(first.version);
+  });
+
   it('can add the hashed files to the source folder, more than once', () => {
     const names = build('public');
     const once = readdirSync(path.join(folder, 'public'), { recursive: true }).sort();

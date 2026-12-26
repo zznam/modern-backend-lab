@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Live operations · Backend Lab</title>
+  <link rel="stylesheet" href="/fonts.css">
+  <link rel="stylesheet" href="/operations.css">
+  <script type="module" src="/operations.js"></script>
+</head>
+<body>
+  <header><nav aria-label="Main"><a href="/">← Lab dashboard</a><a href="/metrics">Prometheus metrics</a></nav></header>
+  <main>
+    <div class="heading"><h1>Live operations</h1><span role="status" id="connection">Connecting…</span></div>
+    <p id="updated">Waiting for the first snapshot</p>
+    <section aria-labelledby="load-title">
+      <h2 id="load-title">Current load</h2>
+      <dl>
+        <div><dt>Active runs</dt><dd id="active">—</dd></div>
+        <div><dt>Queued jobs</dt><dd id="queued">—</dd></div>
+        <div><dt>Event loop lag</dt><dd id="lag">—</dd></div>
+        <div><dt>Readiness</dt><dd id="ready">—</dd></div>
+      </dl>
+    </section>
+    <section aria-labelledby="objectives">
+      <h2 id="objectives">Service objectives</h2>
+      <p id="since"></p>
+      <div class="scroll" tabindex="0" role="region" aria-label="Service objective windows">
+        <table>
+          <thead><tr><th>Window</th><th>Availability</th><th>Error burn</th><th id="target">Latency</th><th>Latency burn</th></tr></thead>
+          <tbody id="windows"></tbody>
+        </table>
+      </div>
+      <p>Burn above 1× spends the budget faster than planned. A dash means no samples.</p>
+    </section>
+    <div class="split">
+      <section aria-labelledby="recent"><h2 id="recent">Recent runs</h2><ol id="runs"><li>Waiting for history…</li></ol></section>
+      <section aria-labelledby="events"><h2 id="events">Live feed</h2><ol id="feed"><li>Waiting for a run or job…</li></ol></section>
+    </div>
+  </main>
+</body>
+</html>
