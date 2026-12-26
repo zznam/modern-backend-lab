@@ -15,7 +15,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A04-05](#a04-05) | Verify tokens, and rotate signing keys | M | None | review [#116](https://github.com/zznam/modern-backend-lab/pull/116) |
 | [A04-06](#a04-06) | Store sessions and refresh tokens properly | M | [A03-10](A03-durable-state.md#a03-10) | review [#116](https://github.com/zznam/modern-backend-lab/pull/116) |
 | [A04-07](#a04-07) | Limit connections per client | S | [A02-01](A02-http-api.md#a02-01) | review [#115](https://github.com/zznam/modern-backend-lab/pull/115) |
-| [A04-08](#a04-08) | Keep an audit log of security events | M | [A04-02](#a04-02) | todo |
+| [A04-08](#a04-08) | Keep an audit log of security events | M | [A04-02](#a04-02) | review [#118](https://github.com/zznam/modern-backend-lab/pull/118) |
 | [A04-09](#a04-09) | Report policy violations, and how to report bugs (needs owner) | S | [A02-01](A02-http-api.md#a02-01) | todo |
 | [A04-10](#a04-10) | Write a threat model and test it | M | [A04-07](#a04-07) | todo |
 
