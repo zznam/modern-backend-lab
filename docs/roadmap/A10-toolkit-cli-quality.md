@@ -8,8 +8,8 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A10-01](#a10-01) | Add a linter | M | None | doing, Claude session |
-| [A10-02](#a10-02) | Track test coverage | S | None | doing, Claude session |
+| [A10-01](#a10-01) | Add a linter | M | None | review [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
+| [A10-02](#a10-02) | Track test coverage | S | None | review [#124](https://github.com/zznam/modern-backend-lab/pull/124) |
 | [A10-03](#a10-03) | Type-check the browser code | L | None | done [#94](https://github.com/zznam/modern-backend-lab/pull/94) |
 | [A10-04](#a10-04) | Run every lab from the command line | M | None | done [#83](https://github.com/zznam/modern-backend-lab/pull/83) |
 | [A10-05](#a10-05) | Add property-based tests | M | None | done [#97](https://github.com/zznam/modern-backend-lab/pull/97) |

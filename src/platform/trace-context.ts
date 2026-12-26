@@ -74,7 +74,7 @@ export function traceContext(ratio = 1): RequestHandler {
         const ms = Number(process.hrtime.bigint() - start) / 1e6;
         const existing = this.getHeader('Server-Timing');
         const entry = `app;dur=${ms.toFixed(2)}`;
-        this.setHeader('Server-Timing', existing ? `${existing}, ${entry}` : entry);
+        this.setHeader('Server-Timing', existing ? `${String(existing)}, ${entry}` : entry);
       }
       return writeHead.apply(this, args);
     } as typeof writeHead;

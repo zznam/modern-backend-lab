@@ -23,8 +23,8 @@ export function attachEventSocket(ws: WebSocket, hub: EventStreamHub, admit: () 
   ws.on('message', raw => {
     if (!admit()) return;
     let message;
-    try { message = JSON.parse(raw.toString()); }
-    catch { return send({ type: 'RAW_ECHO', data: raw.toString() }); }
+    try { message = JSON.parse(String(raw as Buffer)); }
+    catch { return send({ type: 'RAW_ECHO', data: String(raw as Buffer) }); }
     if (!message || typeof message !== 'object' || !Object.hasOwn(message, 'type')) {
       return send({ type: 'ACK', echo: message, timestamp: Date.now() });
     }

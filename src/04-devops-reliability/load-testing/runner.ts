@@ -2,6 +2,7 @@
  * Automated Load & Stress Testing Runner (Autocannon / k6 style)
  * Measures Throughput (RPS), Latency (p50, p95, p99), and Error Rates under load.
  */
+// oxlint-disable-next-line typescript/triple-slash-reference -- Declarations for a package without types.
 /// <reference path="../../types/declarations.d.ts" />
 import { pathToFileURL } from 'node:url';
 

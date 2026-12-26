@@ -331,7 +331,7 @@ const definitions: ExperimentDefinition[] = [
   }),
   live(4, 'retry-backoff', 'Retries with full jitter', [], () => RetryStrategies.simulate50ClientsRetrying()),
   live(4, 'load-stress-benchmark', 'In-process load stress benchmark', ['totalRequests', 'concurrency'], p => runInProcessStressBenchmark(async () => {
-    Math.sin(Math.random()) * Math.cos(Math.random());
+    Math.hypot(Math.sin(Math.random()), Math.cos(Math.random()));
   }, p.totalRequests || 1000, p.concurrency || 50)),
 ];
 

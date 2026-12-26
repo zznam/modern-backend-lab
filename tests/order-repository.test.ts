@@ -130,7 +130,7 @@ describe.each(stores)('orders $name', ({ skip, open }) => {
       // One pair may happen to run one after the other, so race many.
       await Promise.all(Array.from({ length: 40 }, async (_, index) => {
         const raced = (await orders.getById(`ord_${String(1000 + 4 * index).padStart(6, '0')}`))!;
-        const results = await Promise.all((['PROCESSING', 'CANCELLED'] as const).map(status => orders.changeStatus(raced.id, status, orderTag(raced))));
+        const results = await Promise.all((['PROCESSING', 'CANCELLED'] as const).map(async status => orders.changeStatus(raced.id, status, orderTag(raced))));
         expect(results.map(result => result.kind).sort()).toEqual(['stale', 'updated']);
         expect(results).toContainEqual({ kind: 'updated', order: await orders.getById(raced.id) });
       }));

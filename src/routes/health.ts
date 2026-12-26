@@ -81,7 +81,7 @@ export function healthRouter(runtime: AppRuntime, routes: () => readonly Declare
   let openApiDocument: ReturnType<typeof buildOpenApiDocument> | undefined;
   router.get('/api/openapi.json', 'public', (req, res) => {
     if (!openApiDocument) {
-      openApiDocument = buildOpenApiDocument(packageVersion(), routes());
+      openApiDocument = buildOpenApiDocument(packageVersion(), routes(), config.experiments);
     }
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json(openApiDocument);

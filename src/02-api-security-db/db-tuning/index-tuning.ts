@@ -66,7 +66,7 @@ export interface ExplainPlanAnalysis {
   recommendation: string;
 }
 
-export function analyzeExecutionPlan(query: string, hasIndex: boolean, rowCount = 1000000): ExplainPlanAnalysis {
+export function analyzeExecutionPlan(_query: string, hasIndex: boolean): ExplainPlanAnalysis {
   if (!hasIndex) {
     return {
       scanType: 'Seq Scan',

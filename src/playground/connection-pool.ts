@@ -74,7 +74,7 @@ export const connectionPool = defineLab<Pool>({
       connection.client = null;
       connection.idleSince = s.now;
       dispatch(s);
-      return connection.client ? `Handed connection ${connection.id} from ${a.client} to ${connection.client}.` : `Connection ${connection.id} is idle and available for reuse.`;
+      return connection.client ? `Handed connection ${connection.id} from ${String(a.client)} to ${String(connection.client)}.` : `Connection ${connection.id} is idle and available for reuse.`;
     }),
     pool('cancel', 'Cancel a queued acquisition', 'Remove a waiting client while preserving the order and deadlines of the remaining waiters.', [textField('client', 'Waiting client', 'report')], (s, a) => {
       const index = s.queue.findIndex(w => w.client === a.client);

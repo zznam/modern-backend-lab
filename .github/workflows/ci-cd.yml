@@ -82,6 +82,9 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: TypeScript Typecheck
         run: npm run typecheck
 
@@ -90,10 +93,21 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Run Vitest Suite (Unit, Integration, Contract)
-        run: npm run test
+        run: npm run test:coverage
         env:
           TEST_DATABASE_URL: postgresql://lab_user:lab_password@127.0.0.1:5432/mastery_test
           TEST_REDIS_URL: redis://127.0.0.1:6379
+
+      - name: Report coverage
+        if: always()
+        run: node scripts/coverage-report.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: ignore
 
       - name: Setup Go (Companion Concurrency Suite)
         if: steps.changes.outputs.go == 'true'
@@ -221,7 +235,18 @@ jobs:
             if [ "$target" = production ]; then
               node k8s/check-production.mjs "$RUNNER_TEMP/$target.yaml"
             fi
-            docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 < "$RUNNER_TEMP/$target.yaml"
+            for attempt in 1 2 3; do
+              if docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 < "$RUNNER_TEMP/$target.yaml" > "$RUNNER_TEMP/schema.log" 2>&1; then
+                cat "$RUNNER_TEMP/schema.log"
+                break
+              fi
+              cat "$RUNNER_TEMP/schema.log"
+              # Only retry transient schema retrieval. Invalid resources must fail immediately.
+              grep -q 'failed downloading schema' "$RUNNER_TEMP/schema.log" || exit 1
+              grep -q 'Invalid: 0,' "$RUNNER_TEMP/schema.log" || exit 1
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 5))"
+            done
           done
 
       - name: Check the Prometheus configuration and alerting rules

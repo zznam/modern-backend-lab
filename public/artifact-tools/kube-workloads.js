@@ -1,5 +1,5 @@
 import { fail } from './model.js';
-import { compileSelector, containers, integer, is, list, lookup, name, ns, object, podSpecs, stringMap } from './kube-reader.js';
+import { compileSelector, containers, integer, is, list, lookup, name, object, podSpecs, stringMap } from './kube-reader.js';
 
 function eachContainer(resources, report) {
   return podSpecs(resources).flatMap(({ namespace, workload, spec }) => containers(spec).flatMap(({ role, value }) =>

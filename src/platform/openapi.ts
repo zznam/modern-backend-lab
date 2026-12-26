@@ -8,6 +8,7 @@ import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-stan
 import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
 import type { DeclaredRoute } from '../routes/api-routes.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
+import { list, ref, responseSchemas } from './openapi-schemas.js';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
 const error = (description: string) => ({
@@ -17,18 +18,20 @@ const error = (description: string) => ({
     'application/problem+json': { schema: { $ref: '#/components/schemas/Problem' } },
   },
 });
-const ok = (description: string, schema: object = { type: 'object' }) => ({ description, content: json(schema) });
+const ok = (description: string, schema: object) => ({ description, content: json(schema) });
+
+const guidance = (description: string, schema: object) => ({ description, content: { ...json(schema), 'text/html': { schema: { type: 'string' } } } });
 
 const experimentResult = {
   ...ok('Result', { $ref: '#/components/schemas/ExperimentResult' }),
   headers: {
-    'X-Cache': { schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } },
-    ETag: { schema: { type: 'string' } },
+    'X-Cache': { required: true, schema: { type: 'string', enum: ['HIT', 'MISS', 'COALESCED', 'BYPASS'] } },
+    ETag: { schema: { type: 'string' }, description: 'Only for deterministic experiments' },
   },
 };
 
-export function buildOpenApiDocument(version: string, routes: readonly DeclaredRoute[]) {
-  return describeAccess(describeApi(version), routes);
+export function buildOpenApiDocument(version: string, routes: readonly DeclaredRoute[], limits: { historySize: number }) {
+  return describeAccess(describeApi(version, limits), routes);
 }
 
 interface Operation { summary: string; responses: Record<string, unknown>; security?: Record<string, readonly string[]>[] }
@@ -46,10 +49,10 @@ function describeAccess<Document extends { paths: object }>(document: Document, 
   return document;
 }
 
-function describeApi(version: string) {
+function describeApi(version: string, limits: { historySize: number }) {
   const orderResponse = (description: string) => ({
     ...ok(description, { $ref: '#/components/schemas/Order' }),
-    headers: { ETag: { schema: { type: 'string' }, description: 'Strong validator for status changes' } },
+    headers: { ETag: { required: true, schema: { type: 'string' }, description: 'Strong validator for status changes' } },
   });
   const experimentIds = [...EXPERIMENTS.keys()];
   const deterministicIds = [...EXPERIMENTS.values()].filter(e => e.deterministic).map(e => e.id);
@@ -77,15 +80,15 @@ function describeApi(version: string) {
     },
     tags: Object.values(TRACKS).map(name => ({ name })),
     paths: {
-      '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running') } } },
-      '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready, or DEGRADED while an optional dependency is down'), 503: ok('A required dependency is down, or the server is overloaded or draining') } } },
+      '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running', ref('Health')) } } },
+      '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready, or DEGRADED while an optional dependency is down', ref('Readiness')), 503: ok('A required dependency is down, or the server is overloaded or draining', ref('Readiness')) } } },
       '/metrics': { get: { summary: 'Prometheus metrics', responses: { 200: { description: 'Text exposition format', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
       '/api/csp-reports': { post: { summary: 'Receives Content Security Policy violation reports from browsers', requestBody: { required: true, content: {
         'application/csp-report': { schema: { type: 'object', required: ['csp-report'], properties: { 'csp-report': { type: 'object' } } } },
         'application/reports+json': { schema: { type: 'array', maxItems: 20, items: { type: 'object' } } },
       } }, responses: { 204: { description: 'Counted' }, 400: error('Not a report'), 413: error('Larger than 16 KB') } } },
       '/.well-known/security.txt': { get: { summary: 'Where to report security problems (RFC 9116)', responses: { 200: { description: 'Contact and expiry date', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
-      '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document') } } },
+      '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document', ref('Document')) } } },
       '/api/v1/orders': {
         get: {
           summary: 'List orders with offset or keyset cursor pagination',
@@ -95,7 +98,7 @@ function describeApi(version: string) {
             { name: 'cursor', in: 'query', schema: { type: 'string' }, description: 'Base64-encoded order ID; switches to keyset pagination' },
             { name: 'status', in: 'query', schema: { $ref: '#/components/schemas/OrderStatus' } },
           ],
-          responses: { 200: ok('A page of orders'), 400: error('Invalid pagination'), ...admission },
+          responses: { 200: ok('A page of orders', ref('OrderPage')), 400: error('Invalid pagination'), ...admission },
         },
         post: {
           summary: 'Create an order; replays safely with Idempotency-Key',
@@ -129,13 +132,13 @@ function describeApi(version: string) {
           responses: { 200: orderResponse('The order'), 304: { description: 'Not modified' }, 400: error('Malformed ID'), 404: error('No such order'), ...admission },
         },
       },
-      '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability') } } },
-      '/api/experiments/controls': { get: { summary: 'Numeric control bounds', responses: { 200: ok('Bounds keyed by control name') } } },
+      '/api/experiments': { get: { summary: 'Experiment catalog', responses: { 200: ok('Every experiment with its track, controls and cacheability', ref('ExperimentCatalog')) } } },
+      '/api/experiments/controls': { get: { summary: 'Numeric control bounds', responses: { 200: ok('Bounds keyed by control name', ref('ControlBounds')) } } },
       '/api/experiments/history': {
         get: {
           summary: 'Most recent experiment runs, newest first',
-          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 200, default: 50 } }],
-          responses: { 200: ok('Run history') },
+          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: limits.historySize, default: Math.min(50, limits.historySize) } }],
+          responses: { 200: ok('Run history', ref('RunHistory')) },
         },
       },
       '/api/experiments/sweeps': {
@@ -164,7 +167,7 @@ function describeApi(version: string) {
           },
         },
       },
-      '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot') } } },
+      '/api/v1/slo': { get: { summary: 'Live availability and latency objectives with observation start, window burn rates and alert state', responses: { 200: ok('SLO snapshot', ref('ServiceObjectives')) } } },
       '/api/experiments/jobs': {
         get: {
           summary: 'Newest retained jobs first, without results',
@@ -175,10 +178,7 @@ function describeApi(version: string) {
             { name: 'experimentId', in: 'query', schema: { type: 'string' } },
           ],
           responses: {
-            200: ok('Job summaries', { type: 'object', required: ['jobs', 'nextCursor'], properties: {
-              jobs: { type: 'array', items: { $ref: '#/components/schemas/Job', not: { required: ['result'] } } },
-              nextCursor: { type: ['string', 'null'] },
-            } }),
+            200: ok('Job summaries', ref('JobPage')),
             400: error('Invalid filter or page'),
           },
         },
@@ -187,7 +187,7 @@ function describeApi(version: string) {
           parameters: [{ name: 'Idempotency-Key', in: 'header', schema: { type: 'string', maxLength: 200 } }],
           requestBody: { required: true, content: json({ $ref: '#/components/schemas/ExperimentRequest' }) },
           responses: {
-            202: { ...ok('Accepted', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' }, url: { type: 'string' } } }), headers: { Location: { schema: { type: 'string' } } } },
+            202: { ...ok('Accepted', ref('AcceptedJob')), headers: { Location: { required: true, schema: { type: 'string' } } } },
             400: error('Invalid input'), 404: error('Unknown experiment'), 422: error('Idempotency-Key reused for a different request'), 429: error('Job queue is full'),
           },
         },
@@ -196,13 +196,13 @@ function describeApi(version: string) {
         delete: {
           summary: 'Cancel a queued or running job',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-          responses: { 200: ok('Cancelled', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' } } }),
+          responses: { 200: ok('Cancelled', ref('JobEnvelope')),
             404: error('Unknown or expired job'), 409: error('Already finished') },
         },
         get: {
           summary: 'Job status, queue position and, once finished, the result',
           parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string', format: 'uuid' } }],
-          responses: { 200: ok('The job', { type: 'object', properties: { job: { $ref: '#/components/schemas/Job' } } }), 404: error('Unknown or expired job') },
+          responses: { 200: ok('The job', ref('JobEnvelope')), 404: error('Unknown or expired job') },
         },
       },
       '/api/experiments/events': {
@@ -220,9 +220,9 @@ function describeApi(version: string) {
           responses: { 200: experimentResult, 304: { description: 'Not modified' }, 400: error('Invalid controls'), 404: error('Unknown experiment'), 405: error('Experiment is not deterministic; use POST /api/experiments/run'), ...admission },
         },
       },
-      '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds') } } },
-      '/api/workbench/{id}': { post: { summary: 'Run a calculator', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object' }) }, responses: { 200: ok('Result'), 400: error('Invalid input'), 404: error('Unknown calculator') } } },
-      '/api/workbench/chain': { post: { summary: 'Run up to eight calculators, feeding results into later steps', requestBody: { content: json({ type: 'object', required: ['steps'], properties: { steps: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, inputs: { type: 'object' }, from: { type: 'object', additionalProperties: { type: 'integer' }, description: 'Input key to the zero-based position of an earlier step' } } } } } }) }, responses: { 200: ok('Inputs and result of every step'), 400: error('Invalid step, unit mismatch or cycle') } } },
+      '/api/workbench': { get: { summary: 'Calculator catalog', responses: { 200: ok('Calculators with fields, units and bounds', ref('CalculatorCatalog')) } } },
+      '/api/workbench/{id}': { post: { summary: 'Run a calculator', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object' }) }, responses: { 200: ok('Result', ref('Calculation')), 400: error('Invalid input'), 404: error('Unknown calculator') } } },
+      '/api/workbench/chain': { post: { summary: 'Run up to eight calculators, feeding results into later steps', requestBody: { content: json({ type: 'object', required: ['steps'], properties: { steps: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', required: ['id'], properties: { id: { type: 'string' }, inputs: { type: 'object' }, from: { type: 'object', additionalProperties: { type: 'integer' }, description: 'Input key to the zero-based position of an earlier step' } } } } } }) }, responses: { 200: ok('Inputs and result of every step', ref('CalculationChain')), 400: error('Invalid step, unit mismatch or cycle') } } },
       '/api/workbench/{id}/compare': {
         post: {
           summary: 'Compare alternative values of one calculator input',
@@ -240,37 +240,33 @@ function describeApi(version: string) {
             },
           }) },
           responses: {
-            200: ok('Results in the supplied order with changes relative to the reference', {
-              type: 'object', properties: {
-                id: { type: 'string' }, inputs: { type: 'object' }, field: { type: 'string' },
-                label: { type: 'string' }, unit: { type: 'string' }, reference: { type: 'number' },
-                rows: { type: 'array', items: { type: 'object', properties: {
-                  input: { type: 'number' }, value: { type: 'number' }, delta: { type: 'number' },
-                } } },
-              },
-            }),
+            200: ok('Results in the supplied order with changes relative to the reference', ref('Comparison')),
             400: error('Invalid comparison'), 404: error('Unknown calculator'),
           },
         },
       },
-      '/api/playground': { get: { summary: 'Simulator catalog', responses: { 200: ok('Simulators with operations and defaults') } } },
-      '/api/playground/{id}/replay': { post: { summary: 'Replay simulator commands', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Steps and final state'), 400: error('Invalid transition'), 404: error('Unknown simulator') } } },
-      '/api/playground/{id}/challenge': { post: { summary: 'Check a solution to the simulator\'s challenge', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Whether the goal was reached within the step limit'), 400: error('Invalid transition, or a timeline without the challenge setup'), 404: error('Unknown simulator') } } },
-      '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },
+      '/api/playground': { get: { summary: 'Simulator catalog', responses: { 200: ok('Simulators with operations and defaults', ref('SimulatorCatalog')) } } },
+      '/api/playground/{id}/replay': { post: { summary: 'Replay simulator commands', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Steps and final state', ref('Replay')), 400: error('Invalid transition'), 404: error('Unknown simulator') } } },
+      '/api/playground/{id}/challenge': { post: { summary: 'Check a solution to the simulator\'s challenge', parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }], requestBody: { content: json({ type: 'object', properties: { commands: { type: 'array', maxItems: 60 } } }) }, responses: { 200: ok('Whether the goal was reached within the step limit', ref('ChallengeCheck')), 400: error('Invalid transition, or a timeline without the challenge setup'), 404: error('Unknown simulator') } } },
+      '/api/telemetry/trace': { get: { summary: 'A simulated trace of one order across services', responses: { 200: ok('The spans', ref('SimulatedTrace')) } } },
+      '/problems': { get: { summary: 'What each error type means, as JSON or as a page', responses: { 200: guidance('Every error type', list(ref('ProblemGuidance'))) } } },
+      '/problems/{type}': { get: { summary: 'What one error type means, as JSON or as a page', parameters: [{ name: 'type', in: 'path', required: true, schema: { type: 'string' } }], responses: { 200: guidance('Meaning, likely cause and when to retry', ref('ProblemGuidance')), 404: error('Unknown error type') } } },
+      '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples', ref('ToolCatalog')) } } },
     },
     components: {
       securitySchemes: {
         apiKey: { type: 'http', scheme: 'bearer', description: 'An API key. Its scopes are `read` (list and show), `run` (compute and change) and `operate` (operational detail). The server setting AUTH_MODE decides what works without a key.' },
       },
       schemas: {
-        Error: { type: 'object', required: ['error'], properties: { error: { type: 'string' } } },
+        ...responseSchemas,
         Problem: {
           type: 'object', required: ['type', 'title', 'status', 'detail'],
           properties: { type: { type: 'string' }, title: { type: 'string' }, status: { type: 'integer' }, detail: { type: 'string' }, instance: { type: 'string' }, correlationId: { type: 'string' } },
         },
         OrderStatus: { type: 'string', enum: orderStatuses },
         Order: {
-          type: 'object',
+          type: 'object', additionalProperties: false,
+          required: ['id', 'orderNumber', 'customerName', 'amountMinor', 'currency', 'amount', 'status', 'createdAt'],
           properties: { id: { type: 'string' }, orderNumber: { type: 'integer' }, ...orderFields, status: { $ref: '#/components/schemas/OrderStatus' }, createdAt: { type: 'string', format: 'date-time' } },
         },
         ExperimentRequest: {
@@ -279,27 +275,11 @@ function describeApi(version: string) {
             const fields = experimentFields(definition);
             return {
               if: { properties: { experimentId: { const: definition.id } } },
+              // oxlint-disable-next-line unicorn/no-thenable -- A JSON Schema keyword.
               then: { properties: { params: { propertyNames: fields.length ? { enum: fields } : false } } },
             };
           }),
           properties: { experimentId: { type: 'string', enum: experimentIds }, params: { type: 'object', properties: controlSchemas } },
-        },
-        Job: {
-          type: 'object',
-          properties: {
-            id: { type: 'string', format: 'uuid' }, experimentId: { type: 'string' },
-            status: { type: 'string', enum: ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] },
-            attempts: { type: 'integer', minimum: 0 },
-            nextAttemptAt: { type: ['string', 'null'], format: 'date-time' },
-            progress: { type: ['object', 'null'], properties: { done: { type: 'integer' }, total: { type: 'integer' }, label: { type: 'string' } } },
-            position: { type: ['integer', 'null'] }, params: { type: 'object' }, correlationId: { type: 'string' },
-            createdAt: { type: 'string', format: 'date-time' }, startedAt: { type: ['string', 'null'] }, finishedAt: { type: ['string', 'null'] },
-            cache: { type: ['string', 'null'] }, result: { oneOf: [{ $ref: '#/components/schemas/ExperimentResult' }, { type: 'null' }] }, error: { type: ['string', 'null'] },
-          },
-        },
-        ExperimentResult: {
-          type: 'object', required: ['experimentId', 'executionDurationMs', 'data'],
-          properties: { experimentId: { type: 'string' }, executionDurationMs: { type: 'number' }, data: {} },
         },
       },
     },

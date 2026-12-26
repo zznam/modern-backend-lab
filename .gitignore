@@ -18,3 +18,4 @@ dist/
 /playwright-report-live/
 /test-results-live/
 /test-results/
+coverage/

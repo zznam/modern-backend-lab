@@ -1,0 +1,53 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // Rules that find bugs. Style is left to the author, and there is no formatter.
+  "plugins": ["typescript", "oxc", "unicorn"],
+  "jsPlugins": ["eslint-plugin-no-unsanitized"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true, "reportUnusedDisableDirectives": "error" },
+  "ignorePatterns": ["dist/**", "coverage/**"],
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    // Unnamed leftovers of `const { secret, ...rest }` are how a field is left out.
+    "no-unused-vars": ["error", { "ignoreRestSiblings": true, "argsIgnorePattern": "^_", "varsIgnorePattern": "^_" }],
+    // Arrays of strings sort correctly without a comparison, but it cannot tell when the type is unknown.
+    "typescript/require-array-sort-compare": "off",
+    // Middleware here wraps `res` methods and calls them with the right `this`.
+    "typescript/unbound-method": "off",
+    // Parsers here look for control characters on purpose.
+    "no-control-regex": "off",
+    // Allocating an array of a known length is the point of several labs.
+    "unicorn/no-new-array": "off",
+    // Copies protect the caller's data, and are cheap.
+    "unicorn/no-useless-spread": "off",
+    "unicorn/prefer-string-starts-ends-with": "off"
+  },
+  "overrides": [
+    {
+      "files": ["public/**/*.js"],
+      "rules": {
+        "no-unsanitized/property": "error",
+        "no-unsanitized/method": "error",
+        // Event handlers here show their own failures on the page.
+        "typescript/no-floating-promises": "off",
+        "typescript/no-misused-promises": "off"
+      }
+    },
+    {
+      // Classic scripts share their top-level names with the scripts loaded after them.
+      "files": ["public/{curriculum,journey,quest-*,studio-*}.js"],
+      "rules": { "no-unused-vars": ["error", { "vars": "local", "ignoreRestSiblings": true, "argsIgnorePattern": "^_" }] }
+    },
+    {
+      "files": ["tests/**"],
+      "rules": {
+        "typescript/no-base-to-string": "off",
+        "typescript/restrict-template-expressions": "off",
+        "typescript/no-misused-spread": "off"
+      }
+    }
+  ]
+}

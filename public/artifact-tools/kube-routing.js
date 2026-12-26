@@ -1,5 +1,5 @@
 import { fail } from './model.js';
-import { compileSelector, containers, integer, is, list, lookup, name, ns, object, podSpecs, ref, stringMap } from './kube-reader.js';
+import { compileSelector, containers, integer, is, list, lookup, name, ns, object, podSpecs, stringMap } from './kube-reader.js';
 
 export function serviceRoutes(resources) {
   const workloads = podSpecs(resources).map(w => {

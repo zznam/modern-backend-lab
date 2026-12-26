@@ -145,7 +145,7 @@ export class InMemoryOrderRepositoryAdapter implements OrderRepositoryPort {
 }
 
 export class StripePaymentGatewayAdapter implements PaymentGatewayPort {
-  public async charge(amount: Money, customerId: string): Promise<{ paymentId: string; success: boolean }> {
+  public async charge(_amount: Money, _customerId: string): Promise<{ paymentId: string; success: boolean }> {
     // In real life, calls Stripe SDK. In lab, returns mock transaction ID
     return {
       paymentId: `ch_${Date.now()}_stripe_success`,
