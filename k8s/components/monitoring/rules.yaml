@@ -37,6 +37,7 @@ spec:
           labels:
             severity: page
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabErrorBudgetFastBurn.md
             summary: API is spending its 30-day error budget at least 14.4 times too fast
             description: At this rate 2% of the monthly budget is gone every hour. Check /api/v1/slo, recent deploys and the request_failed logs.
 
@@ -46,6 +47,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabErrorBudgetSlowBurn.md
             summary: API error budget is burning at least 6 times too fast over six hours
 
         - record: backend_lab:api_slow_ratio:rate5m
@@ -70,6 +72,7 @@ spec:
           labels:
             severity: page
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLatencyFastBurn.md
             summary: API latency budget burn exceeds 14.4 times the allowed rate
         - alert: BackendLabLatencySlowBurn
           expr: backend_lab:api_slow_ratio:rate6h > (6 * 0.001) and backend_lab:api_slow_ratio:rate30m > (6 * 0.001)
@@ -77,6 +80,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLatencySlowBurn.md
             summary: API latency budget burn exceeds 6 times the allowed rate
 
     - name: backend-lab-saturation
@@ -87,6 +91,7 @@ spec:
           labels:
             severity: page
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabDown.md
             summary: Prometheus cannot scrape {{ $labels.instance }}
 
         - alert: BackendLabLoadShedding
@@ -95,6 +100,7 @@ spec:
           labels:
             severity: page
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLoadShedding.md
             summary: '{{ $labels.instance }} has been shedding load for five minutes'
             description: Event-loop delay exceeds the shedding threshold. Scale out, or look for CPU-bound work on the main thread.
 
@@ -104,6 +110,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabEventLoopLag.md
             summary: '{{ $labels.instance }} event-loop p99 delay is {{ $value }} ms'
 
         - alert: BackendLabRateLimitSurge
@@ -112,6 +119,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabRateLimitSurge.md
             summary: More than 5 requests per second are being rate limited
             description: A client may be misbehaving or a legitimate integration may need a higher limit.
 
@@ -120,6 +128,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabExperimentTimeouts.md
             summary: Experiments are exceeding their deadline
 
         - alert: BackendLabJobQueueBacklog
@@ -128,6 +137,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabJobQueueBacklog.md
             summary: '{{ $labels.instance }} has a persistent experiment job backlog'
 
     - name: backend-lab-dependencies
@@ -138,6 +148,7 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabRateLimitStoreUnavailable.md
             summary: Redis is unavailable to the rate limiter; each replica is limiting on its own
             description: Limits still apply, but per replica, so the effective cluster-wide limit is multiplied by the replica count.
 
@@ -147,4 +158,5 @@ spec:
           labels:
             severity: ticket
           annotations:
+            runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabTraceExportFailing.md
             summary: Spans are being dropped or rejected by the OTLP collector

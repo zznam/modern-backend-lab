@@ -59,3 +59,13 @@ it('uses every registered metric somewhere outside its definition', () => {
     expect(sources, name).toMatch(new RegExp(`\\b${name}\\.(inc|dec|set|observe|startTimer)\\(`));
   }
 });
+
+it('links every alert to a local recovery guide', () => {
+  const rules = readFileSync(new URL('../infra/prometheus/alerts.yml', import.meta.url), 'utf8');
+  for (const block of rules.split(/- alert: /).slice(1)) {
+    const name = block.split('\n')[0];
+    expect(block).toContain(`runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/${name}.md`);
+    const guide = readFileSync(new URL(`../docs/runbooks/${name}.md`, import.meta.url), 'utf8');
+    for (const heading of ['Diagnose', 'Mitigate', 'Verify recovery']) expect(guide).toContain('## ' + heading);
+  }
+});

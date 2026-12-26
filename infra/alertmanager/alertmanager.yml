@@ -1,0 +1,22 @@
+route:
+  receiver: tickets
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - receiver: pages
+      matchers: ['severity="page"']
+receivers:
+  - name: tickets
+    webhook_configs:
+      - url: http://alert-inbox:8080/tickets
+        send_resolved: true
+  - name: pages
+    webhook_configs:
+      - url: http://alert-inbox:8080/pages
+        send_resolved: true
+# The local stack monitors a single lab. A scrape outage explains dependent symptoms.
+inhibit_rules:
+  - source_matchers: ['alertname="BackendLabDown"']
+    target_matchers: ['alertname=~"BackendLab.+"', 'alertname!="BackendLabDown"']
