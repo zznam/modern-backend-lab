@@ -16,7 +16,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A10-06](#a10-06) | Test in Firefox and Safari's engine | M | None | done [#95](https://github.com/zznam/modern-backend-lab/pull/95) |
 | [A10-07](#a10-07) | Catch performance regressions | M | None | doing, Claude session |
 | [A10-08](#a10-08) | Give the Go companion a real comparison | M | None | done [#88](https://github.com/zznam/modern-backend-lab/pull/88) |
-| [A10-09](#a10-09) | Add a Terraform plan collection | M | None | doing, Claude session |
+| [A10-09](#a10-09) | Add a Terraform plan collection | M | None | review [#138](https://github.com/zznam/modern-backend-lab/pull/138) |
 | [A10-10](#a10-10) | Write the contributor documents (needs owner) | S | None | doing [#96](https://github.com/zznam/modern-backend-lab/pull/96) |
 
 ### A10-01
