@@ -366,6 +366,10 @@ Run the complete local validation gate (typecheck, unit/integration tests, and b
 ```bash
 npm run check
 ```
+
+`npm run lint` runs [Oxlint](https://oxc.rs) with rules that find bugs, such as a forgotten `await` or HTML built from unescaped values. It does not check formatting. A justified exception needs a comment with the reason: `// oxlint-disable-next-line <rule> -- <reason>`.
+
+`npm run test:coverage` measures coverage and fails when a folder drops below its number in `vitest.config.ts`. Those numbers assume that `TEST_DATABASE_URL` and `TEST_REDIS_URL` are set. `node scripts/coverage-report.mjs` then lists the least covered files.
 The HTTP integration suite starts an ephemeral local server and runs every dashboard module, custom advanced scenarios, order creation/replay, input rejection, metrics, readiness, and WebSocket echo. The local DOM suite tests search, combined filters, paths, completion persistence, deep links, prerequisite navigation, keyboard tabs, result rendering, stale responses, and storage failure using Happy DOM with external resources and network requests disabled/mocked. These DOM tests do not replace visual checks in a real browser. The memory-leak module intentionally emits a `MaxListenersExceededWarning` before cleaning up its listeners.
 
 Run the real browser E2E suite after installing Chromium once:

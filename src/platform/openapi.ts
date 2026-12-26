@@ -279,6 +279,7 @@ function describeApi(version: string) {
             const fields = experimentFields(definition);
             return {
               if: { properties: { experimentId: { const: definition.id } } },
+              // oxlint-disable-next-line unicorn/no-thenable -- A JSON Schema keyword.
               then: { properties: { params: { propertyNames: fields.length ? { enum: fields } : false } } },
             };
           }),

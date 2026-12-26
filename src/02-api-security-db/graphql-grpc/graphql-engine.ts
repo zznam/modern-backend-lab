@@ -39,7 +39,8 @@ export class DataLoaderSimulator<K, V> {
       if (!this.scheduled) {
         this.scheduled = true;
         // Schedule batch dispatch on next microtask tick
-        queueMicrotask(() => this.dispatchBatch());
+        // dispatchBatch() passes every failure to the callers waiting in the queue.
+        queueMicrotask(() => void this.dispatchBatch());
       }
     });
   }
@@ -58,7 +59,7 @@ export class DataLoaderSimulator<K, V> {
           this.cache.set(item.key, val);
           item.resolve(val);
         } else {
-          item.reject(new Error(`Not found for key: ${item.key}`));
+          item.reject(new Error(`Not found for key: ${String(item.key)}`));
         }
       }
     } catch (err) {

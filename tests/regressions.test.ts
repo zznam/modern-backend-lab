@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import jwt from 'jsonwebtoken';
 import { AuthService } from '../src/02-api-security-db/auth-security/auth-service.js';
 import { OrderDatabase } from '../src/02-api-security-db/rest-standards/rest-controller.js';
-import { hashPayload, IdempotencyStore } from '../src/02-api-security-db/rest-standards/idempotency.js';
+import { hashPayload } from '../src/02-api-security-db/rest-standards/idempotency.js';
 import { AcidSimulator } from '../src/02-api-security-db/rdbms-acid/acid-transactions.js';
 import { RedisEngineSimulator, InvertedIndexSearchEngine } from '../src/02-api-security-db/polyglot-storage/polyglot-manager.js';
 import { GracefulShutdownCoordinator } from '../src/04-devops-reliability/resilience/graceful-shutdown.js';
@@ -127,7 +127,6 @@ describe('Correctness regressions', () => {
     expect(b.count()).toBe(10001);
   });
   it('hashes equivalent JSON objects independently of property order', () => {
-    const store = new IdempotencyStore();
     expect(hashPayload({ a: { b: 1, c: 2 }, d: [1, 2] })).toBe(hashPayload({ d: [1, 2], a: { c: 2, b: 1 } }));
   });
   it.each([-1, 0, NaN, Infinity])('rejects an invalid transfer amount %s without mutation', async amount => {

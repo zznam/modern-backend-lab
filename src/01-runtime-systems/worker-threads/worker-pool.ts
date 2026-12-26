@@ -37,7 +37,6 @@ export async function measureEventLoopLag(durationMs: number): Promise<number> {
     const start = performance.now();
     const interval = 10;
     let maxLag = 0;
-    let checks = 0;
     let prev = start;
 
     const timer = setInterval(() => {
@@ -45,7 +44,6 @@ export async function measureEventLoopLag(durationMs: number): Promise<number> {
       const delay = now - prev - interval;
       if (delay > maxLag) maxLag = delay;
       prev = now;
-      checks++;
 
       if (now - start >= durationMs) {
         clearInterval(timer);

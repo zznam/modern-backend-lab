@@ -68,7 +68,7 @@ export class DualModePostgresAdapter {
         // emits its own event, and without a listener that would end the process.
         this.pool.on('error', () => {});
         this.pool.on('connect', client => client.on('error', () => {}));
-      } catch (err) {
+      } catch {
         this.pool = null;
       }
     }
@@ -351,7 +351,7 @@ export class DualModeRedisAdapter {
     this.inMemoryFallback.set(key, JSON.parse(serialized), ttlSeconds);
   }
 
-  public async get(key: string): Promise<any | null> {
+  public async get(key: string): Promise<any> {
     if (this.redisUrl) return this.live(async client => {
       const raw = await client.get(key);
       if (raw === null) return null;

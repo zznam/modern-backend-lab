@@ -335,6 +335,7 @@ class LearningJourney {
       const element = document.getElementById(id);
       if (element.textContent !== String(value)) element.textContent = String(value);
     };
+    // oxlint-disable-next-line no-unsanitized/property -- Callers escape what the learner typed.
     const html = (id, value) => { document.getElementById(id).innerHTML = value; };
     const escape = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
     const xp = this.state.runs.length * 20 + this.completed.size * 50 + this.bonusXP() + (this.quest?.xp() || 0);

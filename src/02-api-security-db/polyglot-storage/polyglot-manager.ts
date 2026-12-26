@@ -67,7 +67,7 @@ export class RedisEngineSimulator {
     this.kv.set(key, { value, expiresAt });
   }
 
-  public get(key: string): any | null {
+  public get(key: string): any {
     const item = this.kv.get(key);
     if (!item) return null;
     if (item.expiresAt && item.expiresAt <= Date.now()) {

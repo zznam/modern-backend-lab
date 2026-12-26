@@ -23,6 +23,7 @@
   function labelSelects() { document.querySelectorAll('label > select').forEach(select => { select.setAttribute('aria-label', [...select.parentElement.childNodes].filter(node => node.nodeType === 3).map(node => node.textContent).join('').trim()); }); }
   /** Long lines scroll sideways, which the keyboard can only do inside a focused element. */
   const scrollable = 'tabindex="0" role="group" aria-label="Data"';
+  // oxlint-disable-next-line no-unsanitized/property -- Callers pass stored text through esc().
   function dialog(title, body) { $('#dialog-title').textContent = title; $('#dialog-content').innerHTML = body; $('#dialog-error').textContent = ''; labelSelects(); if (!$('#studio-dialog').open) $('#studio-dialog').showModal(); }
   function applySettings() { const s = store.state.settings; for (const key of ['theme', 'density', 'text', 'motion']) document.documentElement.dataset[key] = s[key]; $('#storage-warning').textContent = store.storageError; }
   function toolbar() {
@@ -32,10 +33,14 @@
   function render() {
     applySettings();
     $('#studio-title').textContent = names[view]; document.title = `${names[view]} · Study studio`;
+    // oxlint-disable-next-line no-unsanitized/property -- Constants, and counts.
     $('#studio-nav').innerHTML = Object.entries(names).map(([id, label]) => `<a href="#${id}" ${view === id ? 'aria-current="page"' : ''}>${label}</a>`).join('');
+    // oxlint-disable-next-line no-unsanitized/property -- Constants only.
     $('#studio-actions').innerHTML = `${editable.includes(view) ? button('new','Create new','', 'class="primary"') : ''}${[...editable,'runs','exams'].includes(view) ? button('export','Export JSON') : ''}${['notes','plans','decisions','snippets'].includes(view) ? button('markdown','Export Markdown') : ''}${view === 'runs' ? button('csv','Export CSV') : ''}${['scenarios','cards'].includes(view) ? button('import','Import') : ''}${view === 'cards' ? button('review','Review due cards','', 'class="primary"') : ''}`;
+    // oxlint-disable-next-line no-unsanitized/property -- toolbar() uses esc().
     $('#studio-filters').innerHTML = toolbar();
     const renderers = { overview: overviewView, runs: runsView, library: libraryView, exams: examsView, insights: insightsView, settings: settingsView };
+    // oxlint-disable-next-line no-unsanitized/property -- Views pass stored text through esc().
     $('#studio-content').innerHTML = renderers[view] ? renderers[view]() : collectionView();
     labelSelects();
   }

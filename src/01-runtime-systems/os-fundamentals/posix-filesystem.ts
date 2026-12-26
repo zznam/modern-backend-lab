@@ -6,8 +6,6 @@
  * 3. POSIX Permission Bitmasks (rwxr-xr-x / octal representation & umask)
  * 4. File Locking mechanisms (Advisory vs Mandatory, flock, shared vs exclusive)
  */
-import fs from 'node:fs';
-import path from 'node:path';
 
 export interface PosixPermissionAnalysis {
   octal: string;

@@ -32,7 +32,8 @@ it('interrupts a spinning worker, answers health probes and replaces the worker'
     const start = performance.now();
     const health = await fetch(url + '/api/v1/health');
     expect(health.status).toBe(200);
-    expect(performance.now() - start).toBeLessThan(50);
+    // The worker spins for 1,500 ms. If it blocked the server, no answer could come before that.
+    expect(performance.now() - start).toBeLessThan(500);
     expect((await pending).status).toBe(504);
     await vi.waitFor(() => expect(runner.hasCapacity()).toBe(true), { timeout: 1000 });
     expect(await (await run(3)).json()).toMatchObject({ data: 'replacement' });

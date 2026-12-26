@@ -74,7 +74,7 @@ export async function runEventLoopExperiment(): Promise<{
     });
 
     // Microtask: Promise resolution
-    Promise.resolve().then(() => {
+    void Promise.resolve().then(() => {
       record(
         'Promise Microtask Queue',
         'microtask',

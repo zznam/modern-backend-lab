@@ -715,6 +715,7 @@ function selectExperiment(key, updateHash = true) {
   document.getElementById('manual-link').hidden = true;
   document.getElementById('copy-settings').hidden = !cfg.getParams;
   document.getElementById('quest-lab-feedback').textContent = '';
+  // oxlint-disable-next-line no-unsanitized/property -- Built in this file and curriculum.js.
   controlsContainer.innerHTML = cfg.controlsHtml || '<span class="no-parameters">No custom parameters required for this experiment.</span>';
   if (cfg.controlsHtml) {
     controlsContainer.insertAdjacentHTML('beforeend', '<button type="button" class="reset-params-btn" id="reset-params-btn" title="Reset parameters to initial defaults">Reset parameters</button>');
@@ -739,6 +740,7 @@ function selectExperiment(key, updateHash = true) {
     boundVoters();
   }
   scenarioContainer.hidden = !cfg.scenarios;
+  // oxlint-disable-next-line no-unsanitized/property -- Two constants.
   scenarioContainer.innerHTML = cfg.scenarios
     ? '<div class="scenario-heading"><h3>Explore a scenario</h3><span>Apply settings, predict, then run.</span></div><div class="scenario-buttons"></div><p id="scenario-expectation" role="status" aria-live="polite"></p>'
     : '';
@@ -749,7 +751,9 @@ function selectExperiment(key, updateHash = true) {
     return button;
   }));
   updateScenarioSelection();
+  // oxlint-disable-next-line no-unsanitized/property -- Text from curriculum.js and this file.
   docArchitecture.innerHTML = cfg.architecture;
+  // oxlint-disable-next-line no-unsanitized/property -- Text from curriculum.js and this file.
   docProduction.innerHTML = cfg.production;
   document.getElementById('doc-challenge').replaceChildren(
     make('h4', { textContent: 'Try it yourself' }),
@@ -961,7 +965,9 @@ async function executeExperiment(id) {
     execStatus.style.color = 'var(--accent-green)';
     jsonOutput.textContent = JSON.stringify(res, null, 2);
     if (result) {
+      // oxlint-disable-next-line no-unsanitized/property -- The html tag in renderers/html.js escapes every value.
       metricsGrid.innerHTML = result.metrics;
+      // oxlint-disable-next-line no-unsanitized/property -- The html tag in renderers/html.js escapes every value.
       stageViewport.innerHTML = result.stage;
     } else stageViewport.textContent = 'The run succeeded, but its view could not be loaded. See the JSON Result Payload tab, or reload the page.';
     if (result && ADVANCED_TOPICS[key]) {
@@ -969,6 +975,7 @@ async function executeExperiment(id) {
       const comparison = document.createElement('section');
       comparison.className = 'run-comparison';
       comparison.setAttribute('aria-label', 'Run comparison');
+      // oxlint-disable-next-line no-unsanitized/property -- The html tag in renderers/html.js escapes every value.
       comparison.innerHTML = renderers.renderComparison(previousRuns.get(key), snapshot);
       stageViewport.querySelector('.result-summary').after(comparison);
       previousRuns.set(key, snapshot);

@@ -82,6 +82,9 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
       - name: TypeScript Typecheck
         run: npm run typecheck
 
@@ -90,10 +93,21 @@ jobs:
         run: npm audit --audit-level=high
 
       - name: Run Vitest Suite (Unit, Integration, Contract)
-        run: npm run test
+        run: npm run test:coverage
         env:
           TEST_DATABASE_URL: postgresql://lab_user:lab_password@127.0.0.1:5432/mastery_test
           TEST_REDIS_URL: redis://127.0.0.1:6379
+
+      - name: Report coverage
+        if: always()
+        run: node scripts/coverage-report.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: ignore
 
       - name: Setup Go (Companion Concurrency Suite)
         if: steps.changes.outputs.go == 'true'

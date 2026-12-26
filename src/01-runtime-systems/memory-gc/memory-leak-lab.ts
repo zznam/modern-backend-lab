@@ -80,6 +80,7 @@ export class MemoryLeakSimulator {
   public simulateClosureScopeLeak(iterations: number = 1000): void {
     for (let i = 0; i < iterations; i++) {
       const originalRoot = this.unusedClosureRoot;
+      // oxlint-disable-next-line no-unused-vars -- The unused closure is what causes the leak shown here.
       const unused = () => {
         if (originalRoot) console.log('held');
       };

@@ -1,18 +1,17 @@
 import { describe, it, expect } from 'vitest';
 import { setupCleanArchitectureLab, Money } from '../src/03-architecture-distributed/clean-architecture/clean-architecture.js';
-import { getArchitecturePatternsMatrix } from '../src/03-architecture-distributed/system-patterns/architecture-comparison.js';
 import { MessageBrokerSimulator } from '../src/03-architecture-distributed/event-driven-broker/message-broker.js';
 import { TransactionalOutboxService } from '../src/03-architecture-distributed/distributed-tx/outbox-pattern.js';
 import { OrderSagaOrchestrator } from '../src/03-architecture-distributed/distributed-tx/saga-pattern.js';
 import { CachingEngineLab } from '../src/03-architecture-distributed/caching-strategies/caching-engine.js';
 import { CapClusterSimulator } from '../src/03-architecture-distributed/distributed-theory/cap-theorem.js';
 import { VectorClock, PNCounter } from '../src/03-architecture-distributed/distributed-theory/eventual-consistency.js';
-import { ConsistentHashRing, compareModuloVsConsistentHashing } from '../src/03-architecture-distributed/distributed-theory/consistent-hashing.js';
+import { compareModuloVsConsistentHashing } from '../src/03-architecture-distributed/distributed-theory/consistent-hashing.js';
 
 describe('Pillar 3: Software Architecture & Distributed Systems', () => {
   describe('Clean Architecture & Hexagonal Ports/Adapters', () => {
     it('Decouples domain business rules and executes order use case through DI container', async () => {
-      const { container, useCase, repo, publisher } = setupCleanArchitectureLab();
+      const { useCase, repo, publisher } = setupCleanArchitectureLab();
       const res = await useCase.execute({ orderId: 'ord_100', customerId: 'cust_abc', amount: 250 });
 
       expect(res.orderId).toBe('ord_100');
@@ -56,6 +55,7 @@ describe('Pillar 3: Software Architecture & Distributed Systems', () => {
 
       const res3 = await broker.processNext('test-topic');
       expect(res3?.action).toBe('DEAD_LETTER');
+      expect(failureCount).toBe(2);
 
       expect(broker.getDlqMessages()).toHaveLength(1);
     });

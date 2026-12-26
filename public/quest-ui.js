@@ -15,6 +15,7 @@ class QuestHub {
     this.disclosureState = new Map();
     this.resetPending = false;
     this.month = this.localMonth();
+    // oxlint-disable-next-line no-unsanitized/property -- Constants only.
     this.root.innerHTML = `<div class="qh-header"><div><span class="eyebrow">Make progress your own</span><h3 id="quest-hub-title" tabindex="-1">Quest hub</h3><p>Small challenges. Useful practice. A journey that belongs to you.</p></div><div class="qh-wallet" aria-label="Your quest coins"><span aria-hidden="true">✦</span> <strong data-qh-wallet>0</strong><span>coins</span></div></div>
       <div class="qh-tabs" role="tablist" aria-label="Quest hub sections">${[['overview', 'Overview'], ['campaigns', 'Campaigns'], ['knowledge', 'Knowledge'], ['practice', 'Practice'], ['profile', 'Profile'], ['progress', 'Progress']].map(([id, label]) => `<button type="button" role="tab" id="qh-tab-${id}" aria-controls="qh-panel" aria-selected="${id === this.tab}" tabindex="${id === this.tab ? 0 : -1}" data-qh-tab="${id}">${label}</button>`).join('')}</div>
       <p class="qh-status" role="status" aria-live="polite" aria-atomic="true"></p><div id="qh-panel" class="qh-panel" role="tabpanel" aria-labelledby="qh-tab-overview" tabindex="0"></div>`;
@@ -90,6 +91,7 @@ class QuestHub {
     });
     panel.setAttribute('aria-labelledby', `qh-tab-${this.tab}`);
     const html = this[`${this.tab}View`]();
+    // oxlint-disable-next-line no-unsanitized/property -- Sections pass stored text through this.escape().
     if (panel.innerHTML !== html) panel.innerHTML = html;
     panel.querySelectorAll('details[data-qh-details]').forEach(details => {
       details.open = this.disclosureState.get(details.dataset.qhDetails) === true;

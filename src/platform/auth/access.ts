@@ -26,7 +26,6 @@ export interface Access {
 }
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express { interface Locals { access?: Access; audit?: (event: AuditEvent, outcome: string) => void } }
 }
 

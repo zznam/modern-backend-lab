@@ -6,7 +6,6 @@
  * 3. PKI Certificate Chain verification (Root CA -> Intermediate -> Leaf)
  * 4. Mutual TLS (mTLS) for Zero-Trust microservice mesh
  */
-import tls from 'node:tls';
 import crypto from 'node:crypto';
 
 export interface TlsHandshakeStep {
