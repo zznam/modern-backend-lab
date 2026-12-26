@@ -1,6 +1,6 @@
 # Signed releases
 
-Publishing is off by default. The owner must first approve the package destination, its visibility and public signing records. Setting the repository variable `PUBLISH_SIGNED_IMAGES` to `true` opts in for subsequent successful main push runs of the Modern Backend CI/CD Pipeline. Remove the variable to stop new releases.
+The owner enabled publishing for this repository by setting `PUBLISH_SIGNED_IMAGES` to `true`. A successful main push run of the Modern Backend CI/CD Pipeline triggers publication. Forks default to publishing disabled. Remove the variable to stop new releases.
 
 Changes to the release workflow exercise the build with read-only access on pull requests. The build produces a single OCI index, including amd64, arm64, BuildKit provenance and SBOM attestations. Both platform images must pass the existing critical-finding policy and readiness checks. Only the publication job receives package-write and OIDC permissions. It checks the archive again before login, copies the index without rewriting digests, verifies remote bytes and uses the workflow identity to sign the immutable reference. A failed signing step can leave an unsigned commit tag in GHCR. Only deploy a digest that passes verification.
 
