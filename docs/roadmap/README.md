@@ -97,7 +97,7 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Integration status
 
-**All 100 roadmap items are complete.** The area tables link each update to its pull requests. The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) includes the [approved MIT license](https://github.com/zznam/modern-backend-lab/pull/147) with the notice `Copyright (c) 2026 Modern Backend Lab contributors`.
+**All 100 roadmap items are complete.** The area tables link each update to its pull requests. The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) includes the [approved MIT license](https://github.com/zznam/modern-backend-lab/pull/147) with the notice `Copyright (c) 2026 zznam`.
 
 ### Release and reporting
 
