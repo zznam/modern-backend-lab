@@ -325,7 +325,11 @@ You can run any experiment or benchmark headless directly from your terminal:
 # Interactive menu:
 npm run lab
 
-# Or run a specific experiment directly:
+# List every registered lab, then run by ID with validated controls.
+npm run lab -- --list
+npm run --silent lab -- replication-quorums --param readQuorum=2 --json
+
+# Original menu numbers remain available:
 npm run lab 6    # Concurrency Race Condition (No Lock vs Pessimistic vs Optimistic)
 npm run lab 9    # Cache Stampede Singleflight Benchmark
 npm run lab 10   # Saga Distributed Transaction Rollback Simulation
@@ -350,6 +354,8 @@ npm run lab 28   # Cache Eviction Under Skew (LRU, LFU, FIFO)
 npm run lab 29   # Write-Ahead Log Durability & Group Commit
 npm run lab merkle-anti-entropy   # Dashboard lab ids work too (case-insensitive)
 ```
+
+Use repeated `--param name=value` arguments. Pass structured contexts as quoted JSON. Use `--silent` with npm to leave stdout clean for JSON consumers. Invalid input exits with code 2 and a failed experiment with code 1. As with the dashboard, storage labs can write data when database URLs are configured. Use disposable services or unset both URLs for in-memory runs.
 
 ### 3. Run the Automated Test Suite
 Run the complete local validation gate (typecheck, unit/integration tests, and build):
