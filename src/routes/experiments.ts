@@ -3,6 +3,7 @@ import express, { type Request } from 'express';
 import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, queryInteger, stringInput, integerInput, objectInput } from '../http-validation.js';
 import { ContextLogger } from '../04-devops-reliability/observability/logger.js';
 import { httpRequestsRejectedTotal } from '../04-devops-reliability/observability/metrics.js';
+import { withActiveSpan } from '../platform/storage-spans.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 import { sendProblem, type ProblemType } from '../platform/problem-details.js';
 import { SpanKind, SpanStatus, nowUnixNano } from '../platform/otlp-exporter.js';
@@ -61,13 +62,16 @@ export function experimentsRouter(runtime: AppRuntime) {
     const context = {
       correlationId, traceId: trace?.traceId, traceExported: Boolean(traceExporter && trace?.sampled), signal: controller.signal,
     };
-    const outcome = await (sweep
+    const start = () => sweep
       ? experimentRunner.sweep(definition, sweep.control, sweep.points, context)
-      : experimentRunner.run(definition, params, context)).finally(() => res.off('close', disconnect));
+      : experimentRunner.run(definition, params, context);
+    // Chosen before the run, so that database calls made during it can name it as their parent.
+    const spanId = DistributedTracer.generateSpanId();
+    const outcome = await (traceExporter && trace ? withActiveSpan({ ...trace, spanId }, start) : start()).finally(() => res.off('close', disconnect));
     if (traceExporter && trace) {
       trace.children.push({
         traceState: trace.traceState,
-        traceId: trace.traceId, spanId: DistributedTracer.generateSpanId(), parentSpanId: trace.spanId,
+        traceId: trace.traceId, spanId, parentSpanId: trace.spanId,
         name: `experiment ${definition.id}`, kind: SpanKind.INTERNAL, startTimeUnixNano: spanStart, endTimeUnixNano: nowUnixNano(),
         attributes: { 'experiment.id': definition.id, 'experiment.outcome': outcome.kind, 'experiment.cache': outcome.kind === 'ok' ? outcome.cache : undefined },
         status: outcome.kind === 'ok' ? SpanStatus.OK : outcome.kind === 'busy' ? SpanStatus.UNSET : SpanStatus.ERROR,

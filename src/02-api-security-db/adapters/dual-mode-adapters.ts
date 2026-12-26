@@ -13,6 +13,7 @@ import { runIsolationAnomalies, type LevelResult } from '../rdbms-acid/isolation
 import { CircuitBreaker, CircuitOpenError } from '../../04-devops-reliability/resilience/circuit-breaker.js';
 import { migrate, MigrationHistoryError } from '../../storage/migrate.js';
 import { DatabaseUnavailableError, isDatabaseUnavailable, isPoolExhausted } from '../../storage/postgres-errors.js';
+import { traceCommands, traceStatements } from '../../platform/storage-spans.js';
 import { readStorageSettings, type StorageSettings } from '../../storage/settings.js';
 
 export interface AdapterHealthStatus {
@@ -68,6 +69,7 @@ export class DualModePostgresAdapter {
         // emits its own event, and without a listener that would end the process.
         this.pool.on('error', () => {});
         this.pool.on('connect', client => client.on('error', () => {}));
+        traceStatements(this.pool);
       } catch {
         this.pool = null;
       }
@@ -286,6 +288,7 @@ export class DualModeRedisAdapter {
         });
         // Callers see the failure on their own command; without a listener the client would log each retry.
         this.client.on('error', () => {});
+        traceCommands(this.client);
       } catch {
         this.client = null;
       }
