@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
-const manifest = readFileSync(new URL('../k8s/services-and-ingress.yaml', import.meta.url), 'utf8');
+const manifest = readFileSync(new URL('../k8s/overlays/local/secret.yaml', import.meta.url), 'utf8');
 const secret = manifest.split(/^---$/m).find(document => /^kind: Secret$/m.test(document)) ?? '';
 
 describe('Kubernetes secret template', () => {

@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { createRuntime } from '../src/app-runtime.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { experimentsRouter } from '../src/routes/experiments.js';
+import { identifyCaller } from '../src/platform/auth/access.js';
 import { healthRouter } from '../src/routes/health.js';
 import { ExperimentRunner } from '../src/experiments/runner.js';
 import { EXPERIMENTS } from '../src/experiments/registry.js';
@@ -14,7 +15,7 @@ it('interrupts a spinning worker, answers health probes and replaces the worker'
   const runtime = createRuntime(config, {});
   const runner = new ExperimentRunner({ ...config.experiments, workerEntry: new URL('./fixtures/spinning-worker.mjs', import.meta.url) });
   const deps = { ...runtime, experimentRunner: runner };
-  const server = express().use(express.json(), experimentsRouter(deps), healthRouter(deps)).listen(0, '127.0.0.1');
+  const server = express().use(express.json(), identifyCaller(runtime.authenticate), experimentsRouter(deps), healthRouter(deps, () => [])).listen(0, '127.0.0.1');
   const channel = new BroadcastChannel('lab-spin-start');
   try {
     await once(server, 'listening');

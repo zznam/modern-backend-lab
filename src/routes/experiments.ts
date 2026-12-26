@@ -1,4 +1,4 @@
-import { apiRoutes } from './api-routes.js';
+import { apiRoutes, RUN_COST, SWEEP_COST } from './api-routes.js';
 import express, { type Request } from 'express';
 import { experimentControls, experimentInput, EXPERIMENT_PARAM_BOUNDS, InputError, knownKeys, queryInteger, stringInput, integerInput, objectInput } from '../http-validation.js';
 import { ContextLogger } from '../04-devops-reliability/observability/logger.js';
@@ -14,13 +14,13 @@ export function experimentsRouter(runtime: AppRuntime) {
   const router = apiRoutes();
   const { config, traceExporter, experimentRunner } = runtime;
   // Numeric control bounds the dispatcher enforces, so clients can validate before submitting.
-  router.get('/api/experiments/controls', (req, res) => {
+  router.get('/api/experiments/controls', 'read', (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({ params: experimentControls() });
   });
 
   // The catalog is generated from the registry the dispatcher uses, so it cannot drift from it.
-  router.get('/api/experiments', (req, res) => {
+  router.get('/api/experiments', 'read', (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json({
       tracks: TRACKS,
@@ -40,7 +40,7 @@ export function experimentsRouter(runtime: AppRuntime) {
     });
   });
 
-  router.get('/api/experiments/history', (req, res) => {
+  router.get('/api/experiments/history', 'read', (req, res) => {
     knownKeys(req.query, 'history query', ['limit']);
     const limit = queryInteger(req.query.limit, 'limit', 50, 1, config.experiments.historySize);
     res.setHeader('Cache-Control', 'no-store');
@@ -89,12 +89,13 @@ export function experimentsRouter(runtime: AppRuntime) {
       case 'ok':
         res.setHeader('X-Cache', outcome.cache);
         if (definition.deterministic) res.setHeader('ETag', outcome.etag);
-        if (cacheable) res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
+        // A shared cache must not hand a result to callers without a key.
+        if (cacheable) res.setHeader('Cache-Control', `${config.auth.mode === 'required' ? 'private' : 'public'}, max-age=86400, immutable`);
         return res.json(outcome.body);
     }
   }
 
-  router.post('/api/experiments/sweeps', async (req, res) => {
+  router.post('/api/experiments/sweeps', 'run', async (req, res) => {
     const body = objectInput(req.body, 'request');
     knownKeys(body, 'request', ['experimentId', 'control', 'start', 'end', 'step', 'params']);
     const experimentId = stringInput(body.experimentId, 'experimentId', 80);
@@ -118,16 +119,16 @@ export function experimentsRouter(runtime: AppRuntime) {
     const points = Array.from({ length: intervals + 1 }, (_, i) =>
       experimentInput({ experimentId, params: { ...params, [control]: start + step * i } }, fieldsForExperiment).params);
     await respondWithRun(req, res, experimentId, params, false, { control, points });
-  });
+  }, SWEEP_COST);
 
-  router.post('/api/experiments/run', async (req, res) => {
+  router.post('/api/experiments/run', 'run', async (req, res) => {
     const { experimentId, params } = experimentInput(req.body, fieldsForExperiment);
     await respondWithRun(req, res, experimentId, params, false);
-  });
+  }, RUN_COST);
 
   // Deterministic results are pure functions of their controls, so they are safe to serve over GET
   // and cache in browsers and CDNs. Experiments with side effects stay POST-only.
-  router.get('/api/experiments/:id/result', async (req, res) => {
+  router.get('/api/experiments/:id/result', 'run', async (req, res) => {
     const definition = findExperiment(req.params.id);
     if (!definition) return sendProblem(req, res, 404, 'not-found', `Unknown experimentId: ${req.params.id}`);
     if (!definition.deterministic) {
@@ -142,6 +143,6 @@ export function experimentsRouter(runtime: AppRuntime) {
     }
     const validated = experimentInput({ experimentId: definition.id, params }, fieldsForExperiment);
     await respondWithRun(req, res, definition.id, validated.params, true);
-  });
+  }, RUN_COST);
   return router.build();
 }

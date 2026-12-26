@@ -49,7 +49,7 @@ test('resumes exams after reload, scores submissions, shows explanations and ret
   await page.getByRole('button',{name:'Review answers'}).click();await expect(page.getByRole('dialog')).toContainText('Correct answer:');await page.getByRole('button',{name:'Close dialog'}).click();await page.getByRole('button',{name:'Retry missed questions'}).click();await expect(page.locator('#exam-question')).toBeVisible();
 });
 
-test('backs up and previews restores, respects preferences, and avoids narrow-layout overflow',async({page})=>{
+test('backs up and previews restores, respects preferences, and avoids narrow-layout overflow', { tag: '@engines' }, async({page})=>{
   await open(page,'notes');await create(page,'Backup evidence',{'Research note':'Keep this private.'});
   await open(page,'settings');await page.getByLabel('Theme',{exact:true}).selectOption('light');await page.getByLabel('Text size').selectOption('large');await page.getByRole('button',{name:'Save preferences'}).click();await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   const download=page.waitForEvent('download');await page.getByRole('button',{name:'Download full backup'}).click();const backup=await download;const path=await backup.path();
@@ -59,7 +59,11 @@ test('backs up and previews restores, respects preferences, and avoids narrow-la
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await expect(page.getByRole('link',{name:'Skip to workspace'})).not.toBeInViewport();
   await page.evaluate(()=>scrollTo(0,0));
-  await page.screenshot({path:`/tmp/backend-studio-${test.info().project.name}.png`,fullPage:true});
+  // Playwright injects inline styles during WebKit screenshots, which the
+  // site's CSP blocks. Keep layout assertions and automatic failure captures.
+  if (test.info().project.name !== 'webkit') {
+    await page.screenshot({path:`/tmp/backend-studio-${test.info().project.name}.png`,fullPage:true});
+  }
 });
 
 test('loads Studio settings atomically, preserves zero and ignores stale handoffs', async ({ page }) => {

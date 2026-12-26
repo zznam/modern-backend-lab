@@ -11,6 +11,7 @@ for (const cancel of [false, true]) {
     const { loadRuntimeConfig } = await import('../../dist/platform/config.js');
     const { experimentsRouter } = await import('../../dist/routes/experiments.js');
     const { jobsRouter } = await import('../../dist/routes/jobs.js');
+    const { identifyCaller } = await import('../../dist/platform/auth/access.js');
     const runtime = createRuntime(loadRuntimeConfig({ NODE_ENV: 'test' }), {});
     let release;
     const gate = new Promise(resolve => { release = resolve; });
@@ -18,7 +19,7 @@ for (const cancel of [false, true]) {
       id: 'held', controls: [], deterministic: false, run: () => gate,
     }, {}, { correlationId: 'test' });
     const slots = [busy(), busy()];
-    const server = express().use(express.json(), experimentsRouter(runtime), jobsRouter(runtime)).listen(0, '127.0.0.1');
+    const server = express().use(express.json(), identifyCaller(runtime.authenticate), experimentsRouter(runtime), jobsRouter(runtime)).listen(0, '127.0.0.1');
     try {
       await once(server, 'listening');
       await page.route('**/api/experiments/**', async route => {

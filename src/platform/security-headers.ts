@@ -21,6 +21,8 @@ export const CONTENT_SECURITY_POLICY = [
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
+  // Deprecated in favor of report-to, but the only form that every browser supports.
+  'report-uri /api/csp-reports',
 ].join('; ');
 
 export const SECURITY_HEADERS = {

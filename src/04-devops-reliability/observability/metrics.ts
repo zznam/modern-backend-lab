@@ -87,6 +87,13 @@ export function scrapeRegistry(useOpenMetrics: boolean) {
 }
 
 // 5. Counter: requests refused before reaching a route, by reason
+export const cspViolationsTotal = new client.Counter({
+  name: 'csp_violations_total',
+  help: 'Content Security Policy violations that browsers reported, tagged by directive',
+  labelNames: ['directive'],
+  registers: [metricsRegistry],
+});
+
 export const httpRequestsRejectedTotal = new client.Counter({
   name: 'http_requests_rejected_total',
   help: 'Requests refused by admission control, tagged by reason',

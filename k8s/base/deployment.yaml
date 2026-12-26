@@ -47,7 +47,7 @@ spec:
               app: modern-backend-lab
       containers:
         - name: app
-          image: modern-backend-lab:latest
+          image: modern-backend-lab:local
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

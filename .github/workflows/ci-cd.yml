@@ -24,8 +24,8 @@ jobs:
   # ========================================================
   # Stage 1: Typecheck, Audit & Automated Testing (Unit, Integration, Contract)
   # ========================================================
-  test:
-    name: Typecheck & Test Suite
+  live-test:
+    name: Node 22 with PostgreSQL and Redis
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -70,7 +70,7 @@ jobs:
           }
           ci=.github/workflows/ci-cd.yml
           select_check dependencies "$ci" package.json package-lock.json
-          select_check go "$ci" src/companion-go
+          select_check go "$ci" src/companion-go scripts/compare-go.mjs src/01-runtime-systems/worker-threads src/04-devops-reliability/resilience/rate-limiter.ts
           select_check container "$ci" Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
 
       - name: Setup Node.js 22
@@ -104,7 +104,67 @@ jobs:
 
       - name: Run Go Concurrency Benchmark
         if: steps.changes.outputs.go == 'true'
-        run: npm run bench:go
+        run: |
+          (cd src/companion-go && go vet ./... && go test -race ./...)
+          npm run compare:go
+          npm run bench:go
+
+  browser-engines:
+    name: Firefox and WebKit journeys
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps firefox webkit
+      - run: npm run test:e2e
+        env:
+          E2E_ENGINES: '1'
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: browser-engine-report
+          path: |
+            playwright-report/
+            test-results/
+
+  node-tests:
+    name: Node ${{ matrix.node }} unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 26]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  # Preserve the existing status check name and require every runtime before
+  # forwarding the image-build decision to downstream jobs.
+  test:
+    name: Typecheck & Test Suite
+    needs: [live-test, node-tests]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      container: ${{ needs.live-test.outputs.container }}
+    steps:
+      - name: Require all supported Node versions
+        env:
+          LIVE: ${{ needs.live-test.result }}
+          UNIT: ${{ needs.node-tests.result }}
+        run: test "$LIVE" = success && test "$UNIT" = success
 
   browser-e2e:
     name: Browser E2E
@@ -155,10 +215,20 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Validate Kubernetes manifests against the 1.30 schemas
-        run: docker run --rm -v "$PWD/k8s:/k8s:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 /k8s
+        run: |
+          for target in local production; do
+            kubectl kustomize "k8s/overlays/$target" > "$RUNNER_TEMP/$target.yaml"
+            if [ "$target" = production ]; then
+              node k8s/check-production.mjs "$RUNNER_TEMP/$target.yaml"
+            fi
+            docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 < "$RUNNER_TEMP/$target.yaml"
+          done
 
       - name: Check the Prometheus configuration and alerting rules
-        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 check config prometheus.yml
+        run: |
+          # promtool checks the credentials_file path. Compose supplies the live file at startup.
+          printf '%s' 'validation-only' > "$RUNNER_TEMP/metrics-token"
+          docker run --rm -v "$RUNNER_TEMP/metrics-token:/run/metrics-token/token:ro" -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 check config prometheus.yml
 
       - name: Unit-test the alerting rules
         run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 test rules alerts.test.yml
@@ -180,7 +250,7 @@ jobs:
         env:
           IMAGE: modern-backend-lab:${{ github.sha }}
         run: |
-          # Same constraints as k8s/deployment.yaml: read-only root, no capabilities, no privilege escalation.
+          # Same constraints as k8s/base/deployment.yaml: read-only root, no capabilities, no privilege escalation.
           docker run -d --name smoke -p 127.0.0.1:4000:4000 -e JWT_SECRET="$(openssl rand -hex 32)" \
             --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges "$IMAGE"
           for _ in $(seq 1 30); do

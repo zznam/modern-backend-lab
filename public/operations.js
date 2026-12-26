@@ -35,7 +35,7 @@ function list(id, rows, empty) {
   byId(id).replaceChildren(...elements);
 }
 
-function history() {
+function renderHistory() {
   list('runs', runs.map(run => ({
     at: run.finishedAt, text: run.experimentId + ' · ' + run.outcome + ' · ' + run.durationMs + ' ms',
   })), 'No runs yet.');
@@ -60,6 +60,7 @@ function objectives(slo) {
 
 async function read(path, signal) {
   const response = await fetch(path, { signal, cache: 'no-store' });
+  if (path === '/api/v1/slo' && [401, 403].includes(response.status)) return null;
   if (!response.ok && !(response.status === 503 && path.endsWith('/ready'))) throw new Error('Snapshot unavailable');
   return response.json();
 }
@@ -78,9 +79,13 @@ async function refresh() {
     set('queued', ready.load.queuedJobs);
     set('lag', ready.load.eventLoopLagMs + ' ms');
     set('ready', ready.status);
-    objectives(slo);
+    if (slo) objectives(slo);
+    else {
+      byId('windows').replaceChildren();
+      set('since', 'Service objectives require operator access.');
+    }
     if (previous === runs) runs = recent.runs.slice(0, 10);
-    history();
+    renderHistory();
     set('updated', 'Last snapshot at ' + time(Date.now()) + ' · refreshes every 10 seconds');
     fresh = true;
   } catch {
@@ -120,7 +125,7 @@ function connect() {
       list('feed', feed);
       if (topic === 'run') {
         runs = [data, ...runs].slice(0, 10);
-        history();
+        renderHistory();
       }
     });
   }

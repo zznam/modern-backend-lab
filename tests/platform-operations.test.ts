@@ -317,7 +317,7 @@ describe('shared rate-limit store', () => {
     const store = new RedisBucketStore({ evalScript: async (...args: unknown[]) => { calls.push(args); return [0, '0.25']; } } as any);
     expect(await store.take('10.0.0.1', 5, 2)).toEqual({ allowed: false, remaining: 0, retryAfterSeconds: 1, resetSeconds: 3 });
     expect(calls[0][1]).toEqual(['ratelimit:10.0.0.1']);
-    expect(calls[0][2]).toEqual([5, 2]);
+    expect(calls[0][2]).toEqual([5, 2, 1]);
     const broken = new RedisBucketStore({ evalScript: async () => 'OK' } as any);
     await expect(broken.take('k', 1, 1)).rejects.toThrow('Unexpected');
   });

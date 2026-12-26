@@ -10,3 +10,6 @@ scrape_configs:
     static_configs:
       - targets: ['backend-lab:4000']
     metrics_path: '/metrics'
+    # In production /metrics needs METRICS_TOKEN, or an API key with the operate scope.
+    authorization:
+      credentials_file: /run/metrics-token/token
