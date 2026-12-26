@@ -50,9 +50,11 @@ export function healthRouter(runtime: AppRuntime, routes: () => readonly Declare
     });
   });
 
-  router.get('/api/v1/slo', 'operate', (req, res) => {
+  router.get('/api/v1/slo', 'read', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ...sloTracker.snapshot(), tracing: traceExporter ? { endpoint: 'configured', ...traceExporter.getStats() } : { endpoint: null } });
+    const tracing = traceExporter ? { endpoint: 'configured', ...traceExporter.getStats() } : { endpoint: null };
+    // The Live operations page shows the objectives to everyone.
+    res.json({ ...sloTracker.snapshot(), ...(seesDetail(res) ? { tracing } : {}) });
   });
 
   router.get('/metrics', 'operate', async (req, res) => {
