@@ -1,0 +1,55 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: lab-prometheus
+  namespace: monitoring
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: lab-discovery
+  namespace: default
+rules:
+  - apiGroups: [""]
+    resources: [services, endpoints, pods]
+    verbs: [get, list, watch]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: lab-discovery
+  namespace: default
+subjects:
+  - kind: ServiceAccount
+    name: lab-prometheus
+    namespace: monitoring
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: lab-discovery
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Prometheus
+metadata:
+  name: lab
+  namespace: monitoring
+spec:
+  serviceAccountName: lab-prometheus
+  image: prom/prometheus:v2.55.1@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3
+  version: v2.55.1
+  evaluationInterval: 5s
+  serviceMonitorSelector:
+    matchLabels:
+      monitor: backend-lab
+  ruleSelector:
+    matchLabels:
+      monitor: backend-lab
+  serviceMonitorNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: default
+  ruleNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: default

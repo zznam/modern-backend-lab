@@ -39,3 +39,11 @@ kind delete cluster --name "$name"
 ```
 
 CI runs the rollout check with an eight-minute limit. The separate 15-minute idle test samples three ready replicas and checks for restarts after the memory lab. The traffic client spends a single shared 30-token burst across the three pod IPs. It then opens a new connection to the Service for each readiness request during restart and drain. A failed request or an unreachable Service fails the check.
+
+## Optional Prometheus Operator component
+
+Include `../../components/monitoring` under `components` in an overlay when the Operator CRDs are installed. See [the discovery overlay](test/discovery/kustomization.yaml). Set `METRICS_TOKEN` in the existing external Secret. The ServiceMonitor reads that key in the application namespace. The Prometheus instance must select resources labelled `monitor: backend-lab` in that namespace and scrape from the `monitoring` namespace.
+
+Edit `infra/prometheus/alerts.yml` and run `node scripts/generate-prometheus-rule.mjs` whenever the shared rules change. CI checks the generated file.
+
+In a disposable kind cluster after setup, run `bash k8s/test/monitor.sh "$name"` and `bash k8s/test/check-monitor.sh "$name"`. Add `--outage` to the second command to scale the lab to zero, verify the missing-target alert and restore three replicas. Finish the idle test before simulating an outage.

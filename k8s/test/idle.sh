@@ -4,9 +4,22 @@ set -euo pipefail
 app=modern-backend-lab
 kubectl -n kube-system rollout status deployment/metrics-server --timeout=120s
 kubectl wait --for=condition=ScalingActive hpa/$app-hpa --timeout=150s
+sample() {
+  # A metrics-server scrape may miss a kubelet under load. Require a complete
+  # sample and keep checking the replica count during the retry window.
+  for _ in {1..8}; do
+    test "$(kubectl get deploy "$app" -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" = 3/3
+    if rows=$(kubectl top pod -l app=$app --no-headers) && [[ $(echo "$rows" | grep -c "^$app-") == 3 ]]; then
+      echo "$rows"
+      return
+    fi
+    sleep 5
+  done
+  return 1
+}
 start=$SECONDS
 while true; do
-  kubectl top pod -l app=$app
+  sample
   test "$(kubectl get deploy "$app" -o jsonpath='{.spec.replicas}/{.status.readyReplicas}')" = 3/3
   test "$(kubectl get hpa "$app-hpa" -o jsonpath='{.status.desiredReplicas}')" = 3
   if ((SECONDS-start >= 900)); then break; fi
