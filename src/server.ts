@@ -1,3 +1,5 @@
+// Vercel discovers the server by its direct Express import, even when a factory builds the app.
+import 'express';
 import { cpuProfiler } from './platform/cpu-profile.js';
 import { createServer } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
