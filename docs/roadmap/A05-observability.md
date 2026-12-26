@@ -16,7 +16,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A05-06](#a05-06) | Measure slow requests correctly | S | None | done [#72](https://github.com/zznam/modern-backend-lab/pull/72), [#85](https://github.com/zznam/modern-backend-lab/pull/85) |
 | [A05-07](#a05-07) | Add a latency objective | M | [A05-06](#a05-06) | done [#89](https://github.com/zznam/modern-backend-lab/pull/89) |
 | [A05-08](#a05-08) | Test every alert | S | None | done [#72](https://github.com/zznam/modern-backend-lab/pull/72) |
-| [A05-09](#a05-09) | Deliver alerts, and say what to do | M | [A05-08](#a05-08) | todo |
+| [A05-09](#a05-09) | Deliver alerts, and say what to do | M | [A05-08](#a05-08) | doing, Claude session |
 | [A05-10](#a05-10) | Capture a CPU profile from a running server | M | None | done [#99](https://github.com/zznam/modern-backend-lab/pull/99) |
 
 ### A05-01
