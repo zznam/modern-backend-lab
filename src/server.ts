@@ -3,12 +3,14 @@ import { WebSocketServer, WebSocket } from 'ws';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ContextLogger } from './04-devops-reliability/observability/logger.js';
-import { wsConnectionsActive, wsEventsTotal } from './04-devops-reliability/observability/metrics.js';
+import { httpRequestsRejectedTotal, wsConnectionsActive, wsEventsTotal } from './04-devops-reliability/observability/metrics.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 import { globalShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
 import { loadRuntimeConfig } from './platform/config.js';
 import { createWebSocketGuard } from './platform/websocket-guard.js';
 import { attachEventSocket } from './platform/event-socket.js';
+import { DistributedTracer } from './04-devops-reliability/observability/tracer.js';
+import { refuseUpgrade, upgradeAddress, upgradeClient, type AdmissionOptions } from './platform/websocket-admission.js';
 import { createApp } from './app.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -23,7 +25,24 @@ const server = createServer(app);
 server.headersTimeout = config.http.headersTimeoutMs;
 server.requestTimeout = config.http.requestTimeoutMs;
 server.keepAliveTimeout = config.http.keepAliveTimeoutMs;
-const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024,
+  // Answered in the same tick, so sockets that arrive together cannot pass the limit together.
+  verifyClient: ({ req }, done) => {
+    const refused = refuseUpgrade(req, admission);
+    if (!refused) return done(true);
+    httpRequestsRejectedTotal.inc({ reason: `ws_${refused.reason}` });
+    app.audit?.record({
+      event: refused.event, outcome: refused.outcome, keyId: app.authenticate(req.headers.authorization).key?.id ?? null,
+      address: upgradeAddress(req, config.trustProxyHops) ?? null, method: 'GET', route: '/ws', correlationId: DistributedTracer.generateTraceId(),
+    });
+    done(false, refused.status, refused.message, refused.headers);
+  },
+});
+const admission: AdmissionOptions = {
+  authenticate: app.authenticate, trustProxyHops: config.trustProxyHops,
+  allowedOrigins: config.websocket.allowedOrigins, maxPerClient: config.websocket.maxPerClient,
+  openFor: client => wsGuard.openFor(client),
+};
 const wsGuard = createWebSocketGuard(wss, {
   ...config.websocket,
   onEvent: event => {
@@ -34,13 +53,13 @@ const wsGuard = createWebSocketGuard(wss, {
 });
 
 // WebSocket Echo & Real-Time Stream
-wss.on('connection', (ws: WebSocket) => {
+wss.on('connection', (ws: WebSocket, req) => {
   ws.on('error', err => ContextLogger.warn('WebSocket connection error', { message: err.message }));
   if (globalShutdownCoordinator.isDraining()) {
     ws.close(1012, 'Server is shutting down');
     return;
   }
-  const guarded = wsGuard.accept(ws);
+  const guarded = wsGuard.accept(ws, upgradeClient(req, admission));
   if (!guarded) return;
   ws.send(JSON.stringify({ type: 'WELCOME', message: 'Connected to Modern Backend Lab WebSocket' }));
 

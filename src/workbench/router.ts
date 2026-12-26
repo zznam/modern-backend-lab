@@ -122,14 +122,14 @@ function runChain(raw: unknown) {
 
 const routes = apiRoutes();
 
-routes.post('/chain', (req, res) => { res.json(runChain(req.body)); });
+routes.post('/chain', 'run', (req, res) => { res.json(runChain(req.body)); });
 
-routes.get('/', (_req, res) => {
+routes.get('/', 'read', (_req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.json({ calculators: catalog });
 });
 
-routes.post('/:id', (req, res) => {
+routes.post('/:id', 'run', (req, res) => {
   const calculator = byId.get(req.params.id);
   if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const inputs = readValues(calculator, req.body);
@@ -137,7 +137,7 @@ routes.post('/:id', (req, res) => {
   res.json({ id: calculator.id, inputs, ...calculator.output, value });
 });
 
-routes.post('/:id/compare', (req, res) => {
+routes.post('/:id/compare', 'run', (req, res) => {
   const calculator = byId.get(req.params.id);
   if (!calculator) return sendProblem(req, res, 404, 'not-found', 'Unknown calculator');
   const body = objectInput(req.body, 'Comparison');

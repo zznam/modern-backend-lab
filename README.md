@@ -146,13 +146,19 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | --- | --- | --- |
 | `PORT`, `HOST` | `4000`, `127.0.0.1` | Listen address |
 | `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
-| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Per-client token bucket |
+| `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
+| `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable. A record may have its own `rateLimit`: `{ "burst": 600, "refillPerSecond": 100 }`. |
+| `AUDIT_LOG_ENABLED`, `AUDIT_LOG_FILE` | on (off in tests), unset | Security events, written to standard output or to this file |
+| `METRICS_TOKEN`, `METRICS_TOKEN_FILE` | unset | A token of 32 or more random characters that may read `/metrics` and other operational detail |
+| `ALLOWED_ORIGINS` | unset | Other websites, separated by commas, whose pages may open `/ws` |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Token bucket per API key, or per client address (per /64 network for IPv6). Running or queuing a lab takes 5 tokens, a sweep 10, any other API request 1. |
 | `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on (off on Vercel and in tests), `250` | Event-loop delay threshold |
 | `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `20000`, `60000`, `5000` | Slow-client bounds |
 | `IDEMPOTENCY_TTL_HOURS` | `24` | How long PostgreSQL remembers an order's `Idempotency-Key` (1–720) |
 | `ORDERS_MAX_STORED` | `50000` | Order capacity including 10,000 seeded records (range 10,000–1,000,000) |
 | `EXPERIMENTS_MAX_CONCURRENT`, `EXPERIMENT_TIMEOUT_MS` | `2`, `30000` | Experiment admission and deadline |
 | `EXPERIMENT_CACHE_ENTRIES`, `EXPERIMENT_HISTORY_SIZE` | `500`, `200` | Result cache and history sizes |
+| `WS_MAX_PER_CLIENT`, `EVENT_STREAM_MAX_PER_CLIENT` | `10`, `5` | WebSockets and event streams that one client may hold open, counted in each process |
 | `WS_MAX_CONNECTIONS`, `WS_HEARTBEAT_MS`, `WS_MESSAGES_PER_SECOND`, `WS_MESSAGE_BURST` | `500`, `30000`, `20`, `40` | WebSocket limits |
 | `HSTS_ENABLED` | on in production | Send `Strict-Transport-Security` |
 | `RATE_LIMIT_STORE` | `redis` when `REDIS_URL` is set, else `memory` | Where token buckets live |
@@ -177,6 +183,9 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 
 ### Operating it
 
+- **Audit log.** Refused keys, missing scopes, exceeded limits and refused connections each write one JSON line with `"log":"audit"`. A client over its rate limit is logged once a minute. Each line holds the hash of the one before, so `npm run audit:verify -- <file>` finds a removed or edited line and names it. It cannot tell if the newest lines were cut off, or if someone rewrote the whole file: for that, keep the last hash it prints somewhere else. Give each process its own `AUDIT_LOG_FILE`.
+- **Operational detail.** In production, anonymous callers of `/api/v1/health` and `/api/v1/ready` see only statuses and load, and `/metrics` and `/api/v1/slo` answer 401. Give Prometheus `METRICS_TOKEN` (see [`prometheus.yml`](infra/prometheus/prometheus.yml)), or an API key with the `operate` scope. `docker compose` creates a random token by itself. In development everything stays open.
+- **API keys.** `npm run keys -- create ci --scopes read,run` prints a new key once and adds its hash to `api-keys.json`. Start the server with `AUTH_MODE=optional API_KEYS_FILE=api-keys.json`, and send `Authorization: Bearer <key>`. The scopes are `read`, `run` and `operate`. `/api/openapi.json` lists the scope of every operation. `npm run keys -- revoke <id>` withdraws a key; restart the server to apply it. The browser pages send no key, so with `required` they load but cannot run anything.
 - **Trace exemplars.** Request `/metrics` with `Accept: application/openmetrics-text` to see a recent `trace_id` on HTTP duration buckets. Trace IDs are exemplars and do not create new time series. A trace may be unavailable if export is disabled. Plain Prometheus scrapes remain the default.
 - **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a firing and a quiet case in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
 - **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/policies.yaml`](k8s/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Create `backend-lab-secrets` yourself; the committed values are placeholders that the server refuses.
@@ -432,7 +441,7 @@ With no URL, each adapter uses the simulator. With `DATABASE_URL` or `REDIS_URL`
 Optional environment variables:
 - `DATABASE_URL`: PostgreSQL connection string; omitted for the ACID simulator.
 - `REDIS_URL`: Redis connection string; omitted for the Redis simulator.
-- `JWT_SECRET`: signing key for the token lab. If omitted, a random process-local key is generated; tokens are not portable across restarts.
+- `JWT_SECRET`: the token lab derives its ES256 signing key from this. If omitted, each run uses a new random key.
 - `LOG_LEVEL`: Pino verbosity, default `info`.
 - `HOST`, `PORT`: listening address and port.
 

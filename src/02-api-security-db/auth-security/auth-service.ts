@@ -1,98 +1,54 @@
 /**
  * Authentication Lab: Stateful Sessions vs Stateless JWTs, Refresh Token Rotation, OAuth2/OIDC PKCE
  */
-import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
+import { ACCESS_TOKEN_SECONDS, SigningKeys, signingKeyFromSecret, type AccessClaims } from './signing-keys.js';
+import { MemoryTokenStore, type TokenStore, type UserSession } from './token-store.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
+const REFRESH_TOKEN_MS = 7 * 24 * 3600 * 1000;
+const hashToken = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
 
-export interface UserSession {
-  sessionId: string;
-  userId: string;
-  email: string;
-  createdAt: number;
-  expiresAt: number;
-}
-
-export interface RefreshTokenRecord {
-  token: string;
-  familyId: string;
-  email: string;
-  userId: string;
-  isRevoked: boolean;
-  expiresAt: number;
-}
+export interface TokenPair { accessToken: string; refreshToken: string; expiresIn: number }
+export type RotationResult = ({ success: true } & TokenPair) | { success: false; error: string };
 
 export class AuthService {
-  // Stateful Session Store (In-Memory / Redis)
-  private sessions = new Map<string, UserSession>();
-  // Refresh Token Families (Enables Replay Detection)
-  private refreshTokens = new Map<string, RefreshTokenRecord>();
+  constructor(
+    private readonly store: TokenStore = new MemoryTokenStore(),
+    readonly signingKeys = new SigningKeys('modern-backend-lab', 'modern-backend-lab-api', process.env.JWT_SECRET ? signingKeyFromSecret(process.env.JWT_SECRET) : undefined),
+  ) {}
 
   // ====================================================
   // 1. STATEFUL SESSIONS (Cookie-Based)
   // ====================================================
-  public createSession(userId: string, email: string, ttlMs = 3600 * 1000): { sessionId: string; cookieHeader: string } {
+  public async createSession(userId: string, email: string, ttlMs = 3600 * 1000): Promise<{ sessionId: string; cookieHeader: string }> {
     const sessionId = crypto.randomBytes(32).toString('hex');
     const now = Date.now();
-    this.sessions.set(sessionId, {
-      sessionId,
-      userId,
-      email,
-      createdAt: now,
-      expiresAt: now + ttlMs,
-    });
-
+    await this.store.putSession(hashToken(sessionId), { userId, email, createdAt: now, expiresAt: now + ttlMs });
     const cookieHeader = `sessionId=${sessionId}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${ttlMs / 1000}`;
     return { sessionId, cookieHeader };
   }
 
-  public validateSession(sessionId: string): UserSession | null {
-    const session = this.sessions.get(sessionId);
-    if (!session || session.expiresAt <= Date.now()) {
-      if (session) this.sessions.delete(sessionId);
-      return null;
-    }
-    return session;
+  public validateSession(sessionId: string): Promise<UserSession | null> {
+    return this.store.session(hashToken(sessionId));
   }
 
-  public revokeSession(sessionId: string): void {
-    this.sessions.delete(sessionId);
+  public revokeSession(sessionId: string): Promise<void> {
+    return this.store.dropSession(hashToken(sessionId));
   }
 
   // ====================================================
   // 2. STATELESS JWT WITH REFRESH TOKEN ROTATION
   // ====================================================
-  public issueTokenPair(userId: string, email: string, familyId?: string): {
-    accessToken: string;
-    refreshToken: string;
-    expiresIn: number;
-  } {
-    const activeFamily = familyId || crypto.randomUUID();
+  public async issueTokenPair(userId: string, email: string): Promise<TokenPair> {
+    const familyId = crypto.randomUUID();
+    const refreshToken = crypto.randomBytes(40).toString('hex');
+    await this.store.putRefresh(hashToken(refreshToken), { familyId, userId, email }, REFRESH_TOKEN_MS);
+    return { accessToken: this.signingKeys.sign({ sub: userId, email, family: familyId }), refreshToken, expiresIn: ACCESS_TOKEN_SECONDS };
+  }
 
-    // 15-minute Access Token
-    const accessToken = jwt.sign(
-      { sub: userId, email, family: activeFamily },
-      JWT_SECRET,
-      { expiresIn: '15m' }
-    );
-
-    // 7-day Refresh Token
-    const rawRefreshToken = crypto.randomBytes(40).toString('hex');
-    this.refreshTokens.set(rawRefreshToken, {
-      token: rawRefreshToken,
-      email,
-      familyId: activeFamily,
-      userId,
-      isRevoked: false,
-      expiresAt: Date.now() + 7 * 24 * 3600 * 1000,
-    });
-
-    return {
-      accessToken,
-      refreshToken: rawRefreshToken,
-      expiresIn: 900,
-    };
+  /** Throws `InvalidTokenError` unless this service issued the token for this audience and it is still valid. */
+  public verifyAccessToken(token: string): AccessClaims & { exp: number; iat: number } {
+    return this.signingKeys.verify(token);
   }
 
   /**
@@ -100,48 +56,18 @@ export class AuthService {
    * If a stolen refresh token is used a second time, the ENTIRE token family is immediately revoked,
    * cutting off the attacker!
    */
-  public rotateRefreshToken(incomingRefreshToken: string, _email?: string): {
-    success: boolean;
-    accessToken?: string;
-    refreshToken?: string;
-    error?: string;
-  } {
-    const record = this.refreshTokens.get(incomingRefreshToken);
-
-    if (!record) {
-      return { success: false, error: 'Invalid or unknown refresh token' };
-    }
-
-    if (record.expiresAt <= Date.now()) {
-      this.refreshTokens.delete(incomingRefreshToken);
-      return { success: false, error: 'Refresh token expired' };
-    }
-
-    // AUTOMATIC COMPROMISE DETECTION:
-    // If a token that was already used (revoked) arrives again, someone stole the token!
-    if (record.isRevoked) {
-      // Revoke all tokens belonging to this family immediately!
-      for (const [t, r] of this.refreshTokens.entries()) {
-        if (r.familyId === record.familyId) {
-          r.isRevoked = true;
-        }
+  public async rotateRefreshToken(incomingRefreshToken: string): Promise<RotationResult> {
+    const refreshToken = crypto.randomBytes(40).toString('hex');
+    const rotation = await this.store.rotate(hashToken(incomingRefreshToken), hashToken(refreshToken), REFRESH_TOKEN_MS);
+    switch (rotation.outcome) {
+      case 'unknown': return { success: false, error: 'Invalid or unknown refresh token' };
+      case 'expired': return { success: false, error: 'Refresh token expired' };
+      case 'reused': return { success: false, error: 'CRITICAL SECURITY ALERT: Refresh token reuse detected! All active sessions revoked.' };
+      case 'rotated': {
+        const { userId, email, familyId } = rotation.grant;
+        return { success: true, accessToken: this.signingKeys.sign({ sub: userId, email, family: familyId }), refreshToken, expiresIn: ACCESS_TOKEN_SECONDS };
       }
-      return {
-        success: false,
-        error: 'CRITICAL SECURITY ALERT: Refresh token reuse detected! All active sessions revoked.',
-      };
     }
-
-    // Invalidate the incoming token
-    record.isRevoked = true;
-
-    // Issue a brand-new token pair within the same family
-    const newTokens = this.issueTokenPair(record.userId, record.email, record.familyId);
-    return {
-      success: true,
-      accessToken: newTokens.accessToken,
-      refreshToken: newTokens.refreshToken,
-    };
   }
 
   // ====================================================
@@ -160,5 +86,3 @@ export class AuthService {
     return computed === expectedChallenge;
   }
 }
-
-export const globalAuthService = new AuthService();

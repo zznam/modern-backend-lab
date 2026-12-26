@@ -100,19 +100,19 @@ describe('Correctness regressions', () => {
     expect(() => counter.decrement(-1)).toThrow();
     expect(counter.value()).toBe(0);
   });
-  it('rejects expired refresh tokens at the expiry boundary', () => {
+  it('rejects expired refresh tokens at the expiry boundary', async () => {
     const time = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(time);
     const auth = new AuthService();
-    const initial = auth.issueTokenPair('user', 'owner@example.com');
+    const initial = await auth.issueTokenPair('user', 'owner@example.com');
     clock.mockReturnValue(time + 7 * 24 * 3600 * 1000);
-    expect(auth.rotateRefreshToken(initial.refreshToken, 'owner@example.com')).toMatchObject({ success: false, error: 'Refresh token expired' });
+    expect(await auth.rotateRefreshToken(initial.refreshToken)).toMatchObject({ success: false, error: 'Refresh token expired' });
   });
-  it('uses the original identity when rotating a refresh token', () => {
+  it('uses the original identity when rotating a refresh token', async () => {
     const auth = new AuthService();
-    const initial = auth.issueTokenPair('user', 'owner@example.com');
-    const result = auth.rotateRefreshToken(initial.refreshToken, 'attacker@example.com');
-    expect(jwt.decode(result.accessToken!)).toMatchObject({ email: 'owner@example.com', sub: 'user' });
+    const initial = await auth.issueTokenPair('user', 'owner@example.com');
+    const result = await auth.rotateRefreshToken(initial.refreshToken);
+    expect(jwt.decode(result.success ? result.accessToken : '')).toMatchObject({ email: 'owner@example.com', sub: 'user' });
   });
   it('seeks beyond a cursor excluded by a status filter', () => {
     const db = new OrderDatabase();

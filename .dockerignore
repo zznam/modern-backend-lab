@@ -3,6 +3,7 @@ dist
 .git
 graft
 .env
+api-keys.json*
 .env.*
 *.log
 coverage

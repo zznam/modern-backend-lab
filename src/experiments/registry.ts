@@ -7,7 +7,7 @@
  */
 import { LRUCache, RingBuffer, MinHeap, BloomFilter, TrieRouter } from '../01-runtime-systems/data-structures/data-structures.js';
 import { OrderDatabase } from '../02-api-security-db/rest-standards/rest-controller.js';
-import { AuthService } from '../02-api-security-db/auth-security/auth-service.js';
+import { runTokenLab } from '../02-api-security-db/auth-security/token-lab.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 
 import { runEventLoopExperiment } from '../01-runtime-systems/event-loop/event-loop-demo.js';
@@ -153,13 +153,7 @@ const definitions: ExperimentDefinition[] = [
   }),
   live(2, 'graphql-dataloader', 'GraphQL N+1 & DataLoader', [], () => runNPlusOneBenchmark()),
   grpc,
-  live(2, 'auth-jwt-rotation', 'JWT refresh rotation & replay detection', [], () => {
-    const auth = new AuthService();
-    const initial = auth.issueTokenPair('usr_test', 'user@example.com');
-    const rotated = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
-    const replayAttack = auth.rotateRefreshToken(initial.refreshToken, 'user@example.com');
-    return { initial, rotated, replayAttack };
-  }),
+  live(2, 'auth-jwt-rotation', 'JWT refresh rotation & replay detection', [], () => runTokenLab()),
   live(2, 'abac-authorization', 'RBAC vs ABAC authorization', [], p => {
     const engine = new AbacPolicyEngine();
     const subject = p.subject || { id: 'u1', department: 'FINANCE', clearanceLevel: 4, isContractor: false };
