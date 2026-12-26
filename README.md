@@ -170,6 +170,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `OTEL_TRACES_SAMPLER_ARG` | `1` | Fraction of new traces to sample, from 0 to 1. Incoming decisions take precedence. Local roots returning 5xx are always retained. |
 | `OTEL_SERVICE_NAME`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_SCHEDULE_DELAY` | `modern-backend-lab`, `2048`, `512`, `5000` | Span batching |
 | `SLO_LATENCY_MS` | `300` | 99.9% of eligible API responses should finish below this duration. Excludes probes, experiment runs and event streams. The SLO snapshot reports `observedSince` for this process. |
+| `PROFILE_DIR` | `/tmp` | Existing writable absolute directory for [CPU profiles](docs/runbooks/cpu-profile.md) |
 | `SLO_TARGET_BASIS_POINTS` | `9990` | Availability objective (99.9%) |
 | `EXPERIMENT_JOBS_LEASE_MS` | `15000` | With `REDIS_URL`: how long a job stays with a replica that has stopped responding (1000–600000) |
 | `EXPERIMENT_JOBS_MAX_PER_CLIENT` | `5` | Waiting jobs per rate-limit client. Dispatch rotates among clients. |

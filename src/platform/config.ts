@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parseApiKeys, readApiKeysFile, type ApiKeyRecord } from './auth/api-keys.js';
 import type { AuthMode, AuthSettings } from './auth/access.js';
 import { readStorageSettings, type StorageSettings } from '../storage/settings.js';
+import { isAbsolute } from 'node:path';
 
 /**
  * Runtime configuration, read once from the environment and validated as a whole.
@@ -17,6 +18,7 @@ export class ConfigError extends Error {
 
 export interface RuntimeConfig {
   readonly storage: StorageSettings;
+  readonly profileDir: string;
   readonly port: number;
   readonly ordersMaxStored: number;
   /** How long PostgreSQL remembers an order's Idempotency-Key. The in-memory store keeps keys for a minute. */
@@ -125,9 +127,12 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     if (!URL.canParse(origin) || new URL(origin).origin !== origin) problems.push(`ALLOWED_ORIGINS must hold origins such as https://app.example.com (received "${origin}")`);
   }
 
+  const profileDir = env.PROFILE_DIR || '/tmp';
+  if (!isAbsolute(profileDir) || profileDir.includes('\0')) problems.push('PROFILE_DIR must be an absolute path');
   const config: RuntimeConfig = {
     storage: storage.settings,
     idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
+    profileDir,
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,
