@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test } from './fixtures.js';
 
-test('dispatch a job, inspect the lease, reload, and branch from the ready queue', async ({ page }) => {
+test('dispatch a job, inspect the lease, reload, and branch from the ready queue', { tag: '@engines' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Systems playground' }).click();
   await expect(page.locator('#matches')).toHaveText('27 of 27 simulators');
