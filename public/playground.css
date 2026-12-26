@@ -1,12 +1,12 @@
 .simulator { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); align-items: start; gap: 1rem; }
 .lab-tools { margin-block: -.5rem .6rem; }
-.feedback { color: var(--mint); min-height: 1.5em; margin: .6rem 0; overflow-wrap: anywhere; }
+.feedback { color: var(--accent); min-height: 1.5em; margin: .6rem 0; overflow-wrap: anywhere; }
 #retry { margin-bottom: 1rem; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 legend { padding: 0; font-weight: 700; font-size: 1.4rem; letter-spacing: -.02em; margin-bottom: 1rem; }
 .hint { color: var(--muted); font-size: .92rem; margin: .6rem 0 1.25rem; }
 #arguments > div { margin-bottom: 1rem; }
-.timeline { border-top: 3px solid var(--mint); }
+.timeline { border-top: 3px solid var(--accent); }
 .timeline-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem; }
 #observation { margin: 1rem 0; overflow-wrap: anywhere; }
 #violations { margin: 1rem 0; padding: .7rem .9rem; border-left: 3px solid currentColor; font-weight: 650; overflow-wrap: anywhere; }

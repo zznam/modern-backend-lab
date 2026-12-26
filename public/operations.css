@@ -1,16 +1,6 @@
 :root {
-  color-scheme: dark;
-  --bg: #0e1623; --surface: #172336; --line: #34445c; --ink: #edf3fa;
-  --muted: #b2c3d9; --accent: #80e8ce; --warning: #ffd283;
   font: 16px/1.5 'Plus Jakarta Sans', system-ui, sans-serif;
   background: var(--bg); color: var(--ink);
-}
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f3f7fa; --surface: white; --line: #c8d4df; --ink: #12223b;
-    --muted: #425973; --accent: #006657; --warning: #874100;
-  }
 }
 * { box-sizing: border-box; }
 body, h1, h2, p, dl, dd, ol { margin: 0; }
@@ -30,7 +20,7 @@ p, dt, time, th { font-size: .86rem; color: var(--muted); }
 section { margin-top: 2rem; min-width: 0; }
 dl, .split { display: grid; gap: 1rem; grid-template-columns: repeat(2,minmax(0,1fr)); }
 dl { grid-template-columns: repeat(4,minmax(0,1fr)); }
-dl div, .scroll, ol { background: var(--surface); border: 1px solid var(--line); border-radius: .8rem; }
+dl div, .scroll, ol { background: var(--panel); border: 1px solid var(--line); border-radius: .8rem; }
 dl div { padding: 1rem; }
 dd { margin-top: .4rem; font-weight: 700; font-size: clamp(1rem, 2vw, 1.35rem); overflow-wrap: anywhere; }
 .scroll { overflow: auto; margin: .75rem 0; }

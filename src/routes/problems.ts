@@ -110,6 +110,6 @@ export function problemRouter() {
 }
 
 function page(title: string, body: string) {
-  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+  return '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">' +
     '<title>' + title + '</title><main><h1>' + title + '</h1>' + body + '</main></html>';
 }

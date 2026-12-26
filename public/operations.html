@@ -4,12 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Live operations · Backend Lab</title>
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/theme.css">
   <link rel="stylesheet" href="/fonts.css">
   <link rel="stylesheet" href="/operations.css">
   <script type="module" src="/operations.js"></script>
 </head>
 <body>
-  <header><nav aria-label="Main"><a href="/">← Lab dashboard</a><a href="/metrics">Prometheus metrics</a></nav></header>
+  <header><nav aria-label="Main"><a href="/">← Lab dashboard</a><a href="/metrics">Prometheus metrics</a><label class="theme-choice">Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></nav></header>
   <main>
     <div class="heading"><h1>Live operations</h1><span role="status" id="connection">Connecting…</span></div>
     <p id="updated">Waiting for the first snapshot</p>
