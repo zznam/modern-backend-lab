@@ -6,13 +6,13 @@ import { catalog, findTool } from '../public/artifact-tools/catalog.js';
 import { execute, limits, parseJson } from '../public/artifact-tools/model.js';
 
 describe('artifact tool catalog', () => {
-  it('publishes 213 individually addressable tools and runs every published example', () => {
-    expect(catalog).toHaveLength(213);
+  it('publishes 231 individually addressable tools and runs every published example', () => {
+    expect(catalog).toHaveLength(231);
     expect(new Set(catalog.map(entry => entry.id)).size).toBe(catalog.length);
     expect(new Set(catalog.map(entry => entry.title)).size).toBe(catalog.length);
     for (const [group, count] of [['Structured records', 35], ['API contracts', 35], ['Observability', 35],
       ['npm lockfiles', 18], ['Kubernetes manifests', 18], ['Build graphs', 18],
-      ['PostgreSQL query plans', 18], ['HTTP archives', 18], ['LCOV coverage', 18]]) {
+      ['PostgreSQL query plans', 18], ['HTTP archives', 18], ['LCOV coverage', 18], ['Terraform plans', 18]]) {
       expect(catalog.filter(entry => entry.group === group), group).toHaveLength(count);
     }
     for (const entry of catalog) {
