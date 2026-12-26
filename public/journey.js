@@ -402,7 +402,7 @@ class LearningJourney {
       return `<article class="journey-card skill-card"><span class="eyebrow">${done === keys.length ? 'Track complete' : done ? 'In progress' : 'Ready to begin'}</span><h4>${escape(label)}</h4>
         <p>${done} / ${keys.length} labs complete · ${explored} explored</p><progress value="${done}" max="${keys.length}" aria-label="${escape(label)} completion"></progress>
         <p class="quest-next">${done === keys.length ? 'Keep your skills sharp with another visit.' : `Up next: ${escape(this.topics[next].title)}`}</p>
-        <button class="secondary-btn" data-skill-topic="${next}" aria-label="${done === keys.length ? 'Revisit' : 'Continue'} ${escape(label)}">${done === keys.length ? 'Revisit track →' : 'Continue track →'}</button></article>`;
+        <button class="secondary-btn" data-skill-topic="${next}" aria-label="${done === keys.length ? 'Revisit track' : 'Continue track'}: ${escape(label)}">${done === keys.length ? 'Revisit track →' : 'Continue track →'}</button></article>`;
     }).join(''));
     const badges = this.achievements();
     text('badge-count', `${badges.filter(badge => badge.value >= badge.max).length} / ${badges.length}`);
@@ -412,7 +412,7 @@ class LearningJourney {
     text('badge-empty', this.filter === 'locked' ? 'All achievements earned. Keep exploring and revisiting your labs.' : 'No achievements here yet. Try a lab to get started.');
     html('journey-badges', shown.map(badge => {
       const earned = badge.value >= badge.max;
-      return `<article class="journey-badge ${earned ? 'earned' : ''}"><span class="badge-icon" aria-hidden="true">${badge.icon}</span><div><span class="badge-state">${earned ? 'Earned' : 'Locked'} · ${Math.min(badge.value, badge.max)} / ${badge.max}</span><h4>${badge.title}</h4><p>${badge.description}</p>${earned ? `<button class="secondary-btn badge-pin" data-pin-badge="${badge.id}" aria-pressed="${this.state.pinnedBadge === badge.id}" aria-label="Showcase ${badge.title}">${this.state.pinnedBadge === badge.id ? '✓ Showcased' : 'Showcase badge'}</button>` : ''}</div></article>`;
+      return `<article class="journey-badge ${earned ? 'earned' : ''}"><span class="badge-icon" aria-hidden="true">${badge.icon}</span><div><span class="badge-state">${earned ? 'Earned' : 'Locked'} · ${Math.min(badge.value, badge.max)} / ${badge.max}</span><h4>${badge.title}</h4><p>${badge.description}</p>${earned ? `<button class="secondary-btn badge-pin" data-pin-badge="${badge.id}" aria-pressed="${this.state.pinnedBadge === badge.id}" aria-label="${this.state.pinnedBadge === badge.id ? 'Showcased' : 'Showcase badge'}: ${badge.title}">${this.state.pinnedBadge === badge.id ? '✓ Showcased' : 'Showcase badge'}</button>` : ''}</div></article>`;
     }).join(''));
     this.renderExtras({ text, html, escape });
     this.onQuestRender?.();

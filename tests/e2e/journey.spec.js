@@ -154,3 +154,19 @@ test('all quest sections and rendered labs fit a narrow viewport', async ({ page
     await checkWidth();
   }
 });
+
+test('a new lab earns knowledge credit once and restores it after reload', async ({ page }) => {
+  await page.goto('/#journey');
+  await openHub(page, 'knowledge');
+  const choice = page.getByLabel('Choose a question');
+  await expect(choice.locator('option')).toHaveCount(topicIds.length);
+  await choice.selectOption('check-hot-shards');
+  await page.getByRole('radio', { name: '4', exact: true }).check();
+  await page.getByRole('button', { name: 'Check answer', exact: true }).click();
+  await expect(page.locator('.qh-explanation')).toContainText('salted variants');
+  await page.reload();
+  await openHub(page, 'knowledge');
+  await choice.selectOption('check-hot-shards');
+  await expect(page.getByRole('radio', { name: '4', exact: true })).toBeChecked();
+  await expect(page.locator('#journey-total-xp')).toHaveText('35');
+});

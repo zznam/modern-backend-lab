@@ -194,6 +194,15 @@ get('show-all').addEventListener('click', () => {
 });
 document.querySelector('.skip').addEventListener('click', event => { event.preventDefault(); get('main').focus(); });
 
+window.addEventListener('backend-lab:before-update', event => {
+  if (selected) drafts.set(selected.id, { source: sourceText, parameter: get('parameter').value });
+  const changed = catalog.some(entry => {
+    const draft = drafts.get(entry.id);
+    return draft && (draft.source !== entry.example || draft.parameter !== (entry.parameter?.example ?? ''));
+  });
+  if (changed) event.preventDefault();
+});
+
 async function load() {
   get('loading').textContent = 'Loading tools…';
   try {
