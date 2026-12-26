@@ -28,6 +28,7 @@ describe('the name of a statement', () => {
     ['SELECT n FROM generate_series(1, 3) AS n', 'SELECT', undefined],
     ['CREATE TABLE IF NOT EXISTS lab_x (id text)', 'CREATE', 'lab_x'],
     ['TRUNCATE lab_x', 'TRUNCATE', 'lab_x'],
+    ['TRUNCATE isolation_lab_ddd2027e2c9fa8c8', 'TRUNCATE', 'isolation_lab'],
     ['  /* from alice */ select 1 -- from bob', 'SELECT', undefined],
     ["SET lock_timeout = '1s'", 'SET', undefined],
     ['', 'UNKNOWN', undefined],
