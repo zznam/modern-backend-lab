@@ -8,16 +8,16 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A01-01](#a01-01) | Run CPU-bound labs in worker threads | L | [A02-01](A02-http-api.md#a02-01) | review [#105](https://github.com/zznam/modern-backend-lab/pull/105) |
-| [A01-02](#a01-02) | Cancel work through an abort signal | M | None | review [#103](https://github.com/zznam/modern-backend-lab/pull/103) |
-| [A01-03](#a01-03) | Cancel a job | S | [A01-02](#a01-02) | review [#103](https://github.com/zznam/modern-backend-lab/pull/103) |
-| [A01-04](#a01-04) | List jobs | S | None | review [#101](https://github.com/zznam/modern-backend-lab/pull/101) |
-| [A01-05](#a01-05) | Report job progress | M | [A01-01](#a01-01) | review [#104](https://github.com/zznam/modern-backend-lab/pull/104) |
-| [A01-06](#a01-06) | Share the job queue fairly between clients | S | None | review [#101](https://github.com/zznam/modern-backend-lab/pull/101) |
-| [A01-07](#a01-07) | Retry jobs that fail for temporary reasons | M | None | review [#104](https://github.com/zznam/modern-backend-lab/pull/104) |
+| [A01-01](#a01-01) | Run CPU-bound labs in worker threads | L | [A02-01](A02-http-api.md#a02-01) | done [#105](https://github.com/zznam/modern-backend-lab/pull/105) |
+| [A01-02](#a01-02) | Cancel work through an abort signal | M | None | done [#103](https://github.com/zznam/modern-backend-lab/pull/103) |
+| [A01-03](#a01-03) | Cancel a job | S | [A01-02](#a01-02) | done [#103](https://github.com/zznam/modern-backend-lab/pull/103) |
+| [A01-04](#a01-04) | List jobs | S | None | done [#101](https://github.com/zznam/modern-backend-lab/pull/101) |
+| [A01-05](#a01-05) | Report job progress | M | [A01-01](#a01-01) | done [#104](https://github.com/zznam/modern-backend-lab/pull/104) |
+| [A01-06](#a01-06) | Share the job queue fairly between clients | S | None | done [#101](https://github.com/zznam/modern-backend-lab/pull/101) |
+| [A01-07](#a01-07) | Retry jobs that fail for temporary reasons | M | None | done [#104](https://github.com/zznam/modern-backend-lab/pull/104) |
 | [A01-08](#a01-08) | Combine identical runs in progress | S | None | done [#52](https://github.com/zznam/modern-backend-lab/pull/52) |
-| [A01-09](#a01-09) | Sweep a control across a range | M | [A01-01](#a01-01) | review [#107](https://github.com/zznam/modern-backend-lab/pull/107) |
-| [A01-10](#a01-10) | Keep measurements from disturbing each other | S | None | review [#106](https://github.com/zznam/modern-backend-lab/pull/106) |
+| [A01-09](#a01-09) | Sweep a control across a range | M | [A01-01](#a01-01) | done [#107](https://github.com/zznam/modern-backend-lab/pull/107) |
+| [A01-10](#a01-10) | Keep measurements from disturbing each other | S | None | done [#106](https://github.com/zznam/modern-backend-lab/pull/106) |
 
 ### A01-01
 
