@@ -1,0 +1,65 @@
+name: Publish image
+
+# Called by the main pipeline after its tests pass. Nothing is published until the owner sets the
+# repository variable PUBLISH_IMAGES to `true`.
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Build, scan and sign
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # The only job in this repository that can write packages.
+    permissions:
+      contents: read
+      packages: write
+      # Lets cosign sign with this workflow's identity, so there is no key to keep.
+      id-token: write
+    env:
+      REPOSITORY: ghcr.io/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build for both architectures and push without a tag
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          provenance: mode=max
+          sbom: true
+          outputs: type=image,name=${{ env.REPOSITORY }},push-by-digest=true,name-canonical=true,push=true
+
+      - name: Test, scan, sign and tag that digest
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TRIVY_IMAGE: aquasec/trivy:0.58.1@sha256:ab70a02200597efa04748f210f793936eb647cbcdb0ea69cc30b226d6f5a22c7
+          # The signature is made with the identity of this workflow on main.
+          COSIGN_SIGN_ARGS: --recursive
+          COSIGN_VERIFY_ARGS: >-
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+            --certificate-identity https://github.com/${{ github.repository }}/.github/workflows/publish-image.yml@refs/heads/main
+        run: |
+          scripts/publish-image.sh "$REPOSITORY@$DIGEST" "sha-$GITHUB_SHA" main
+          {
+            echo "### Published image"
+            echo
+            echo "\`$REPOSITORY@$DIGEST\`"
+            echo
+            echo "Deploy it by this digest. \`k8s/README.md\` shows how to check its signature first."
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -20,6 +20,21 @@ node k8s/check-production.mjs "$work/production.yaml"
 
 Inspect the output, including the host, digest, ingress class and certificate issuer. The guard checks digest format and rejects mutable images, embedded Secrets and placeholder credentials. Verify the image exists separately.
 
+### Signed images
+
+Publishing is off until the repository owner creates the Actions variable `PUBLISH_IMAGES` with the value `true`. Then each push to `main` that passes its tests puts an image for amd64 and arm64 in `ghcr.io/zznam/modern-backend-lab`. The workflow starts and scans both versions, signs them, and only then adds the tags `main` and `sha-<commit>`. Its summary shows the digest to deploy. GitHub makes a new package private, so the cluster needs a pull secret until the owner makes the package public.
+
+Check that an image comes from this repository's `main` branch before you deploy it. This fails for an image that was built anywhere else:
+
+```sh
+cosign verify \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity https://github.com/zznam/modern-backend-lab/.github/workflows/publish-image.yml@refs/heads/main \
+  "ghcr.io/zznam/modern-backend-lab@$DIGEST"
+```
+
+`docker buildx imagetools inspect "ghcr.io/zznam/modern-backend-lab@$DIGEST" --format '{{json .SBOM}}'` lists the packages inside. Use `.Provenance` for the source and the build steps.
+
 Create `backend-lab-secrets` in the target namespace through your secret manager. For a protected environment file containing `JWT_SECRET`, `DATABASE_URL` and `REDIS_URL`, use `kubectl create secret generic backend-lab-secrets --from-env-file="$SECRET_FILE" --namespace="$NAMESPACE"`. Keep this file outside the repository. The production overlay never supplies or replaces that Secret.
 
 ## Disposable cluster checks
