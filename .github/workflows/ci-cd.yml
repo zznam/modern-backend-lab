@@ -235,7 +235,18 @@ jobs:
             if [ "$target" = production ]; then
               node k8s/check-production.mjs "$RUNNER_TEMP/$target.yaml"
             fi
-            docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 < "$RUNNER_TEMP/$target.yaml"
+            for attempt in 1 2 3; do
+              if docker run --rm -i ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 < "$RUNNER_TEMP/$target.yaml" > "$RUNNER_TEMP/schema.log" 2>&1; then
+                cat "$RUNNER_TEMP/schema.log"
+                break
+              fi
+              cat "$RUNNER_TEMP/schema.log"
+              # Only retry transient schema retrieval. Invalid resources must fail immediately.
+              grep -q 'failed downloading schema' "$RUNNER_TEMP/schema.log" || exit 1
+              grep -q 'Invalid: 0,' "$RUNNER_TEMP/schema.log" || exit 1
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 5))"
+            done
           done
 
       - name: Check the Prometheus configuration and alerting rules
