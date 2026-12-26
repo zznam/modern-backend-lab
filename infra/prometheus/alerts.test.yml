@@ -22,6 +22,7 @@ tests:
           - exp_labels:
               severity: page
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabErrorBudgetFastBurn.md
               summary: API is spending its 30-day error budget at least 14.4 times too fast
               description: At this rate 2% of the monthly budget is gone every hour. Check /api/v1/slo, recent deploys and the request_failed logs.
 
@@ -66,6 +67,7 @@ tests:
               severity: page
               instance: a
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLoadShedding.md
               summary: 'a has been shedding load for five minutes'
               description: Event-loop delay exceeds the shedding threshold. Scale out, or look for CPU-bound work on the main thread.
       - eval_time: 5m
@@ -75,6 +77,7 @@ tests:
               severity: ticket
               instance: a
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabEventLoopLag.md
               summary: 'a event-loop p99 delay is 350 ms'
       - eval_time: 2m
         alertname: BackendLabDown
@@ -84,6 +87,7 @@ tests:
               job: backend-lab
               instance: a
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabDown.md
               summary: Prometheus cannot scrape a
 
   - interval: 1m
@@ -99,6 +103,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabRateLimitStoreUnavailable.md
               summary: Redis is unavailable to the rate limiter; each replica is limiting on its own
               description: Limits still apply, but per replica, so the effective cluster-wide limit is multiplied by the replica count.
       - eval_time: 25m
@@ -119,6 +124,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabErrorBudgetSlowBurn.md
               summary: API error budget is burning at least 6 times too fast over six hours
       - eval_time: 400m
         alertname: BackendLabErrorBudgetFastBurn
@@ -142,6 +148,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabRateLimitSurge.md
               summary: More than 5 requests per second are being rate limited
               description: A client may be misbehaving or a legitimate integration may need a higher limit.
       - eval_time: 20m
@@ -150,6 +157,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabExperimentTimeouts.md
               summary: Experiments are exceeding their deadline
       - eval_time: 10m
         alertname: BackendLabJobQueueBacklog
@@ -158,6 +166,7 @@ tests:
               severity: ticket
               instance: a
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabJobQueueBacklog.md
               summary: 'a has a persistent experiment job backlog'
       - eval_time: 25m
         alertname: BackendLabTraceExportFailing
@@ -165,6 +174,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabTraceExportFailing.md
               summary: Spans are being dropped or rejected by the OTLP collector
 
   # Normal operation: a few refusals, one timeout, a short queue and a healthy scrape.
@@ -227,6 +237,7 @@ tests:
           - exp_labels:
               severity: page
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLatencyFastBurn.md
               summary: API latency budget burn exceeds 14.4 times the allowed rate
       - eval_time: 65m
         alertname: BackendLabLatencySlowBurn
@@ -234,6 +245,7 @@ tests:
           - exp_labels:
               severity: ticket
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabLatencySlowBurn.md
               summary: API latency budget burn exceeds 6 times the allowed rate
 
   - interval: 1m
@@ -261,4 +273,5 @@ tests:
               job: backend-lab
               instance: all replicas
             exp_annotations:
+              runbook_url: https://github.com/zznam/modern-backend-lab/blob/main/docs/runbooks/BackendLabDown.md
               summary: Prometheus cannot scrape all replicas
