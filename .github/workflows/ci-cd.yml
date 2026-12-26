@@ -313,28 +313,3 @@ jobs:
           docker save -o "$RUNNER_TEMP/image.tar" "$IMAGE"
           docker run --rm -v "$RUNNER_TEMP/image.tar:/scan/image.tar:ro" "$TRIVY_IMAGE" image \
             --input /scan/image.tar --severity CRITICAL --ignore-unfixed --exit-code 1 --no-progress
-
-  # ========================================================
-  # Stage 3: Progressive Delivery (Canary / Blue-Green Simulation)
-  # ========================================================
-  deploy-canary:
-    name: Progressive Canary Deployment
-    needs: [build-container, browser-e2e]
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Deploy Canary Pods (10% Traffic Weight)
-        run: |
-          echo "🚀 Deploying Canary version ${{ github.sha }} to production cluster..."
-          echo "Routing 10% of ingress traffic to Canary deployment via Envoy/Nginx..."
-          sleep 2
-
-      - name: Monitor Canary Observability Metrics (Prometheus Error Rate & p99 Latency)
-        run: |
-          echo "🔍 Checking Prometheus error_rate < 0.01% and p99_latency < 100ms..."
-          echo "✓ Canary health check PASSED. Zero errors detected."
-
-      - name: Full Traffic Shift (100% Rollout)
-        run: |
-          echo "🎉 Shifting 100% of production traffic to new release ${{ github.sha }}."
-          echo "Draining old revision pods cleanly with zero downtime."
