@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DualModeRedisAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import type { ExperimentDefinition } from '../src/experiments/registry.js';
 import { ExperimentRunner } from '../src/experiments/runner.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';

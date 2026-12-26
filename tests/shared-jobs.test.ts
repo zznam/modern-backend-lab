@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DualModeRedisAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 import { RetryStrategies } from '../src/04-devops-reliability/resilience/retry-backoff.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { ClientQueueFull, ExperimentJobQueue, IdempotencyConflictError, type Job, type JobQueue, type JobQueueOptions, type JobView, type Progress } from '../src/experiments/jobs.js';
 import type { ExperimentContext, ExperimentDefinition } from '../src/experiments/registry.js';
 import { ExperimentRunner } from '../src/experiments/runner.js';

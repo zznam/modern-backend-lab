@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 
 const app = createApp(loadRuntimeConfig({ NODE_ENV: 'test' }));

@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { baseLogger } from '../src/04-devops-reliability/observability/logger.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { withoutQuery } from '../src/routes/reports.js';

@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 
 it('fits 50 pool sizes into a single slot, matches single runs and validates the full range', async () => {
