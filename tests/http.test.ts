@@ -41,7 +41,7 @@ it('publishes artifact discovery metadata with directly usable tool IDs and exam
   const response = await fetch(base + '/api/artifact-tools');
   expect(response.status).toBe(200);
   const { tools } = await response.json() as { tools: { id: string; example: string }[] };
-  expect(tools).toHaveLength(213);
+  expect(tools).toHaveLength(231);
   expect(tools.find(tool => tool.id === 'json-pointer-read')).toMatchObject({
     group: 'Structured records', sourceLimit: 32768, format: 'json', example: expect.any(String), parameter: { label: expect.any(String) },
   });

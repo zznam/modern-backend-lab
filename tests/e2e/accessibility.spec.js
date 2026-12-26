@@ -144,7 +144,7 @@ for (const [name, viewport] of [['desktop', undefined], ['mobile', MOBILE]]) {
 
     test('artifact toolkit', async ({ page }) => {
       await page.goto('/artifacts.html');
-      await expect(page.locator('#matches')).toHaveText('213 of 213 tools');
+      await expect(page.locator('#matches')).toHaveText('231 of 231 tools');
       await expectAccessible(page, 'the tool directory');
       await page.getByLabel('Find a tool').fill('read a json pointer');
       await page.getByRole('link', { name: /Read a JSON Pointer/i }).click();

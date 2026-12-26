@@ -10,9 +10,9 @@ async function openFile(page, file) {
 test('find a tool, transform an input file locally, and download its result', { tag: '@engines' }, async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Artifact toolkit' }).click();
-  await expect(page.locator('#matches')).toHaveText('213 of 213 tools');
+  await expect(page.locator('#matches')).toHaveText('231 of 231 tools');
   await page.getByLabel('Collection').selectOption('Structured records');
-  await expect(page.locator('#matches')).toHaveText('35 of 213 tools');
+  await expect(page.locator('#matches')).toHaveText('35 of 231 tools');
   await page.getByLabel('Find a tool').fill('read a json pointer');
   await page.getByRole('link', { name: /Read a JSON Pointer/i }).click();
   const payloadRequests = [];
@@ -82,7 +82,7 @@ test('reject oversized pasted input in full and preserve line endings from a sel
 test('import the repository lockfile and resolve its installed Express version', async ({ page }) => {
   await page.goto('/artifacts.html');
   await page.getByLabel('Collection').selectOption('npm lockfiles');
-  await expect(page.locator('#matches')).toHaveText('18 of 213 tools');
+  await expect(page.locator('#matches')).toHaveText('18 of 231 tools');
   await page.getByLabel('Find a tool').fill('dependency-locations npm');
   await page.getByRole('link', { name: /Resolve a package’s declared dependencies/ }).click();
   await expect(page.locator('#limits')).toContainText('512 KiB');
@@ -155,11 +155,11 @@ test('reuse a coverage file across reports and preserve a different draft on can
   await expect(source).toHaveValue(text);
 });
 
-test('execute the full query plan, HAR, and LCOV collections in the browser worker', async ({ page }) => {
+test('execute the full query plan, HAR, LCOV, and Terraform collections in the browser worker', async ({ page }) => {
   await page.goto('/artifacts.html');
   const results = await page.evaluate(async () => {
     const { tools } = await (await fetch('/api/artifact-tools')).json();
-    const groups = ['PostgreSQL query plans', 'HTTP archives', 'LCOV coverage'];
+    const groups = ['PostgreSQL query plans', 'HTTP archives', 'LCOV coverage', 'Terraform plans'];
     const worker = new Worker('/artifact-tools/worker.js', { type: 'module' });
     const results = [];
     try {
@@ -176,5 +176,5 @@ test('execute the full query plan, HAR, and LCOV collections in the browser work
     } finally { worker.terminate(); }
     return results;
   });
-  expect(new Set(results).size).toBe(54);
+  expect(new Set(results).size).toBe(72);
 });
