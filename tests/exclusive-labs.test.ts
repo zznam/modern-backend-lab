@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { ExperimentRunner } from '../src/experiments/runner.js';
-import { ExperimentJobQueue } from '../src/experiments/jobs.js';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { findExperiment } from '../src/experiments/registry.js';
 
 const setup = () => new ExperimentRunner({ maxConcurrent: 2, historySize: 5, cacheEntries: 2, timeoutMs: 3000 });
@@ -25,15 +26,11 @@ it('waits for a quiet lab and blocks new computations during measurement', async
 });
 
 it('executes two heap measurements serially and each sees its own growth', async () => {
-  const runner = setup();
-  const queue = new ExperimentJobQueue(runner, { maxQueued: 5, maxStored: 10, ttlMs: 10000 });
-  const submit = () => queue.submit(findExperiment('memory-leak')!, {}, 'test')!.job;
-  const first = submit();
-  const second = submit();
-  expect(second.status).toBe('queued');
-  await vi.waitFor(() => expect(queue.get(second.id)?.status).toBe('succeeded'));
-  for (const job of [first, second]) {
-    const data = queue.get(job.id)?.result?.data as { analysis: { heapGrowthMb: number } };
-    expect(data.analysis.heapGrowthMb).toBeGreaterThan(0);
-  }
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    '--expose-gc', '--import', 'tsx', 'tests/fixtures/heap-jobs.ts',
+  ], { timeout: 12000, env: { PATH: process.env.PATH, NODE_ENV: 'test' } });
+  const result = JSON.parse(stdout);
+  expect(result.secondStatus).toBe('queued');
+  expect(result.growth).toHaveLength(2);
+  for (const growth of result.growth) expect(growth).toBeGreaterThan(0);
 });
