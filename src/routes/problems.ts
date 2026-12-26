@@ -73,6 +73,14 @@ const catalog: Record<ProblemType, Guidance> = {
     meaning: 'A service that the API needs is unreachable.', cause: 'The configured database is down or cannot be reached.',
     retry: 'Wait for Retry-After. Send an Idempotency-Key when you repeat an order.', example: 'Orders were requested while PostgreSQL was restarting.',
   },
+  unauthenticated: {
+    meaning: 'The request needs a valid API key.', cause: 'The Authorization header is missing or malformed, or the key is unknown or revoked.',
+    retry: 'Send Authorization: Bearer followed by an active key.', example: 'A revoked key requested the metrics.',
+  },
+  forbidden: {
+    meaning: 'The API key may not do this.', cause: 'The key lacks the scope named in requiredScope.',
+    retry: 'Use a key with that scope. Repeating the request does not help.', example: 'A read key tried to run an experiment.',
+  },
   internal: {
     meaning: 'The server could not finish the operation.', cause: 'An unexpected error occurred during processing.',
     retry: 'Keep the correlation ID. Retry only safe operations after a delay.', example: 'An experiment reported an unexpected failure.',
@@ -82,13 +90,13 @@ const catalog: Record<ProblemType, Guidance> = {
 export function problemRouter() {
   const router = apiRoutes();
   const entries = Object.entries(catalog).map(([id, guidance]) => ({ type: '/problems/' + id, ...guidance }));
-  router.get('/problems', (req, res) => {
+  router.get('/problems', 'public', (req, res) => {
     res.vary('Accept');
     if (req.accepts(['json', 'html']) !== 'html') return res.json(entries);
     res.type('html').send(page('API problems', '<ul>' + entries.map(item =>
       '<li><a href="' + item.type + '">' + item.meaning + '</a></li>').join('') + '</ul>'));
   });
-  router.get('/problems/:type', (req, res) => {
+  router.get('/problems/:type', 'public', (req, res) => {
     const item = entries.find(entry => entry.type === '/problems/' + req.params.type);
     if (!item) return res.status(404).json({ error: 'Unknown problem type' });
     res.vary('Accept');

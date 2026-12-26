@@ -19,6 +19,15 @@ describe.skipIf(!process.env.TEST_REDIS_URL)('shared rate limiting on live Redis
     expect((await a.take('client-2', 3, 1)).allowed).toBe(true);
   });
 
+  it('takes the cost of a request, or nothing', async () => {
+    const a = new RedisBucketStore(replicaA, prefix);
+    const b = new RedisBucketStore(replicaB, prefix);
+    expect(await a.take('client-4', 7, 0.001, 5)).toMatchObject({ allowed: true, remaining: 2 });
+    // Too expensive now, and refusing it leaves the tokens for cheaper requests.
+    expect(await b.take('client-4', 7, 0.001, 5)).toMatchObject({ allowed: false, remaining: 2, retryAfterSeconds: 3000 });
+    expect(await b.take('client-4', 7, 0.001, 1)).toMatchObject({ allowed: true, remaining: 1 });
+  });
+
   it('refills over time and expires idle buckets', async () => {
     const store = new RedisBucketStore(replicaA, prefix);
     expect((await store.take('client-3', 1, 2)).allowed).toBe(true);

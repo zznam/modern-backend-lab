@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import express from 'express';
 import { afterEach, expect, it, vi } from 'vitest';
+import { identifyCaller } from '../src/platform/auth/access.js';
 import { createRuntime } from '../src/app-runtime.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { jobsRouter } from '../src/routes/jobs.js';
@@ -13,7 +14,7 @@ afterEach(() => vi.restoreAllMocks());
 
 async function setup() {
   const runtime = createRuntime(loadRuntimeConfig({ NODE_ENV: 'test', EXPERIMENTS_MAX_CONCURRENT: '1' }), {});
-  const server = express().use(express.json(), jobsRouter(runtime), experimentsRouter(runtime)).listen(0, '127.0.0.1');
+  const server = express().use(express.json(), identifyCaller(runtime.authenticate), jobsRouter(runtime), experimentsRouter(runtime)).listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('Missing port');

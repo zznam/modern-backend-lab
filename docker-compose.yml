@@ -13,13 +13,26 @@ services:
       - DATABASE_URL=postgresql://lab_user:lab_password@postgres:5432/mastery_db
       - REDIS_URL=redis://redis:6379
       - JAEGER_ENDPOINT=http://jaeger:4318/v1/traces
+      - METRICS_TOKEN_FILE=/run/metrics-token/token
+    volumes:
+      - metrics-token:/run/metrics-token:ro
     depends_on:
+      metrics-token:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
         condition: service_healthy
     networks:
       - backend-network
+
+  # Makes a random token once, for Prometheus to read /metrics with. It never leaves the volume.
+  metrics-token:
+    image: redis:7-alpine
+    network_mode: none
+    volumes:
+      - metrics-token:/run/metrics-token
+    command: ["sh", "-c", "[ -s /run/metrics-token/token ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /run/metrics-token/token; chmod 644 /run/metrics-token/token"]
 
   # 2. Relational Database: PostgreSQL 16
   postgres:
@@ -72,6 +85,7 @@ services:
     volumes:
       - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
       - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml
+      - metrics-token:/run/metrics-token:ro
     networks:
       - backend-network
 
@@ -108,4 +122,5 @@ networks:
 
 volumes:
   pgdata:
+  metrics-token:
   redisdata:

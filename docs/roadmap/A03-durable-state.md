@@ -8,16 +8,16 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 
 | ID | Update | Size | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| [A03-01](#a03-01) | Versioned schema migrations | M | [A02-01](A02-http-api.md#a02-01) | review [#102](https://github.com/zznam/modern-backend-lab/pull/102) |
-| [A03-02](#a03-02) | Store orders in PostgreSQL | M | [A03-01](#a03-01), [A02-05](A02-http-api.md#a02-05), [A02-06](A02-http-api.md#a02-06) | review [#108](https://github.com/zznam/modern-backend-lab/pull/108) |
-| [A03-03](#a03-03) | Make idempotency keys durable | M | [A03-02](#a03-02) | review [#108](https://github.com/zznam/modern-backend-lab/pull/108) |
-| [A03-04](#a03-04) | Share jobs between replicas | L | [A03-10](#a03-10) | review [#112](https://github.com/zznam/modern-backend-lab/pull/112) |
-| [A03-05](#a03-05) | Share live events between replicas | M | [A03-10](#a03-10), [A02-08](A02-http-api.md#a02-08) | review [#110](https://github.com/zznam/modern-backend-lab/pull/110) |
-| [A03-06](#a03-06) | Share cached results between replicas | S | [A03-10](#a03-10) | review [#110](https://github.com/zznam/modern-backend-lab/pull/110) |
-| [A03-07](#a03-07) | Make the PostgreSQL pool configurable | S | None | review [#100](https://github.com/zznam/modern-backend-lab/pull/100) |
+| [A03-01](#a03-01) | Versioned schema migrations | M | [A02-01](A02-http-api.md#a02-01) | done [#102](https://github.com/zznam/modern-backend-lab/pull/102) |
+| [A03-02](#a03-02) | Store orders in PostgreSQL | M | [A03-01](#a03-01), [A02-05](A02-http-api.md#a02-05), [A02-06](A02-http-api.md#a02-06) | done [#108](https://github.com/zznam/modern-backend-lab/pull/108) |
+| [A03-03](#a03-03) | Make idempotency keys durable | M | [A03-02](#a03-02) | done [#108](https://github.com/zznam/modern-backend-lab/pull/108) |
+| [A03-04](#a03-04) | Share jobs between replicas | L | [A03-10](#a03-10) | done [#112](https://github.com/zznam/modern-backend-lab/pull/112) |
+| [A03-05](#a03-05) | Share live events between replicas | M | [A03-10](#a03-10), [A02-08](A02-http-api.md#a02-08) | done [#110](https://github.com/zznam/modern-backend-lab/pull/110) |
+| [A03-06](#a03-06) | Share cached results between replicas | S | [A03-10](#a03-10) | done [#110](https://github.com/zznam/modern-backend-lab/pull/110) |
+| [A03-07](#a03-07) | Make the PostgreSQL pool configurable | S | None | done [#100](https://github.com/zznam/modern-backend-lab/pull/100) |
 | [A03-08](#a03-08) | Keep serving when Redis is down | S | None | done [#69](https://github.com/zznam/modern-backend-lab/pull/69) |
-| [A03-09](#a03-09) | Run a real transactional outbox | L | [A03-02](#a03-02) | review [#111](https://github.com/zznam/modern-backend-lab/pull/111) |
-| [A03-10](#a03-10) | Run Redis features on one tested connection | M | None | review [#100](https://github.com/zznam/modern-backend-lab/pull/100) |
+| [A03-09](#a03-09) | Run a real transactional outbox | L | [A03-02](#a03-02) | done [#111](https://github.com/zznam/modern-backend-lab/pull/111) |
+| [A03-10](#a03-10) | Run Redis features on one tested connection | M | None | done [#100](https://github.com/zznam/modern-backend-lab/pull/100) |
 
 ### A03-01
 

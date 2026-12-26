@@ -8,18 +8,18 @@ Every "Now" statement was checked against the code on 2026-12-25, at commit `ef6
 
 | Area | Goal | Owns | Start |
 | --- | --- | --- | --- |
-| [A01 Experiment runtime](A01-experiment-runtime.md) | Labs cannot stall the server, and jobs are controllable | `src/experiments/`, `src/01-runtime-systems/worker-threads/` | After A02-01 |
+| [A01 Experiment runtime](A01-experiment-runtime.md) | Labs cannot stall the server, and jobs are controllable | `src/experiments/`, `src/01-runtime-systems/worker-threads/` | Now |
 | [A02 HTTP API and realtime](A02-http-api.md) | A strict, documented API contract | `src/server.ts`, `src/http-validation.ts`, `src/02-api-security-db/rest-standards/`, and in `src/platform/`: `openapi.ts`, `problem-details.ts`, `event-stream.ts`, `websocket-guard.ts`, `compression.ts` | Now |
-| [A03 Durable state](A03-durable-state.md) | State survives restarts and is shared by replicas | `src/storage/` (new), `src/02-api-security-db/adapters/`, `src/platform/redis-bucket-store.ts` | After A02-01 |
-| [A04 Identity and access](A04-identity-access.md) | Callers are identified, limited and audited | `src/platform/auth/` (new), `src/02-api-security-db/auth-security/`, `src/platform/rate-limit.ts`, `src/platform/security-headers.ts`, `SECURITY.md` | After A02-01 |
-| [A05 Observability](A05-observability.md) | Signals that are correct, joined and actionable | `src/04-devops-reliability/observability/`, `infra/`, and in `src/platform/`: `slo-tracker.ts`, `otlp-exporter.ts`, `trace-context.ts` | After A02-01 |
+| [A03 Durable state](A03-durable-state.md) | State survives restarts and is shared by replicas | `src/storage/`, `src/02-api-security-db/adapters/`, `src/platform/redis-bucket-store.ts` | Now |
+| [A04 Identity and access](A04-identity-access.md) | Callers are identified, limited and audited | `src/platform/auth/`, `src/02-api-security-db/auth-security/`, `src/platform/rate-limit.ts`, `src/platform/security-headers.ts`, `SECURITY.md` | Now |
+| [A05 Observability](A05-observability.md) | Signals that are correct, joined and actionable | `src/04-devops-reliability/observability/`, `infra/`, and in `src/platform/`: `slo-tracker.ts`, `otlp-exporter.ts`, `trace-context.ts` | Now |
 | [A06 Delivery](A06-delivery.md) | Deployments that are reproducible and tested | `Dockerfile*`, `docker-compose.yml`, `k8s/`, `.github/`, `ops/`, `scripts/` | Now |
 | [A07 Lab content](A07-lab-content.md) | New labs, and older labs that run the real thing | `src/05-advanced-systems/`, the other lab folders in `src/01-*` to `src/04-*`, `public/curriculum.js` | Now |
 | [A08 Playground and workbench](A08-playground-workbench.md) | Deeper simulators and calculators | `src/playground/`, `src/workbench/`, `public/playground.*`, `public/workbench*` | Now |
 | [A09 Web client](A09-web-client.md) | A faster, accessible dashboard that shows live server state | The rest of `public/`, `tests/e2e/` | Now |
 | [A10 Toolkit, CLI and quality](A10-toolkit-cli-quality.md) | Quality gates, contributor docs, CLI and toolkit | `public/artifact-tools/`, `public/artifacts.*`, `src/cli*.ts`, `src/scripts/`, `src/companion-go/`, root config files | Now |
 
-PR 37 and PRs 43–47 have merged. Areas marked Now can branch from main. Coordinate changes to `src/server.ts` with A02 until the route split lands.
+Branch from the latest `main`. The HTTP route split has landed. Check the area table for each item’s dependencies and linked pull requests.
 
 ## Claim an area
 
@@ -82,36 +82,26 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 | File | Owner | Others may |
 | --- | --- | --- |
-| `src/server.ts` | A02 | Register a router or hook, after A02-01 |
+| `src/server.ts` | A02 | Register a router or hook |
 | `src/platform/config.ts` | A02 | Add a config group |
 | `src/platform/openapi.ts` | A02 | Add paths for their own endpoints |
 | `src/04-devops-reliability/observability/metrics.ts` | A05 | Add a metric |
 | `src/02-api-security-db/rest-standards/rest-controller.ts` | A02 | A03 moves the store behind an interface, in A03-02 only |
-| `src/experiments/registry.ts` | A01 | A07 adds and edits lab entries |
+| `src/experiments/registry.ts`, `src/experiments/worker-models.ts` | A01 | A07 adds and edits lab entries |
 | `src/http-validation.ts` | A02 | A07 adds control bounds |
 | `public/index.html`, `public/app.js` | A09 | A07 edits the topic navigation, in A07-01 only |
-| `src/cli.ts`, `src/cli-labs.ts` | A10 | A07 adds lab entries, until A10-04 |
+| `src/cli.ts`, `src/cli-labs.ts` | A10 | Coordinate changes to lab command handling with A10 |
 | `.github/workflows/ci-cd.yml` | A06 | Add a job or step |
 | `package.json`, `package-lock.json` | A10 | Add a script or dependency. Regenerate the lockfile with `npm install`; never merge it by hand |
 | `README.md` | A10 | Edit the section on their own feature |
 
-## Review order
+## Integration status
 
-Read the area tables for individual PRs. Review stacked branches from left to right. The lab and playground stacks have landed. The following sequences include any merged prerequisites.
+As of the merge of [#120](https://github.com/zznam/modern-backend-lab/pull/120), **82 items are done, 5 are partial and 13 remain open**. The area tables link to the original pull requests, including work integrated through [#112](https://github.com/zznam/modern-backend-lab/pull/112) and [#120](https://github.com/zznam/modern-backend-lab/pull/120). The “Now” descriptions record the original baseline.
 
-| Area | Order |
-| --- | --- |
-| Web client | [#79](https://github.com/zznam/modern-backend-lab/pull/79) → [#80](https://github.com/zznam/modern-backend-lab/pull/80) → [#82](https://github.com/zznam/modern-backend-lab/pull/82) |
-| Readiness and Kubernetes | [#69](https://github.com/zznam/modern-backend-lab/pull/69) → [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
-| Observability | [#72](https://github.com/zznam/modern-backend-lab/pull/72) → [#85](https://github.com/zznam/modern-backend-lab/pull/85) → [#87](https://github.com/zznam/modern-backend-lab/pull/87) |
+### Partial items
 
-A06-01 and A06-02 have container measurements and still need cluster verification. The CLI and quiz coverage changes are independent. [#86](https://github.com/zznam/modern-backend-lab/pull/86) stabilizes an event test. A02-08 still needs server changes.
-
-## Priority fixes
-
-| Item | Problem |
-| --- | --- |
-| [A03-08](A03-durable-state.md#a03-08) | A Redis outage makes every replica unready, although the API can run without Redis |
-| [A03-04](A03-durable-state.md#a03-04) | With three replicas, polling a job usually reaches a replica that has never heard of it |
-| [A01-01](A01-experiment-runtime.md#a01-01) | A CPU-bound lab blocks every other request, and its deadline cannot interrupt it |
-| [A06-01](A06-delivery.md#a06-01) | The Kubernetes manifests never set `REDIS_URL`, so each pod applies its own rate limit |
+- [A04-09](A04-identity-access.md#a04-09) includes CSP reporting and disclosure instructions. The owner still needs to confirm a private reporting channel.
+- [A06-01](A06-delivery.md#a06-01) and [A06-02](A06-delivery.md#a06-02) have container measurements. Verify shared limits and memory use in a cluster. Follow [the Kubernetes guide](../../k8s/README.md) to supply the real image digest, host and external Secret.
+- [A06-08](A06-delivery.md#a06-08) runs Node 22, 24 and 26 behind the aggregate test job. Confirm the required check in branch settings and measure the CI time budget on comparable runs.
+- [A10-10](A10-toolkit-cli-quality.md#a10-10) includes contributor guidance. License and copyright confirmation remain with the owner.

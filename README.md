@@ -137,7 +137,7 @@ The HTTP server applies the same reliability patterns the labs teach. The defaul
 | Live SLO | `GET /api/v1/slo` reports availability and error-budget burn rate over 5 minutes, 30 minutes, 1 hour and 6 hours against a 99.9% objective. It also reports whether the fast-burn (14.4×) and slow-burn (6×) paging conditions hold. Only 5xx responses spend the budget. |
 | Trace export | Set `OTEL_EXPORTER_OTLP_ENDPOINT` (or `JAEGER_ENDPOINT`, as `docker compose` does) to send a server span for every request, and a child span for every experiment, to an OpenTelemetry collector over OTLP/HTTP. Spans continue the caller's trace. A bounded queue drops spans rather than slow requests when the collector is down, and shutdown flushes what is queued. |
 | Access logs | Each request produces one JSON log line with method, route, status, duration, client, correlation ID and trace ID. Requests slower than 1 s log at `warn` and 5xx responses at `error`. Passwords, tokens, cookies and authorization headers are redacted from every log line. |
-| Secret checks | In production the server refuses to start if `JWT_SECRET` is shorter than 32 characters or looks like a placeholder, such as the value in `k8s/services-and-ingress.yaml`. |
+| Secret checks | In production the server refuses to start if `JWT_SECRET` is shorter than 32 characters or looks like a placeholder, such as the value in `k8s/overlays/local/secret.yaml`. |
 | Metrics | `/metrics` adds `http_requests_rejected_total{reason}`, `experiment_runs_total{experiment,outcome,cache}`, `experiment_duration_seconds`, `ws_connections_active`, `ws_events_total{event}` `event_loop_lag_ms`, `otel_spans_total{result}`, `rate_limit_store_fallback_total`, `experiment_jobs_queued`, `event_stream_subscribers` and `slo_burn_rate{window}`. |
 
 Configuration is read once at startup. If any value is invalid, startup stops and lists every problem. Under `NODE_ENV=test`, rate limiting and load shedding default to off so test suites can issue requests quickly.
@@ -146,13 +146,20 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | --- | --- | --- |
 | `PORT`, `HOST` | `4000`, `127.0.0.1` | Listen address |
 | `TRUST_PROXY_HOPS` | `0` (`1` on Vercel) | Proxy hops to trust for the client address. Set to `1` behind one ingress or load balancer. |
-| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Per-client token bucket |
+| `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
+| `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable. A record may have its own `rateLimit`: `{ "burst": 600, "refillPerSecond": 100 }`. |
+| `AUDIT_LOG_ENABLED`, `AUDIT_LOG_FILE` | on (off in tests), unset | Security events, written to standard output or to this file |
+| `SECURITY_CONTACT` | [Reporting instructions](SECURITY.md#report-a-problem) | Contact in `/.well-known/security.txt`: an `https://`, `mailto:` or `tel:` address |
+| `METRICS_TOKEN`, `METRICS_TOKEN_FILE` | unset | A token of 32 or more random characters that may read `/metrics` and other operational detail |
+| `ALLOWED_ORIGINS` | unset | Other websites, separated by commas, whose pages may open `/ws` |
+| `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Token bucket per API key, or per client address (per /64 network for IPv6). Running or queuing a lab takes 5 tokens, a sweep 10, any other API request 1. |
 | `LOAD_SHEDDING_ENABLED`, `LOAD_SHEDDING_MAX_LAG_MS` | on (off on Vercel and in tests), `250` | Event-loop delay threshold |
 | `HTTP_HEADERS_TIMEOUT_MS`, `HTTP_REQUEST_TIMEOUT_MS`, `HTTP_KEEP_ALIVE_TIMEOUT_MS` | `20000`, `60000`, `5000` | Slow-client bounds |
 | `IDEMPOTENCY_TTL_HOURS` | `24` | How long PostgreSQL remembers an order's `Idempotency-Key` (1–720) |
 | `ORDERS_MAX_STORED` | `50000` | Order capacity including 10,000 seeded records (range 10,000–1,000,000) |
 | `EXPERIMENTS_MAX_CONCURRENT`, `EXPERIMENT_TIMEOUT_MS` | `2`, `30000` | Experiment admission and deadline |
 | `EXPERIMENT_CACHE_ENTRIES`, `EXPERIMENT_HISTORY_SIZE` | `500`, `200` | Result cache and history sizes |
+| `WS_MAX_PER_CLIENT`, `EVENT_STREAM_MAX_PER_CLIENT` | `10`, `5` | WebSockets and event streams that one client may hold open, counted in each process |
 | `WS_MAX_CONNECTIONS`, `WS_HEARTBEAT_MS`, `WS_MESSAGES_PER_SECOND`, `WS_MESSAGE_BURST` | `500`, `30000`, `20`, `40` | WebSocket limits |
 | `HSTS_ENABLED` | on in production | Send `Strict-Transport-Security` |
 | `RATE_LIMIT_STORE` | `redis` when `REDIS_URL` is set, else `memory` | Where token buckets live |
@@ -164,6 +171,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `OTEL_TRACES_SAMPLER_ARG` | `1` | Fraction of new traces to sample, from 0 to 1. Incoming decisions take precedence. Local roots returning 5xx are always retained. |
 | `OTEL_SERVICE_NAME`, `OTEL_BSP_MAX_QUEUE_SIZE`, `OTEL_BSP_MAX_EXPORT_BATCH_SIZE`, `OTEL_BSP_SCHEDULE_DELAY` | `modern-backend-lab`, `2048`, `512`, `5000` | Span batching |
 | `SLO_LATENCY_MS` | `300` | 99.9% of eligible API responses should finish below this duration. Excludes probes, experiment runs and event streams. The SLO snapshot reports `observedSince` for this process. |
+| `PROFILE_DIR` | `/tmp` | Existing writable absolute directory for [CPU profiles](docs/runbooks/cpu-profile.md) |
 | `SLO_TARGET_BASIS_POINTS` | `9990` | Availability objective (99.9%) |
 | `EXPERIMENT_JOBS_LEASE_MS` | `15000` | With `REDIS_URL`: how long a job stays with a replica that has stopped responding (1000–600000) |
 | `EXPERIMENT_JOBS_MAX_PER_CLIENT` | `5` | Waiting jobs per rate-limit client. Dispatch rotates among clients. |
@@ -177,9 +185,14 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 
 ### Operating it
 
+- **Audit log.** Refused keys, missing scopes, exceeded limits and refused connections each write one JSON line with `"log":"audit"`. A client over its rate limit is logged once a minute. Each line holds the hash of the one before, so `npm run audit:verify -- <file>` finds a removed or edited line and names it. It cannot tell if the newest lines were cut off, or if someone rewrote the whole file: for that, keep the last hash it prints somewhere else. Give each process its own `AUDIT_LOG_FILE`.
+- **Threat model.** [docs/threat-model.md](docs/threat-model.md) lists the attacks considered, the test that covers each one, and the known gaps. Report problems as [SECURITY.md](SECURITY.md) says.
+- **Policy violations.** Browsers report content that the Content Security Policy blocked to `/api/csp-reports`. The server counts reports in `csp_violations_total{directive}` and logs the blocked address without its query. Anyone can send a report, so treat the count as a hint.
+- **Operational detail.** In production, anonymous callers of `/api/v1/health` and `/api/v1/ready` see only statuses and load, `/api/v1/slo` leaves out trace-export details, and `/metrics` answers 401. Give Prometheus `METRICS_TOKEN` (see [`prometheus.yml`](infra/prometheus/prometheus.yml)), or an API key with the `operate` scope. `docker compose` creates a random token by itself. In development everything stays open.
+- **API keys.** `npm run keys -- create ci --scopes read,run` prints a new key once and adds its hash to `api-keys.json`. Start the server with `AUTH_MODE=optional API_KEYS_FILE=api-keys.json`, and send `Authorization: Bearer <key>`. The scopes are `read`, `run` and `operate`. `/api/openapi.json` lists the scope of every operation. `npm run keys -- revoke <id>` withdraws a key; restart the server to apply it. The browser pages send no key, so with `required` they load but cannot run anything.
 - **Trace exemplars.** Request `/metrics` with `Accept: application/openmetrics-text` to see a recent `trace_id` on HTTP duration buckets. Trace IDs are exemplars and do not create new time series. A trace may be unavailable if export is disabled. Plain Prometheus scrapes remain the default.
 - **Alerting.** [`infra/prometheus/alerts.yml`](infra/prometheus/alerts.yml) defines multiwindow SLO burn-rate alerts, plus alerts for load shedding, event-loop lag, rate-limit surges, experiment timeouts, job backlog, Redis fallback and trace-export failure. `docker compose up` loads them into Prometheus. Each alert has a firing and a quiet case in [`alerts.test.yml`](infra/prometheus/alerts.test.yml): `promtool test rules alerts.test.yml`.
-- **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/policies.yaml`](k8s/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Create `backend-lab-secrets` yourself; the committed values are placeholders that the server refuses.
+- **Kubernetes.** The Deployment runs as a non-root user with a read-only root filesystem, no Linux capabilities and the runtime seccomp profile. It has no service account token, a startup probe, and a 5-second `preStop` pause so endpoints are removed before draining. Replicas are spread across nodes and zones. [`k8s/base/policies.yaml`](k8s/base/policies.yaml) adds a PodDisruptionBudget and a default-deny NetworkPolicy. Follow the [overlay instructions](k8s/README.md) to render local or production manifests. Production requires an external Secret and a digest-pinned image.
 - **CI.** Every pull request that changes more than documentation runs the typecheck, the test suite against live PostgreSQL and Redis, and the desktop browser tests. Changes to the image, dependencies, `k8s/` or `infra/` also validate the manifests (kubeconform), check and unit-test the alert rules (promtool), and build the image. CI then starts the image as Kubernetes would (read-only, no capabilities) and checks readiness, compression and security headers, a clean `SIGTERM` exit, and refusal of a placeholder secret. Finally it scans the image for fixable critical CVEs (Trivy). `main` runs all of this plus the mobile browser tests; when several merges land together, only the newest waiting run is kept. CodeQL scans the JavaScript/TypeScript, Python, Go and workflow code every night. Dependabot proposes grouped weekly updates for npm, Actions, Docker and Go.
 
 ---
@@ -318,7 +331,11 @@ You can run any experiment or benchmark headless directly from your terminal:
 # Interactive menu:
 npm run lab
 
-# Or run a specific experiment directly:
+# List every registered lab, then run by ID with validated controls.
+npm run lab -- --list
+npm run --silent lab -- replication-quorums --param readQuorum=2 --json
+
+# Original menu numbers remain available:
 npm run lab 6    # Concurrency Race Condition (No Lock vs Pessimistic vs Optimistic)
 npm run lab 9    # Cache Stampede Singleflight Benchmark
 npm run lab 10   # Saga Distributed Transaction Rollback Simulation
@@ -343,6 +360,8 @@ npm run lab 28   # Cache Eviction Under Skew (LRU, LFU, FIFO)
 npm run lab 29   # Write-Ahead Log Durability & Group Commit
 npm run lab merkle-anti-entropy   # Dashboard lab ids work too (case-insensitive)
 ```
+
+Use repeated `--param name=value` arguments. Pass structured contexts as quoted JSON. Use `--silent` with npm to leave stdout clean for JSON consumers. Invalid input exits with code 2 and a failed experiment with code 1. As with the dashboard, storage labs can write data when database URLs are configured. Use disposable services or unset both URLs for in-memory runs.
 
 ### 3. Run the Automated Test Suite
 Run the complete local validation gate (typecheck, unit/integration tests, and build):
@@ -406,7 +425,11 @@ The external load report labels its available tail percentile as `latencyP97_5`;
 Measure spawn time and stack memory with 100,000 goroutines alive at once. OS threads are discussed as context; the program does not create or measure 100,000 OS threads:
 ```bash
 npm run bench:go
+npm run compare:go
+(cd src/companion-go && go vet ./... && go test -race ./... && go test -bench=. ./compare)
 ```
+
+The comparison checks each prime and every token decision against the Node labs using a fixed clock. It prints machine details and one timing sample per implementation. Go uses two workers and Node runs sequentially. These timings exclude startup and compilation and cannot rank the runtimes.
 
 ### 5. Live Production Server Troubleshooting Script
 Run the automated diagnostic tool to inspect CPU steal, memory pressure, open file descriptors, and socket states:
@@ -434,7 +457,7 @@ With no URL, each adapter uses the simulator. With `DATABASE_URL` or `REDIS_URL`
 Optional environment variables:
 - `DATABASE_URL`: PostgreSQL connection string; omitted for the ACID simulator.
 - `REDIS_URL`: Redis connection string; omitted for the Redis simulator.
-- `JWT_SECRET`: signing key for the token lab. If omitted, a random process-local key is generated; tokens are not portable across restarts.
+- `JWT_SECRET`: the token lab derives its ES256 signing key from this. If omitted, each run uses a new random key.
 - `LOG_LEVEL`: Pino verbosity, default `info`.
 - `HOST`, `PORT`: listening address and port.
 

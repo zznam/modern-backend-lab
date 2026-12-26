@@ -6,6 +6,7 @@
 import { orderIdPattern, orderStatuses } from '../02-api-security-db/rest-standards/rest-controller.js';
 import { maxAmountMinor, orderCurrencies } from '../02-api-security-db/rest-standards/order-money.js';
 import { EXPERIMENTS, TRACKS, experimentFields } from '../experiments/registry.js';
+import type { DeclaredRoute } from '../routes/api-routes.js';
 import { EXPERIMENT_PARAM_BOUNDS } from '../http-validation.js';
 
 const json = (schema: object) => ({ 'application/json': { schema } });
@@ -26,7 +27,26 @@ const experimentResult = {
   },
 };
 
-export function buildOpenApiDocument(version: string) {
+export function buildOpenApiDocument(version: string, routes: readonly DeclaredRoute[]) {
+  return describeAccess(describeApi(version), routes);
+}
+
+interface Operation { summary: string; responses: Record<string, unknown>; security?: Record<string, readonly string[]>[] }
+
+/** Adds the scope of each operation, from the declaration that the server enforces. */
+function describeAccess<Document extends { paths: object }>(document: Document, routes: readonly DeclaredRoute[]): Document {
+  const paths = document.paths as Record<string, Record<string, Operation> | undefined>;
+  for (const { path, method, access } of routes) {
+    const operation = paths[path.replace(/:(\w+)/g, '{$1}')]?.[method];
+    if (!operation) continue;
+    // An empty requirement means that anonymous access can be enough, depending on AUTH_MODE.
+    operation.security = access === 'public' ? [] : [{ apiKey: [access] }, {}];
+    if (access !== 'public') Object.assign(operation.responses, { 401: error('An API key is needed, or the one sent does not work'), 403: error(`The API key lacks the ${access} scope`) });
+  }
+  return document;
+}
+
+function describeApi(version: string) {
   const orderResponse = (description: string) => ({
     ...ok(description, { $ref: '#/components/schemas/Order' }),
     headers: { ETag: { schema: { type: 'string' }, description: 'Strong validator for status changes' } },
@@ -60,6 +80,11 @@ export function buildOpenApiDocument(version: string) {
       '/api/v1/health': { get: { summary: 'Liveness probe', responses: { 200: ok('Process is running') } } },
       '/api/v1/ready': { get: { summary: 'Readiness probe: storage adapters, load shedding and drain state', responses: { 200: ok('Ready, or DEGRADED while an optional dependency is down'), 503: ok('A required dependency is down, or the server is overloaded or draining') } } },
       '/metrics': { get: { summary: 'Prometheus metrics', responses: { 200: { description: 'Text exposition format', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
+      '/api/csp-reports': { post: { summary: 'Receives Content Security Policy violation reports from browsers', requestBody: { required: true, content: {
+        'application/csp-report': { schema: { type: 'object', required: ['csp-report'], properties: { 'csp-report': { type: 'object' } } } },
+        'application/reports+json': { schema: { type: 'array', maxItems: 20, items: { type: 'object' } } },
+      } }, responses: { 204: { description: 'Counted' }, 400: error('Not a report'), 413: error('Larger than 16 KB') } } },
+      '/.well-known/security.txt': { get: { summary: 'Where to report security problems (RFC 9116)', responses: { 200: { description: 'Contact and expiry date', content: { 'text/plain': { schema: { type: 'string' } } } } } } },
       '/api/openapi.json': { get: { summary: 'This document', responses: { 200: ok('OpenAPI 3.1 document') } } },
       '/api/v1/orders': {
         get: {
@@ -234,6 +259,9 @@ export function buildOpenApiDocument(version: string) {
       '/api/artifact-tools': { get: { summary: 'Artifact toolkit catalog', responses: { 200: ok('Tool metadata and examples') } } },
     },
     components: {
+      securitySchemes: {
+        apiKey: { type: 'http', scheme: 'bearer', description: 'An API key. Its scopes are `read` (list and show), `run` (compute and change) and `operate` (operational detail). The server setting AUTH_MODE decides what works without a key.' },
+      },
       schemas: {
         Error: { type: 'object', required: ['error'], properties: { error: { type: 'string' } } },
         Problem: {

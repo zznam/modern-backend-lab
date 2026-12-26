@@ -1,5 +1,6 @@
 import { catalog as artifactTools } from '../../public/artifact-tools/catalog.js';
-import { apiRoutes } from './api-routes.js';
+import { seesDetail } from '../platform/auth/access.js';
+import { apiRoutes, type DeclaredRoute } from './api-routes.js';
 import { experimentJobsQueued, outboxPending, outboxLagSeconds, ordersStored, orderIdempotencyRecords, dbPoolConnections, eventLoopLagMs, eventStreamSubscribers, sloBurnRate, scrapeRegistry } from '../04-devops-reliability/observability/metrics.js';
 import { DistributedTracer } from '../04-devops-reliability/observability/tracer.js';
 import { MemoryDiagnostics } from '../01-runtime-systems/memory-gc/memory-leak-lab.js';
@@ -7,16 +8,15 @@ import { buildOpenApiDocument } from '../platform/openapi.js';
 import { DependencyMonitor } from '../platform/readiness.js';
 import type { AppRuntime } from '../app-runtime.js';
 
-export function healthRouter(runtime: AppRuntime) {
+export function healthRouter(runtime: AppRuntime, routes: () => readonly DeclaredRoute[]) {
   const router = apiRoutes();
   const { config, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub, lagSampler, loadShedder, experimentRunner, jobQueue, packageVersion } = runtime;
-  router.get('/api/artifact-tools', (_req, res) => res.json({ tools: artifactTools }));
-  router.get('/api/v1/health', (req, res) => {
+  router.get('/api/artifact-tools', 'read', (_req, res) => res.json({ tools: artifactTools }));
+  router.get('/api/v1/health', 'public', (req, res) => {
     res.json({
       status: 'HEALTHY',
-      uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
-      memory: MemoryDiagnostics.getReport(),
+      ...(seesDetail(res) ? { uptimeSeconds: Math.round(process.uptime()), memory: MemoryDiagnostics.getReport() } : {}),
     });
   });
 
@@ -26,7 +26,7 @@ export function healthRouter(runtime: AppRuntime) {
     redis: { service: 'Redis', required: false, check: () => redis.healthCheck() },
   });
 
-  router.get('/api/v1/ready', async (req, res) => {
+  router.get('/api/v1/ready', 'public', async (req, res) => {
     const { dependencies, serving, degraded } = await dependencyMonitor.report();
     // An overloaded instance reports not-ready so the load balancer sends traffic elsewhere until it recovers.
     const overloaded = loadShedder.overloaded();
@@ -45,16 +45,19 @@ export function healthRouter(runtime: AppRuntime) {
         id: process.env.VERCEL_DEPLOYMENT_ID || null,
         commitSha: process.env.VERCEL_GIT_COMMIT_SHA || null,
       },
-      adapters: dependencies,
+      // Hosts, database names and error messages help an operator, and an attacker.
+      adapters: seesDetail(res) ? dependencies : Object.fromEntries(Object.entries(dependencies).map(([name, { mode, status }]) => [name, { mode, status }])),
     });
   });
 
-  router.get('/api/v1/slo', (req, res) => {
+  router.get('/api/v1/slo', 'read', (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ ...sloTracker.snapshot(), tracing: traceExporter ? { endpoint: 'configured', ...traceExporter.getStats() } : { endpoint: null } });
+    const tracing = traceExporter ? { endpoint: 'configured', ...traceExporter.getStats() } : { endpoint: null };
+    // The Live operations page shows the objectives to everyone.
+    res.json({ ...sloTracker.snapshot(), ...(seesDetail(res) ? { tracing } : {}) });
   });
 
-  router.get('/metrics', async (req, res) => {
+  router.get('/metrics', 'operate', async (req, res) => {
     // Without its database this metric is unknown. The rest of the page must still be served.
     const [stored, keys] = await Promise.allSettled([(async () => orders.count())(), (async () => orders.keyCount())()]);
     ordersStored.set(stored.status === 'fulfilled' ? stored.value : NaN);
@@ -76,15 +79,15 @@ export function healthRouter(runtime: AppRuntime) {
   });
 
   let openApiDocument: ReturnType<typeof buildOpenApiDocument> | undefined;
-  router.get('/api/openapi.json', (req, res) => {
+  router.get('/api/openapi.json', 'public', (req, res) => {
     if (!openApiDocument) {
-      openApiDocument = buildOpenApiDocument(packageVersion());
+      openApiDocument = buildOpenApiDocument(packageVersion(), routes());
     }
     res.setHeader('Cache-Control', 'public, max-age=300');
     res.json(openApiDocument);
   });
 
-  router.get('/api/telemetry/trace', (req, res) => {
+  router.get('/api/telemetry/trace', 'read', (req, res) => {
     res.json(DistributedTracer.simulateDistributedOrderTrace());
   });
   return router.build();

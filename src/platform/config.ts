@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { parseApiKeys, readApiKeysFile, type ApiKeyRecord } from './auth/api-keys.js';
+import type { AuthMode, AuthSettings } from './auth/access.js';
 import { readStorageSettings, type StorageSettings } from '../storage/settings.js';
+import { isAbsolute } from 'node:path';
 
 /**
  * Runtime configuration, read once from the environment and validated as a whole.
@@ -14,6 +18,7 @@ export class ConfigError extends Error {
 
 export interface RuntimeConfig {
   readonly storage: StorageSettings;
+  readonly profileDir: string;
   readonly port: number;
   readonly ordersMaxStored: number;
   /** How long PostgreSQL remembers an order's Idempotency-Key. The in-memory store keeps keys for a minute. */
@@ -30,7 +35,12 @@ export interface RuntimeConfig {
   readonly loadShedding: { readonly enabled: boolean; readonly maxEventLoopLagMs: number };
   readonly http: { readonly headersTimeoutMs: number; readonly requestTimeoutMs: number; readonly keepAliveTimeoutMs: number };
   readonly experiments: { readonly maxConcurrent: number; readonly timeoutMs: number; readonly cacheEntries: number; readonly historySize: number };
-  readonly websocket: { readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
+  readonly websocket: { readonly maxPerClient: number; readonly allowedOrigins: readonly string[]; readonly maxConnections: number; readonly heartbeatMs: number; readonly messagesPerSecond: number; readonly messageBurst: number };
+  readonly auth: AuthSettings;
+  /** Where `/.well-known/security.txt` sends people. */
+  readonly securityContact: string;
+  /** Security events. `file` is null for standard output. */
+  readonly audit: { readonly enabled: boolean; readonly file: string | null };
   readonly hsts: boolean;
   readonly compression: { readonly enabled: boolean; readonly thresholdBytes: number };
   readonly accessLog: { readonly enabled: boolean; readonly slowRequestMs: number };
@@ -38,7 +48,7 @@ export interface RuntimeConfig {
   readonly tracing: { readonly sampleRatio: number; readonly endpoint: string | null; readonly serviceName: string; readonly maxQueue: number; readonly batchSize: number; readonly flushIntervalMs: number };
   readonly slo: { readonly latencyMs: number; readonly targetBasisPoints: number };
   readonly jobs: { readonly maxPerClient: number; readonly maxQueued: number; readonly maxStored: number; readonly ttlMs: number; readonly leaseMs: number };
-  readonly events: { readonly maxSubscribers: number; readonly heartbeatMs: number };
+  readonly events: { readonly maxSubscribers: number; readonly maxPerClient: number; readonly heartbeatMs: number };
 }
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -67,6 +77,13 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     return fallback;
   };
 
+  // The value can hold key hashes, so problems describe it without repeating it.
+  const loadKeys = (name: string, load: (value: string) => ApiKeyRecord[]): ApiKeyRecord[] => {
+    const raw = env[name]?.trim();
+    if (!raw) return [];
+    try { return load(raw); } catch (error) { problems.push(`${name} ${(error as Error).message}`); return []; }
+  };
+
   const ratio = env.OTEL_TRACES_SAMPLER_ARG?.trim() || '1';
   if (!/^(?:0(?:\.\d+)?|1(?:\.0+)?|\.\d+)$/.test(ratio)) problems.push('OTEL_TRACES_SAMPLER_ARG must be between 0 and 1');
 
@@ -92,9 +109,35 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
 
   const storage = readStorageSettings(env);
   problems.push(...storage.problems);
+  const authMode = (env.AUTH_MODE?.trim().toLowerCase() || 'off') as AuthMode;
+  if (!['off', 'optional', 'required'].includes(authMode)) problems.push(`AUTH_MODE must be off, optional or required (received "${env.AUTH_MODE}")`);
+  const apiKeys = [...loadKeys('API_KEYS', parseApiKeys), ...loadKeys('API_KEYS_FILE', readApiKeysFile)];
+  if (new Set(apiKeys.map(key => key.id)).size !== apiKeys.length) problems.push('API_KEYS and API_KEYS_FILE hold the same key');
+  if (authMode === 'required' && !apiKeys.some(key => !key.revokedAt)) problems.push('AUTH_MODE=required needs an active key in API_KEYS or API_KEYS_FILE');
+
+  let metricsToken = env.METRICS_TOKEN?.trim() || undefined;
+  const tokenFile = env.METRICS_TOKEN_FILE?.trim();
+  if (metricsToken && tokenFile) problems.push('Set METRICS_TOKEN or METRICS_TOKEN_FILE, not both');
+  else if (tokenFile) {
+    try { metricsToken = readFileSync(tokenFile, 'utf8').trim(); } catch { problems.push('METRICS_TOKEN_FILE cannot be read'); }
+  }
+  if (metricsToken !== undefined && (!/^\S{32,}$/.test(metricsToken) || /replace|change.?me|example|placeholder/i.test(metricsToken))) {
+    problems.push('METRICS_TOKEN must be at least 32 random characters without spaces (generate one with `openssl rand -hex 32`)');
+  }
+  const allowedOrigins = (env.ALLOWED_ORIGINS ?? '').split(',').map(origin => origin.trim()).filter(Boolean);
+  for (const origin of allowedOrigins) {
+    if (!URL.canParse(origin) || new URL(origin).origin !== origin) problems.push(`ALLOWED_ORIGINS must hold origins such as https://app.example.com (received "${origin}")`);
+  }
+
+  const profileDir = env.PROFILE_DIR || '/tmp';
+  if (!isAbsolute(profileDir) || profileDir.includes('\0')) problems.push('PROFILE_DIR must be an absolute path');
+  const securityContact = env.SECURITY_CONTACT?.trim() || 'https://github.com/zznam/modern-backend-lab/blob/main/SECURITY.md#report-a-problem';
+  if (!/^(?:https:\/\/|mailto:|tel:)\S+$/.test(securityContact)) problems.push('SECURITY_CONTACT must start with https://, mailto: or tel:');
+
   const config: RuntimeConfig = {
     storage: storage.settings,
     idempotencyTtlHours: int('IDEMPOTENCY_TTL_HOURS', 24, 1, 720),
+    profileDir,
     ordersMaxStored: int('ORDERS_MAX_STORED', 50000, 10000, 1000000),
     port: int('PORT', 4000, 0, 65535),
     host,
@@ -130,10 +173,15 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
     },
     websocket: {
       maxConnections: int('WS_MAX_CONNECTIONS', 500, 1, 100000),
+      maxPerClient: int('WS_MAX_PER_CLIENT', 10, 1, 100000),
+      allowedOrigins,
       heartbeatMs: int('WS_HEARTBEAT_MS', 30000, 100, 600000),
       messagesPerSecond: int('WS_MESSAGES_PER_SECOND', 20, 1, 10000),
       messageBurst: int('WS_MESSAGE_BURST', 40, 1, 10000),
     },
+    audit: { enabled: bool('AUDIT_LOG_ENABLED', !isTest), file: env.AUDIT_LOG_FILE?.trim() || null },
+    securityContact,
+    auth: { mode: authMode, keys: apiKeys, metricsToken, openDetail: !isProduction },
     hsts: bool('HSTS_ENABLED', isProduction),
     compression: {
       enabled: bool('COMPRESSION_ENABLED', true),
@@ -161,7 +209,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
       leaseMs: int('EXPERIMENT_JOBS_LEASE_MS', 15_000, 1000, 10 * 60 * 1000),
     },
     events: {
-      maxSubscribers: int('EVENT_STREAM_MAX_SUBSCRIBERS', 100, 1, 100000),
+      maxPerClient: int('EVENT_STREAM_MAX_PER_CLIENT', 5, 1, 100000), maxSubscribers: int('EVENT_STREAM_MAX_SUBSCRIBERS', 100, 1, 100000),
       heartbeatMs: int('EVENT_STREAM_HEARTBEAT_MS', 15000, 100, 600000),
     },
   };

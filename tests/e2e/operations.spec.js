@@ -25,3 +25,12 @@ test('streams a run from another tab and recovers after going offline', async ({
   }
   await expect(status).toHaveText('Live');
 });
+
+test('keeps public load visible when objectives require operator access', async ({ page }) => {
+  test.skip(Boolean(process.env.E2E_BASE_URL), 'Tests a local operator policy.');
+  await page.route('**/api/v1/slo', route => route.fulfill({ status: 401, json: {} }));
+  await page.goto('/operations.html');
+  await expect(page.locator('#since')).toContainText('require operator access');
+  await expect(page.locator('#ready')).toHaveText('READY');
+  await expect(page.getByRole('status')).toHaveText('Live');
+});

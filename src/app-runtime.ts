@@ -12,7 +12,7 @@ import { OutboxRelay } from './storage/outbox.js';
 import { RedisEventBus } from './storage/redis-events.js';
 import { RedisJobQueue } from './storage/redis-jobs.js';
 import { RedisResultCache, releaseId } from './storage/redis-result-cache.js';
-import { createRateLimiter } from './platform/rate-limit.js';
+import { callerKey, createRateLimiter } from './platform/rate-limit.js';
 import { createEventLoopLagSampler, createLoadShedder } from './platform/load-shedder.js';
 import { OtlpTraceExporter } from './platform/otlp-exporter.js';
 import { SloTracker } from './platform/slo-tracker.js';
@@ -22,6 +22,10 @@ import { ExperimentRunner } from './experiments/runner.js';
 import { findExperiment } from './experiments/registry.js';
 import { ExperimentJobQueue, type JobQueue, type JobQueueOptions } from './experiments/jobs.js';
 import { GracefulShutdownCoordinator } from './04-devops-reliability/resilience/graceful-shutdown.js';
+import { LRUCache } from './01-runtime-systems/data-structures/data-structures.js';
+import { baseLogger } from './04-devops-reliability/observability/logger.js';
+import { AuditLog } from './platform/auth/audit-log.js';
+import { createAuthenticator } from './platform/auth/access.js';
 import { type RuntimeConfig } from './platform/config.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -41,6 +45,22 @@ export interface AppDependencies {
   clock?: () => number;
 }
 
+/** Matches requests to routes that cost more than one token. Filled when the routes are installed. */
+function createCostTable() {
+  const costly: { method: string; path: RegExp; cost: number }[] = [];
+  return {
+    add(method: string, path: string, cost: number) {
+      // The same matching as Express: any letter case, and an optional slash at the end.
+      const pattern = path.split('/').map(part => part.startsWith(':') ? '[^/]+' : part.replace(/[^\w-]/g, '\\$&')).join('/');
+      if (cost > 1) costly.push({ method: method.toUpperCase(), path: new RegExp(`^${pattern}/?$`, 'i'), cost });
+    },
+    costOf(req: Request): number {
+      const method = req.method === 'HEAD' ? 'GET' : req.method;
+      return costly.find(route => route.method === method && route.path.test(req.path))?.cost ?? 1;
+    },
+  };
+}
+
 export function createRuntime(config: RuntimeConfig, dependencies: AppDependencies) {
   const {
     shutdown = new GracefulShutdownCoordinator(),
@@ -52,6 +72,12 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     openWebSockets = () => 0,
     clock = Date.now,
   } = dependencies;
+  const audit = config.audit.enabled ? new AuditLog({
+    file: config.audit.file, onError: error => baseLogger.error({ message: error.message }, 'audit log cannot be written'),
+  }) : null;
+  // A client over its limit can send thousands of requests. One entry a minute says enough about it.
+  const auditedLimits = new LRUCache<string, number>(10000);
+  const authenticate = createAuthenticator(config.auth);
   const traceExporter = config.tracing.endpoint ? new OtlpTraceExporter({
     ...config.tracing,
     endpoint: config.tracing.endpoint,
@@ -65,10 +91,12 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   outboxRelay?.start();
   orderTotals?.start();
   const eventBus = redis.isLive() ? new RedisEventBus(redis) : undefined;
-  const eventHub = new EventStreamHub({ ...config.events, bus: eventBus, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
+  const eventHub = new EventStreamHub({ ...config.events, clientOf: callerKey, bus: eventBus, onDrop: () => slowSubscribersDropped.inc({ transport: 'sse' }) });
 
-  const isProbe = (req: Request) => req.path === '/api/v1/health' || req.path === '/api/v1/ready' || req.path === '/metrics';
-  const isApi = (req: Request) => req.path.startsWith('/api/');
+  // Express ignores letter case and a final slash, so these must too: `/API/…` once skipped every limit.
+  const plainPath = (req: Request) => req.path.toLowerCase().replace(/(.)\/$/, '$1');
+  const isProbe = (req: Request) => ['/api/v1/health', '/api/v1/ready', '/metrics'].includes(plainPath(req));
+  const isApi = (req: Request) => plainPath(req).startsWith('/api/');
 
   const lagSampler = createEventLoopLagSampler();
   const loadShedder = createLoadShedder({
@@ -79,13 +107,22 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
     exempt: req => isProbe(req) || !isApi(req),
     onShed: () => httpRequestsRejectedTotal.inc({ reason: 'overloaded' }),
   });
+  const routeCosts = createCostTable();
+  const keyBudgets = new Map(config.auth.keys.flatMap(key => key.rateLimit ? [[key.id, key.rateLimit] as const] : []));
   const rateLimiter = createRateLimiter({
     clock,
+    costOf: routeCosts.costOf,
+    budgetFor: (_req, res) => keyBudgets.get(res.locals.access?.key?.id ?? ''),
     burst: config.rateLimit.burst,
     refillPerSecond: config.rateLimit.refillPerSecond,
     maxClients: config.rateLimit.maxClients,
     skip: req => !config.rateLimit.enabled || isProbe(req) || !isApi(req),
-    onReject: () => httpRequestsRejectedTotal.inc({ reason: 'rate_limited' }),
+    onReject: (_req, res, key) => {
+      httpRequestsRejectedTotal.inc({ reason: 'rate_limited' });
+      if (clock() - (auditedLimits.get(key) ?? -Infinity) < 60000) return;
+      auditedLimits.put(key, clock());
+      res.locals.audit?.('rate_limited', 'over_budget');
+    },
     store: config.rateLimit.store === 'redis' ? new RedisBucketStore(redis) : undefined,
     onStoreFallback: () => rateLimitStoreFallbackTotal.inc(),
   });
@@ -120,8 +157,8 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   shutdown.registerHook('Event loop sampler', async () => lagSampler.stop());
   if (traceExporter) shutdown.registerHook('Trace export flush', () => traceExporter.shutdown(), 3000);
   return {
-    config, shutdown, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
-    isProbe, isApi, lagSampler, loadShedder, rateLimiter, experimentRunner, jobQueue, packageVersion,
+    config, shutdown, authenticate, audit, orders, outboxRelay, postgres, redis, openWebSockets, traceExporter, sloTracker, eventHub,
+    isProbe, isApi, lagSampler, loadShedder, rateLimiter, routeCosts, experimentRunner, jobQueue, packageVersion,
   };
 }
 

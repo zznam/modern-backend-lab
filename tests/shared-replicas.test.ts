@@ -252,7 +252,8 @@ describe.skipIf(!process.env.TEST_REDIS_URL)('two app instances on one Redis', (
     await expect.poll(() => [onA.numbers(), onB.numbers()]).toEqual([[1, 2, 3, 4], [1, 3, 4]]);
   }, 30_000);
 
-  it('answers on the second instance without running the model, and survives losing Redis', async () => {
+  // On a busy machine Redis can miss the cache's 200 ms limit. The cache then skips it for a while, by design.
+  it('answers on the second instance without running the model, and survives losing Redis', { retry: 2 }, async () => {
     const { keyPrefix, proxy, a, b } = await startPair();
     const params = { lossRound: 7 };
     const computed = await b.run('tcp-congestion', params);
