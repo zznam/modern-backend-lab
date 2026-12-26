@@ -21,13 +21,15 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   timeout: 45_000,
-  globalTimeout: 10 * 60_000,
+  globalTimeout: 20 * 60_000,
   expect: { timeout: 10_000 },
   globalSetup: remoteURL ? './tests/e2e/remote-setup.js' : undefined,
   outputDir: remoteURL ? 'test-results-live' : 'test-results',
   reporter: [['list'], ['html', { open: 'never', outputFolder: remoteURL ? 'playwright-report-live' : 'playwright-report' }]],
   use: {
     baseURL,
+    // Route handlers in tests cannot see requests that a service worker answers. offline.spec.js allows it.
+    serviceWorkers: 'block',
     channel: process.env.PLAYWRIGHT_CHANNEL || undefined,
     // Protected runs use a scoped bypass cookie; traces can contain credentials.
     trace: process.env.VERCEL_AUTOMATION_BYPASS_SECRET ? 'off' : 'retain-on-failure',
@@ -37,7 +39,7 @@ export default defineConfig({
     { name: 'desktop-chromium', use: { ...devices['Desktop Chrome'] } },
     {
       name: 'mobile-chromium',
-      testMatch: ['**/journey.spec.js', '**/studio.spec.js', '**/workbench.spec.js', '**/playground.spec.js', '**/artifacts.spec.js'],
+      testMatch: ['**/operations.spec.js', '**/queue.spec.js', '**/journey.spec.js', '**/studio.spec.js', '**/workbench.spec.js', '**/playground.spec.js', '**/artifacts.spec.js'],
       use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
     },
   ],
