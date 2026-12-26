@@ -158,7 +158,10 @@ jobs:
         run: docker run --rm -v "$PWD/k8s:/k8s:ro" ghcr.io/yannh/kubeconform:v0.6.7 -strict -summary -kubernetes-version 1.30.0 /k8s
 
       - name: Check the Prometheus configuration and alerting rules
-        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 check config prometheus.yml
+        run: |
+          # promtool checks the credentials_file path. Compose supplies the live file at startup.
+          printf '%s' 'validation-only' > "$RUNNER_TEMP/metrics-token"
+          docker run --rm -v "$RUNNER_TEMP/metrics-token:/run/metrics-token/token:ro" -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 check config prometheus.yml
 
       - name: Unit-test the alerting rules
         run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1 test rules alerts.test.yml
