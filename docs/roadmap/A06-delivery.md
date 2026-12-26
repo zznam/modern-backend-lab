@@ -12,7 +12,7 @@ Read the [roadmap index](README.md) first. It explains how to claim this area, w
 | [A06-02](#a06-02) | Set memory requests from measurements | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | doing [#71](https://github.com/zznam/modern-backend-lab/pull/71) |
 | [A06-03](#a06-03) | Test the manifests in a real cluster | M | [A06-01](#a06-01) | doing, Claude session |
 | [A06-04](#a06-04) | Separate configuration for each environment | M | [A06-03](#a06-03) | done [#120](https://github.com/zznam/modern-backend-lab/pull/120) |
-| [A06-05](#a06-05) | Publish signed images (needs owner) | M | None | doing, Claude session |
+| [A06-05](#a06-05) | Publish signed images (needs owner) | M | None | review [#142](https://github.com/zznam/modern-backend-lab/pull/142) |
 | [A06-06](#a06-06) | Make the canary stage real | M | [A06-03](#a06-03), [A05-06](A05-observability.md#a05-06) | doing, Claude session |
 | [A06-07](#a06-07) | Pin every image and action | S | [PR 37](https://github.com/zznam/modern-backend-lab/pull/37) | doing, Claude session |
 | [A06-08](#a06-08) | Test every Node version the project supports | S | None | doing [#120](https://github.com/zznam/modern-backend-lab/pull/120) |
