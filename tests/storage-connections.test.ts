@@ -76,9 +76,10 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a PostgreSQL outage', () => {
   });
 
   it('reports a full pool as unavailable without opening the breaker', async () => {
-    const db = new DualModePostgresAdapter(process.env.TEST_DATABASE_URL, { poolMax: 2, connectTimeoutMs: 300, statementTimeoutMs: 5000 });
+    const db = new DualModePostgresAdapter(process.env.TEST_DATABASE_URL, { poolMax: 2, connectTimeoutMs: 1000, statementTimeoutMs: 8000 });
     cleanups.push(() => db.close());
-    const busy = [db.query('SELECT pg_sleep(1.5)'), db.query('SELECT pg_sleep(1.5)')];
+    // The limit also covers opening these two connections, which can take a while on a busy machine.
+    const busy = [db.query('SELECT pg_sleep(3)'), db.query('SELECT pg_sleep(3)')];
     await Promise.all(Array.from({ length: 5 }, () => expect(db.query('SELECT 1')).rejects.toThrow('PostgreSQL is configured but unavailable')));
     await Promise.all(busy);
     expect((await db.query('SELECT 1 AS n')).rows).toEqual([{ n: 1 }]);
