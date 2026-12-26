@@ -21,3 +21,21 @@ node k8s/check-production.mjs "$work/production.yaml"
 Inspect the output, including the host, digest, ingress class and certificate issuer. The guard checks digest format and rejects mutable images, embedded Secrets and placeholder credentials. Verify the image exists separately.
 
 Create `backend-lab-secrets` in the target namespace through your secret manager. For a protected environment file containing `JWT_SECRET`, `DATABASE_URL` and `REDIS_URL`, use `kubectl create secret generic backend-lab-secrets --from-env-file="$SECRET_FILE" --namespace="$NAMESPACE"`. Keep this file outside the repository. The production overlay never supplies or replaces that Secret.
+
+## Disposable cluster checks
+
+Use an empty kubeconfig and a unique cluster name. The setup creates throwaway credentials and loads the built API image onto two workers. Docker must support single-platform image export. The database pods use the pinned images in Compose. Run from the repository root.
+
+```sh
+export KUBECONFIG="$(mktemp)"
+name=lab-check
+kind create cluster --name "$name" --config k8s/test/kind.yaml --wait 120s
+docker build -t modern-backend-lab:check .
+bash k8s/test/setup.sh "$name" modern-backend-lab:check
+bash k8s/test/metrics.sh "$name"
+bash k8s/test/idle.sh "$name"
+bash k8s/test/rollout.sh "$name"
+kind delete cluster --name "$name"
+```
+
+CI runs the rollout check with an eight-minute limit. The separate 15-minute idle test samples three ready replicas and checks for restarts after the memory lab. The traffic client spends a single shared 30-token burst across the three pod IPs. It then opens a new connection to the Service for each readiness request during restart and drain. A failed request or an unreachable Service fails the check.
