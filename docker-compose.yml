@@ -34,9 +34,9 @@ services:
       - metrics-token:/run/metrics-token
     command: ["sh", "-c", "[ -s /run/metrics-token/token ] || head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n' > /run/metrics-token/token; chmod 644 /run/metrics-token/token"]
 
-  # 2. Relational Database: PostgreSQL 16
+  # 2. Relational Database: PostgreSQL
   postgres:
-    image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+    image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
     container_name: lab-postgres
     restart: always
     environment:
@@ -46,7 +46,8 @@ services:
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # Separate from the v16 volume. See docs/runbooks/postgres-upgrade.md.
+      - pgdata19:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U lab_user -d mastery_db"]
       interval: 5s
@@ -138,6 +139,6 @@ networks:
     driver: bridge
 
 volumes:
-  pgdata:
+  pgdata19:
   metrics-token:
   redisdata:
