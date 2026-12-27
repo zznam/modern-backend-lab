@@ -11,33 +11,98 @@
   <script type="module" src="/operations.js"></script>
 </head>
 <body>
-  <header><nav aria-label="Main"><a href="/">← Lab dashboard</a><a href="/metrics">Prometheus metrics</a><label class="theme-choice">Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></nav></header>
+  <header>
+    <nav aria-label="Main">
+      <a href="/">← Lab dashboard</a>
+      <a href="/metrics">Prometheus metrics</a>
+      <label class="theme-choice">Theme
+        <select>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+    </nav>
+  </header>
   <main>
-    <div class="heading"><h1>Live operations</h1><span role="status" id="connection">Connecting…</span></div>
-    <p id="updated">Waiting for the first snapshot</p>
+    <div class="heading">
+      <h1>Live operations</h1>
+      <span role="status" aria-atomic="true" id="connection">Connecting…</span>
+    </div>
+    <div class="toolbar">
+      <p id="updated">Snapshots refresh every 10 seconds. Events arrive as they happen.</p>
+      <button type="button" id="refresh">Refresh now</button>
+    </div>
+    <noscript>Turn on JavaScript to receive live updates.</noscript>
+
     <section aria-labelledby="load-title">
-      <h2 id="load-title">Current load</h2>
-      <dl>
+      <div class="section-title">
+        <h2 id="load-title">Current load</h2>
+        <p id="load-state">Loading…</p>
+      </div>
+      <dl class="load">
         <div><dt>Active runs</dt><dd id="active">—</dd></div>
         <div><dt>Queued jobs</dt><dd id="queued">—</dd></div>
         <div><dt>Event loop lag</dt><dd id="lag">—</dd></div>
         <div><dt>Readiness</dt><dd id="ready">—</dd></div>
       </dl>
+      <p class="caption"><strong id="readiness-note"></strong> <span id="adapters"></span></p>
     </section>
+
     <section aria-labelledby="objectives">
-      <h2 id="objectives">Service objectives</h2>
-      <p id="since"></p>
-      <div class="scroll" tabindex="0" role="region" aria-label="Service objective windows">
-        <table>
-          <thead><tr><th>Window</th><th>Availability</th><th>Error burn</th><th id="target">Latency</th><th>Latency burn</th></tr></thead>
-          <tbody id="windows"></tbody>
-        </table>
+      <div class="section-title">
+        <h2 id="objectives">Service objectives</h2>
+        <p id="slo-state">Loading…</p>
       </div>
-      <p>Burn above 1× spends the budget faster than planned. A dash means no samples.</p>
+      <p id="since"></p>
+      <div id="slo-details" hidden>
+        <div class="budgets">
+          <div>
+            <h3 id="availability-goal">Availability</h3>
+            <p id="availability-budget"></p>
+          </div>
+          <div>
+            <h3 id="latency-goal">Latency</h3>
+            <p id="latency-budget"></p>
+          </div>
+        </div>
+        <div class="scroll" tabindex="0" role="region" aria-label="Service objective windows">
+          <table aria-labelledby="objectives" aria-describedby="window-help">
+            <thead>
+              <tr>
+                <th scope="col">Window</th>
+                <th scope="col">Availability</th>
+                <th scope="col">Error burn</th>
+                <th scope="col" id="target">Latency</th>
+                <th scope="col">Latency burn</th>
+              </tr>
+            </thead>
+            <tbody id="windows"></tbody>
+          </table>
+        </div>
+        <p id="window-help">Burn above 1× spends the budget faster than planned. A dash means no samples. Latency excludes lab execution and persistent streams.</p>
+      </div>
     </section>
+
     <div class="split">
-      <section aria-labelledby="recent"><h2 id="recent">Recent runs</h2><ol id="runs"><li>Waiting for history…</li></ol></section>
-      <section aria-labelledby="events"><h2 id="events">Live feed</h2><ol id="feed"><li>Waiting for a run or job…</li></ol></section>
+      <section aria-labelledby="recent">
+        <div class="section-title">
+          <h2 id="recent">Recent runs</h2>
+          <p id="history-state">Loading…</p>
+        </div>
+        <ol id="runs"><li>Waiting for history…</li></ol>
+      </section>
+      <section aria-labelledby="events">
+        <div class="section-title">
+          <h2 id="events">Live feed</h2>
+          <div class="feed-tools">
+            <p id="feed-state">Connecting…</p>
+            <button id="toggle-feed" type="button" aria-controls="feed">Pause feed</button>
+          </div>
+        </div>
+        <p id="feed-note" hidden>Feed paused. Resume to see the latest 12 events.</p>
+        <ol id="feed"><li>Waiting for a run or job…</li></ol>
+      </section>
     </div>
   </main>
 </body>
