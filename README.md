@@ -1,7 +1,7 @@
 # 🚀 Modern Backend Engineering Mastery Lab
 
 [![Tests](https://github.com/zznam/modern-backend-lab/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/zznam/modern-backend-lab/actions/workflows/ci-cd.yml)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](tsconfig.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1.2-blue.svg)](tsconfig.json)
 [![Node.js](https://img.shields.io/badge/Node.js-22.x-green.svg)](package.json)
 [![Go Companion](https://img.shields.io/badge/Go-1.22+-00ADD8.svg)](src/companion-go/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](Dockerfile)
@@ -500,7 +500,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ## 🛠️ Tech Stack & Prerequisites
 - **Runtime:** Node.js v22 (native ESM, worker threads, asyncLocalStorage, crypto)
-- **Language:** TypeScript 5.x with NodeNext module resolution
+- **Language:** TypeScript 7.1.2 with NodeNext module resolution
 - **Testing:** Vitest
 - **Telemetry:** Prometheus (`prom-client`), Pino structured JSON logger, OpenTelemetry W3C tracing
 - **Companion:** Go 1.22+ (Goroutines vs OS threads benchmark)
