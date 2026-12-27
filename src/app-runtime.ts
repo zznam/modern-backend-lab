@@ -148,8 +148,8 @@ export function createRuntime(config: RuntimeConfig, dependencies: AppDependenci
   const jobQueue: JobQueue = sharedJobs ?? new ExperimentJobQueue(experimentRunner, jobOptions);
   shutdown.onDrainStart(() => eventHub.closeAll());
 
-  // Before the workers close, so their jobs go back to the queue instead of failing.
-  if (sharedJobs) shutdown.registerHook('Shared jobs', () => sharedJobs.stop());
+  // Release shared jobs or cancel local ones before terminating the workers.
+  shutdown.registerHook(sharedJobs ? 'Shared jobs' : 'Local jobs', () => jobQueue.stop());
   if (outboxRelay) shutdown.registerHook('Outbox relay', () => outboxRelay.stop());
   if (orderTotals) shutdown.registerHook('Order totals consumer', () => orderTotals.stop());
   if (eventBus) shutdown.registerHook('Live event reader', async () => eventBus.stop());

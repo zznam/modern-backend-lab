@@ -112,8 +112,9 @@ export class ExperimentRunner {
   }
 
   /** Called whenever a computation settles and frees its slot. */
-  onSlotReleased(listener: () => void): void {
+  onSlotReleased(listener: () => void): () => void {
     this.slotListeners.add(listener);
+    return () => { this.slotListeners.delete(listener); };
   }
 
   cachedResults(): number {
