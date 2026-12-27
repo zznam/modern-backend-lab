@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import type { AppDependencies } from '../src/app-runtime.js';
 import { DualModePostgresAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 import { OrderDatabase } from '../src/02-api-security-db/rest-standards/rest-controller.js';

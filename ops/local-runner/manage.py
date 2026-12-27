@@ -11,7 +11,8 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 REPO = "zznam/modern-backend-lab"
 NAME = "zznam-modern-backend-production"
-IMAGE = "zznam-modern-backend-production-runner:playwright-1.64.1"
+VERSION = json.loads((ROOT / "package-lock.json").read_text())["packages"]["node_modules/@playwright/test"]["version"]
+IMAGE = f"zznam-modern-backend-production-runner:playwright-{VERSION}"
 LABEL = "io.zznam.runner.repository"
 
 
@@ -45,6 +46,8 @@ def start():
         raise RuntimeError(f"Repository admin access is required to register a runner for {REPO}")
     info = container()
     if info:
+        if info["Config"]["Image"] != IMAGE:
+            raise RuntimeError(f"Expected {IMAGE}. Remove the old runner when idle, then start again.")
         if not info["State"]["Running"]:
             subprocess.run(["docker", "start", NAME], check=True)
         wait_online()

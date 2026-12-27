@@ -116,6 +116,23 @@ services:
     networks:
       - backend-network
 
+  alert-inbox:
+    image: node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+    user: node
+    command: ["node", "/inbox.mjs"]
+    read_only: true
+    volumes:
+      - ./infra/alertmanager/inbox.mjs:/inbox.mjs:ro
+    networks: [backend-network]
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--cluster.listen-address="]
+    volumes:
+      - ./infra/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    depends_on: [alert-inbox]
+    networks: [backend-network]
+
 networks:
   backend-network:
     driver: bridge

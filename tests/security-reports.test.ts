@@ -3,7 +3,7 @@ import { createServer, type Server } from 'node:http';
 import { existsSync, readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { baseLogger } from '../src/04-devops-reliability/observability/logger.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { withoutQuery } from '../src/routes/reports.js';
@@ -71,7 +71,7 @@ describe('security.txt', () => {
     const response = await fetch(`${base}/.well-known/security.txt`);
     const fields = Object.fromEntries((await response.text()).trim().split('\n').map(line => line.split(/: (.*)/)));
     expect(response.headers.get('content-type')).toBe('text/plain; charset=utf-8');
-    expect(fields.Contact).toMatch(/^https:\/\/github\.com\//);
+    expect(fields.Contact).toBe('https://github.com/zznam/modern-backend-lab/security/advisories/new');
     expect(fields.Expires).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/);
     const days = (Date.parse(fields.Expires) - Date.now()) / 86400000;
     expect(days).toBeGreaterThan(90);

@@ -97,11 +97,19 @@ Keep these edits small and append-only, and rebase just before you merge. If you
 
 ## Integration status
 
-As of the merge of [#120](https://github.com/zznam/modern-backend-lab/pull/120), **82 items are done, 5 are partial and 13 remain open**. The area tables link to the original pull requests, including work integrated through [#112](https://github.com/zznam/modern-backend-lab/pull/112) and [#120](https://github.com/zznam/modern-backend-lab/pull/120). The “Now” descriptions record the original baseline.
+**All 100 roadmap items are complete.** The area tables link each update to its pull requests. The “Now” sections describe the original baseline. [A10-10](A10-toolkit-cli-quality.md#a10-10) includes the [approved MIT license](https://github.com/zznam/modern-backend-lab/pull/147) with the notice `Copyright (c) 2026 zznam`.
 
-### Partial items
+### Release and reporting
 
-- [A04-09](A04-identity-access.md#a04-09) includes CSP reporting and disclosure instructions. The owner still needs to confirm a private reporting channel.
-- [A06-01](A06-delivery.md#a06-01) and [A06-02](A06-delivery.md#a06-02) have container measurements. Verify shared limits and memory use in a cluster. Follow [the Kubernetes guide](../../k8s/README.md) to supply the real image digest, host and external Secret.
-- [A06-08](A06-delivery.md#a06-08) runs Node 22, 24 and 26 behind the aggregate test job. Confirm the required check in branch settings and measure the CI time budget on comparable runs.
-- [A10-10](A10-toolkit-cli-quality.md#a10-10) includes contributor guidance. License and copyright confirmation remain with the owner.
+- [A04-09](A04-identity-access.md#a04-09) uses the [GitHub private reporting form](https://github.com/zznam/modern-backend-lab/security/advisories/new). The production security.txt contact matches [the reporting policy](../../SECURITY.md).
+- [A06-05](A06-delivery.md#a06-05) published the [first signed release](https://github.com/zznam/modern-backend-lab/actions/runs/51889151467) for `be14864`. GHCR preserved the tested amd64 and arm64 index digest `sha256:a51c22055d56bdaef2e5d1f14342d02e69d1c0882f813b3f56379d249ef1b6b2`. Cosign accepted the workflow identity and rejected a different identity. See [release verification](../signed-images.md).
+- [A06-08](A06-delivery.md#a06-08) requires the GitHub Actions check `Typecheck & Test Suite` on main through [ruleset 30537118](https://github.com/zznam/modern-backend-lab/rules/30537118). The check requires Node 22 with live services plus Node 24 and 26 unit tests. Documentation-only PRs now report the same check.
+
+### Verification notes
+
+- [The Vercel entry fix](https://github.com/zznam/modern-backend-lab/pull/144) restored production HTTP responses. Desktop and mobile Chrome passed the live search, keyboard navigation and progress persistence test. The combined application tree with [normalized trace names](https://github.com/zznam/modern-backend-lab/pull/146) passed all 2,250 tests in 114 files against disposable PostgreSQL and Redis instances.
+- The tree merged at [be14864](https://github.com/zznam/modern-backend-lab/commit/be148649d19f8b40c4db516d3974ed5f89d00253) passed `npm run check` with live PostgreSQL and Redis. All 2,248 tests in 113 files passed, along with lint, type checking and the production build.
+- [Kubernetes checks](https://github.com/zznam/modern-backend-lab/actions/runs/51885426268) allowed 30 requests out of 60 across three replicas. All 564 readiness requests during rollout and drain succeeded. The job completed in 2 minutes 17 seconds. A separate local kind test held three ready replicas for 15 minutes, sampled 41–65 MiB per pod and completed the memory lab without a restart.
+- [The canary run](https://github.com/zznam/modern-backend-lab/actions/runs/51886804047) rejected the candidate with two failures out of 40 trial requests, promoted the healthy candidate, and observed one firing down alert at zero replicas. [Local alert delivery](../runbooks/README.md) produced one firing page and one recovery after the Compose API restarted.
+- [Route comparisons](../performance-comparison.md) raised no alarms in ten unchanged runs. Adding 5 ms to the orders handler triggered the confirmation check twice.
+- In PRs #122, #125, #127, #128, #129, #130, #137 and #139, the Node 24 and 26 jobs both finished before the live Node 22 job. The aggregate check finished 7–12 seconds after Node 22. This measures the additional wait for the gate. Overall runner queue and browser times vary independently.

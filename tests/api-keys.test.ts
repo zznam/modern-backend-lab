@@ -7,7 +7,7 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import { createApiKey, createKeyVerifier, parseApiKeys, SCOPES, type Scope } from '../src/platform/auth/api-keys.js';
 import type { RouteAccess } from '../src/platform/auth/access.js';

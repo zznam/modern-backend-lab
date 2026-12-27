@@ -2,7 +2,7 @@
 
 ## Run the project locally
 
-Install Git and Node.js 22.12 or newer in the 22.x series with npm. CI follows the Node 22 release line. If you use nvm, run `nvm install` inside the clone to select [the same major version](.nvmrc).
+Install Git and Node.js 22.12 or newer in the 22.x series with npm. CI runs the live PostgreSQL and Redis tests on Node 22 and the unit suite on Node 24 and 26 as well. If you use nvm, run `nvm install` inside the clone to select [the same major version](.nvmrc).
 
 ```sh
 git clone https://github.com/zznam/modern-backend-lab.git
@@ -11,7 +11,7 @@ npm ci
 npm run check
 ```
 
-The check runs TypeScript, Vitest and the production build. Keep database and Redis URLs unset for a standalone run. Live tests skip when their test URLs are missing. For storage changes use disposable instances with `TEST_DATABASE_URL` and `TEST_REDIS_URL`. Tests reset data.
+The check runs Oxlint, TypeScript, Vitest and the production build. Keep database and Redis URLs unset for a standalone run. Live tests skip when their test URLs are missing. For storage changes use disposable instances with `TEST_DATABASE_URL` and `TEST_REDIS_URL`. Tests reset data.
 
 Run `npm run dev:memory` to try the dashboard. Stop it with Ctrl+C. For browser changes install Chromium with `npx playwright install chromium`, then run `npm run test:e2e`. Playwright builds the site and starts a local server. Set `E2E_PORT` to a free port if 4179 is occupied.
 

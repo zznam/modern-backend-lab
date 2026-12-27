@@ -28,6 +28,7 @@ describe('the name of a statement', () => {
     ['SELECT n FROM generate_series(1, 3) AS n', 'SELECT', undefined],
     ['CREATE TABLE IF NOT EXISTS lab_x (id text)', 'CREATE', 'lab_x'],
     ['TRUNCATE lab_x', 'TRUNCATE', 'lab_x'],
+    ['TRUNCATE isolation_lab_ddd2027e2c9fa8c8', 'TRUNCATE', 'isolation_lab'],
     ['  /* from alice */ select 1 -- from bob', 'SELECT', undefined],
     ["SET lock_timeout = '1s'", 'SET', undefined],
     ['', 'UNKNOWN', undefined],
@@ -77,7 +78,7 @@ describe.skipIf(!DATABASE || !REDIS)('spans of live storage calls', () => {
     // The labs share one adapter, which reads its address when it is first loaded.
     vi.stubEnv('DATABASE_URL', DATABASE);
     vi.resetModules();
-    const { createApp } = await import('../src/app.js');
+    const { createApp } = await import('../src/app-factory.js');
     const { OtlpTraceExporter } = await import('../src/platform/otlp-exporter.js');
     const { globalPostgresAdapter } = await import('../src/02-api-security-db/adapters/dual-mode-adapters.js');
     await globalPostgresAdapter.initSchema();

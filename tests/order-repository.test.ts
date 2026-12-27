@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DualModePostgresAdapter } from '../src/02-api-security-db/adapters/dual-mode-adapters.js';
 import { StorageFullError } from '../src/02-api-security-db/rest-standards/idempotency.js';
 import { OrderDatabase, orderStatuses, orderTag } from '../src/02-api-security-db/rest-standards/rest-controller.js';
-import { createApp } from '../src/app.js';
+import { createApp } from '../src/app-factory.js';
 import { loadRuntimeConfig } from '../src/platform/config.js';
 import type { OrderRepository } from '../src/storage/order-repository.js';
 import { PostgresOrderRepository } from '../src/storage/postgres-orders.js';

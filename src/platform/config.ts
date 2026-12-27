@@ -131,7 +131,7 @@ export function loadRuntimeConfig(env: Env = process.env): RuntimeConfig {
 
   const profileDir = env.PROFILE_DIR || '/tmp';
   if (!isAbsolute(profileDir) || profileDir.includes('\0')) problems.push('PROFILE_DIR must be an absolute path');
-  const securityContact = env.SECURITY_CONTACT?.trim() || 'https://github.com/zznam/modern-backend-lab/blob/main/SECURITY.md#report-a-problem';
+  const securityContact = env.SECURITY_CONTACT?.trim() || 'https://github.com/zznam/modern-backend-lab/security/advisories/new';
   if (!/^(?:https:\/\/|mailto:|tel:)\S+$/.test(securityContact)) problems.push('SECURITY_CONTACT must start with https://, mailto: or tel:');
 
   const config: RuntimeConfig = {

@@ -63,7 +63,14 @@ jobs:
       - name: Install locked dependencies
         run: npm ci
       - name: Verify pinned browser version
-        run: node -e "if (require('@playwright/test/package.json').version !== '1.64.1') throw new Error('Rebuild the local runner for the locked Playwright version')"
+        run: |
+          node <<'NODE'
+          const installed = require('@playwright/test/package.json').version;
+          const { driverVersion } = JSON.parse(require('node:fs').readFileSync('/ms-playwright/.docker-info', 'utf8'));
+          if (installed !== driverVersion) {
+            throw new Error(`Runner image has Playwright ${driverVersion}. Rebuild for locked version ${installed}.`);
+          }
+          NODE
       - name: Run all desktop and mobile production tests
         run: npm run test:e2e
         env:

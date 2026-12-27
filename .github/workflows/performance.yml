@@ -1,0 +1,36 @@
+name: Compare route performance
+on:
+  pull_request:
+    paths: ['src/**', 'public/artifact-tools/**', 'scripts/compare-performance.mjs', '.github/workflows/performance.yml']
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: base
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - run: npm ci && npm run build
+        working-directory: base
+      - run: npm ci && npm run build
+        working-directory: candidate
+      - run: npm run bench:compare -- ../base
+        working-directory: candidate
+        env:
+          PERF_REPORT: comparison.json
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: route-performance
+          path: candidate/comparison.json

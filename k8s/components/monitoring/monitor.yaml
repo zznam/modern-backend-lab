@@ -1,0 +1,20 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: backend-lab
+  labels:
+    monitor: backend-lab
+spec:
+  jobLabel: metrics-job
+  selector:
+    matchLabels:
+      app: modern-backend-lab
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 5s
+      authorization:
+        type: Bearer
+        credentials:
+          name: backend-lab-secrets
+          key: METRICS_TOKEN

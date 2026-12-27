@@ -13,7 +13,7 @@ python3 ops/local-runner/manage.py logs
 
 `start` obtains a short-lived registration token and sends it through a private pipe inside the container. The token is not placed in host command arguments, Docker environment metadata, or a host file. Starting an existing stopped container reuses its registration. The container restarts with Docker Desktop unless it was explicitly stopped. The Mac and Docker must remain running for queued production checks to execute.
 
-The container runs as `pwuser`, without additional Linux capabilities, with 2 CPUs, 4 GiB memory, and 1 GiB shared memory. Its runner auto-updates remain enabled. Update the pinned Playwright image to match `package-lock.json` when upgrading Playwright; rebuild the image, remove the idle runner, then start it again to use the new image.
+The container runs as `pwuser`, without additional Linux capabilities, with 2 CPUs, 4 GiB memory, and 1 GiB shared memory. Its runner auto-updates remain enabled. The manager derives its image tag from `package-lock.json`. The workflow compares the installed test package with the image metadata before launching a browser. Update the pinned base images in both `ops/local-runner/Dockerfile` and `Dockerfile.e2e` when upgrading Playwright; rebuild the image, remove the idle runner, then start it again to use the new image.
 
 ```bash
 python3 ops/local-runner/manage.py stop

@@ -13,3 +13,8 @@ scrape_configs:
     # In production /metrics needs METRICS_TOKEN, or an API key with the operate scope.
     authorization:
       credentials_file: /run/metrics-token/token
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']

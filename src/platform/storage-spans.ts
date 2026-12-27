@@ -56,7 +56,8 @@ export function describeSql(sql: string): { operation: string; table?: string } 
   const names = code.matchAll(/\b(from|into|update|table(?:\s+if\s+(?:not\s+)?exists)?|truncate)\s+(?!(?:table|select|if|skip|nowait|set)\b)([a-z_][\w.]*)(\(?)/gi);
   // `FROM now()` calls a function, while `INTO orders(id)` names a table.
   const table = [...names].find(([, keyword, , bracket]) => !(bracket && keyword.toLowerCase() === 'from'))?.[2];
-  return { operation, table };
+  // Some labs make a table for each run. Without the random ending, their spans share one name.
+  return { operation, table: table?.replace(/_[0-9a-f]{16,}$/i, '') };
 }
 
 function describeQuery(config: unknown): [string, Record<string, AttributeValue | undefined>] {

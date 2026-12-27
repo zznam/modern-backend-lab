@@ -1,7 +1,7 @@
 # 🚀 Modern Backend Engineering Mastery Lab
 
 [![Tests](https://github.com/zznam/modern-backend-lab/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/zznam/modern-backend-lab/actions/workflows/ci-cd.yml)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue.svg)](tsconfig.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1.2-blue.svg)](tsconfig.json)
 [![Node.js](https://img.shields.io/badge/Node.js-22.x-green.svg)](package.json)
 [![Go Companion](https://img.shields.io/badge/Go-1.22+-00ADD8.svg)](src/companion-go/)
 [![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](Dockerfile)
@@ -11,7 +11,7 @@ A hands-on learning platform for exploring modern backend engineering, high-avai
 
 ## Artifact toolkit
 
-Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 213 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Choose **Open with this input** to reuse your file in another tool from the same collection. Drafts stay in memory while you switch tools and clear on reload.
+Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 231 tools operate on text you paste or open from a file. Each tool includes editable example input and produces output you can inspect, copy, or download. Files are processed in a browser worker. Choose **Open with this input** to reuse your file in another tool from the same collection. Drafts stay in memory while you switch tools and clear on reload.
 
 | Collection | Tools | Example uses |
 | --- | ---: | --- |
@@ -24,6 +24,7 @@ Open **Artifact toolkit** from the dashboard or visit `/artifacts.html`. Its 213
 | PostgreSQL query plans | 18 | Inspect `EXPLAIN (FORMAT JSON)` output for row estimate errors, repeated work, spills, or differences between two plans. |
 | HTTP archives | 18 | Inspect HAR 1.2 captures for overlapping requests, slow responses, page milestones, or compression savings. |
 | LCOV coverage | 18 | Find uncovered line ranges, check per-file coverage targets, or compare the lines reached by two test suites. |
+| Terraform plans | 18 | Inspect `terraform show -json` output for replaced resources and their reasons, destroyed data stores, rules open to every address, or differences between two plans. |
 
 The same tools run in a local pipeline. Use `groups` to see collections and counts, `list "Build graphs"` to list one collection, or `search critical path` to find matching IDs. Use `describe <id>` for inputs and parameters and `example <id>` for a worked result. The `run` command reads UTF-8 input from stdin and writes the result to stdout. For example, this extracts the first invoice ID:
 
@@ -37,15 +38,18 @@ To find package names installed at multiple versions in this checkout, run:
 npm run --silent artifacts -- run lockfile-version-spread < package-lock.json
 ```
 
-For example, these commands read a database plan, a browser network capture, and a coverage tracefile from disk.
+For example, these commands read a database plan, a browser network capture, a coverage tracefile, and a Terraform plan.
 
 ```sh
 npm run --silent artifacts -- run pg-plan-loop-work < plan.json
 npm run --silent artifacts -- run har-concurrency < network.har
 npm run --silent artifacts -- run lcov-summary < coverage/lcov.info
+terraform show -json tfplan | npm run --silent artifacts -- run tf-replacements
 ```
 
-The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, and the UTF-8 input limit in bytes (`sourceLimit`). npm lockfiles, Kubernetes manifests, PostgreSQL plans, HAR captures, and LCOV tracefiles accept up to 512 KiB per input. Other collections accept 32 KiB. Parameters are limited to 4 KiB and output to 256 KiB. Each tool description specifies its accepted format or subset.
+A saved Terraform plan holds passwords in plain text. The tools hide each value that the plan marks as sensitive, and other values that contain it. They cannot recognize a secret that nothing marks, or an encoded copy of one, so check a report before you share it.
+
+The catalog API at `GET /api/artifact-tools` returns tool metadata, examples, and the UTF-8 input limit in bytes (`sourceLimit`). npm lockfiles, Kubernetes manifests, PostgreSQL plans, HAR captures, LCOV tracefiles, and Terraform plans accept up to 512 KiB per input. Other collections accept 32 KiB. Parameters are limited to 4 KiB and output to 256 KiB. Each tool description specifies its accepted format or subset.
 
 ## Systems playground
 
@@ -149,7 +153,7 @@ Configuration is read once at startup. If any value is invalid, startup stops an
 | `AUTH_MODE` | `off` | `optional` lets anonymous callers read and run labs, and asks for an API key for operational detail. `required` asks for a key for everything except health probes, the API description and the pages themselves. |
 | `API_KEYS_FILE`, `API_KEYS` | unset | API key records (hashes only), as a file or as JSON in the variable. A record may have its own `rateLimit`: `{ "burst": 600, "refillPerSecond": 100 }`. |
 | `AUDIT_LOG_ENABLED`, `AUDIT_LOG_FILE` | on (off in tests), unset | Security events, written to standard output or to this file |
-| `SECURITY_CONTACT` | [Reporting instructions](SECURITY.md#report-a-problem) | Contact in `/.well-known/security.txt`: an `https://`, `mailto:` or `tel:` address |
+| `SECURITY_CONTACT` | [Private reporting form](https://github.com/zznam/modern-backend-lab/security/advisories/new) | Contact in `/.well-known/security.txt`: an `https://`, `mailto:` or `tel:` address |
 | `METRICS_TOKEN`, `METRICS_TOKEN_FILE` | unset | A token of 32 or more random characters that may read `/metrics` and other operational detail |
 | `ALLOWED_ORIGINS` | unset | Other websites, separated by commas, whose pages may open `/ws` |
 | `RATE_LIMIT_ENABLED`, `RATE_LIMIT_BURST`, `RATE_LIMIT_REFILL_PER_SECOND`, `RATE_LIMIT_MAX_CLIENTS` | on, `120`, `20`, `10000` | Token bucket per API key, or per client address (per /64 network for IPv6). Running or queuing a lab takes 5 tokens, a sweep 10, any other API request 1. |
@@ -242,7 +246,7 @@ curl -s http://localhost:4000/api/v1/nope -H 'Accept: application/problem+json'
 | | Distributed Tracing (OTel / Jaeger) | W3C `traceparent` & waterfall span spans | [`tracer.ts`](src/04-devops-reliability/observability/tracer.ts) |
 | | Contract Testing & Load Stressing | Consumer-driven verification & Autocannon load | [`contract-testing.ts`](src/04-devops-reliability/testing/contract-testing.ts) |
 | | Containerization & K8s | Multi-stage Dockerfile, Compose & K8s HPA | [`Dockerfile`](Dockerfile), [`k8s/`](k8s/) |
-| | CI/CD Progressive Delivery | GitHub Actions with simulated Canary rollout | [`ci-cd.yml`](.github/workflows/ci-cd.yml) |
+| | CI/CD Progressive Delivery | 10% canary in disposable kind, evaluated with Prometheus | [`kind.yml`](.github/workflows/kind.yml) |
 | **5. Advanced Systems** | Consensus, Quorum Loss & Log Repair | Partition an old leader, elect a majority, repair the log | [`consensus.ts`](src/05-advanced-systems/consensus.ts) |
 | | Lease Expiry & Fencing Tokens | Reject a paused stale owner at the protected resource | [`fencing.ts`](src/05-advanced-systems/fencing.ts) |
 | | Event Sourcing & CQRS | Version conflicts, projection lag, replay & deduplication | [`event-sourcing.ts`](src/05-advanced-systems/event-sourcing.ts) |
@@ -467,7 +471,7 @@ Optional environment variables:
 
 Copy `.env.example` if helpful. The app does not load `.env` automatically; export variables in your shell or use `node --env-file=.env dist/server.js` after building.
 
-Kubernetes manifests require a built image, real service addresses, generated secrets, an ingress controller, and certificate setup. The workflow's canary job prints a deployment simulation; it does not deploy or validate a cluster. Its security-audit step currently permits audit failure. Infrastructure CI behavior has not been changed by this validation pass.
+Kubernetes manifests require a built image, real service addresses, generated secrets, an ingress controller, and certificate setup. The [canary checks](k8s/README.md) promote or reject the candidate inside an isolated kind cluster. Production deployment is separate.
 
 ---
 
@@ -496,7 +500,7 @@ In [`caching-engine.ts`](src/03-architecture-distributed/caching-strategies/cach
 
 ## 🛠️ Tech Stack & Prerequisites
 - **Runtime:** Node.js v22 (native ESM, worker threads, asyncLocalStorage, crypto)
-- **Language:** TypeScript 5.x with NodeNext module resolution
+- **Language:** TypeScript 7.1.2 with NodeNext module resolution
 - **Testing:** Vitest
 - **Telemetry:** Prometheus (`prom-client`), Pino structured JSON logger, OpenTelemetry W3C tracing
 - **Companion:** Go 1.22+ (Goroutines vs OS threads benchmark)

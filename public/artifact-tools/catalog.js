@@ -7,6 +7,7 @@ import { buildGraphTools } from './build-graphs.js';
 import { postgresPlanTools } from './postgres-plans.js';
 import { harTools } from './har.js';
 import { lcovTools } from './lcov.js';
+import { terraformTools } from './terraform.js';
 import { limits } from './model.js';
 
 const manifestLimit = 512 * 1024;
@@ -20,6 +21,7 @@ const groups = [
   ['PostgreSQL query plans', postgresPlanTools, manifestLimit],
   ['HTTP archives', harTools, manifestLimit],
   ['LCOV coverage', lcovTools, manifestLimit],
+  ['Terraform plans', terraformTools, manifestLimit],
 ];
 export const tools = groups.flatMap(([group, entries, sourceLimit = limits.source]) =>
   entries.map(entry => ({ ...entry, group, sourceLimit })));
