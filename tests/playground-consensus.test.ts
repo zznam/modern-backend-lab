@@ -4,8 +4,10 @@ import { replay, type Command } from '../src/playground/model.js';
 import { replicatedLog } from '../src/playground/replicated-log.js';
 import { prng } from '../src/shared/random.js';
 
-type Node = { name: string; up: boolean; role: string; term: number; asked: unknown; log: { term: number; value: string }[] };
-type Cluster = { nodes: Node[]; messages: { id: number; from: string; to: string }[]; cutOff: string | null; committed: { value: string }[]; leaders: unknown[] };
+type Entry = { term: number; value: string };
+type Node = { name: string; up: boolean; role: string; term: number; asked: unknown; log: Entry[]; votes: string[] };
+type Message = { id: number; from: string; to: string; entries?: Entry[] };
+type Cluster = { nodes: Node[]; messages: Message[]; cutOff: string | null; committed: { value: string }[]; leaders: unknown[] };
 
 /** Picks moves that are allowed now, so runs reach elections and conflicts that fully random ones rarely do. */
 function nextMove(state: Cluster, random: () => number): Command {
@@ -72,6 +74,27 @@ describe('replicated log simulator', () => {
     expect(values(steps[8].state)).toEqual(['paid', 'refunded']);
     expect(values(state)).toEqual(['paid', 'shipped']);
     expect(state.committed.map(entry => entry.value)).toEqual(['paid', 'shipped']);
+  });
+
+  it('isolates a returned proposal from the log and in-flight messages of the next step', () => {
+    const session = replicatedLog.start();
+    for (const command of replicatedLog.example.slice(0, 4)) session.apply(command);
+    const proposal = session.apply({ action: 'propose' }).state as Cluster;
+    const entry = proposal.messages.find(item => item.id === 4)!.entries![0];
+    expect(entry).toBe(proposal.nodes[0].log[0]);
+    entry.value = 'edited';
+    proposal.nodes[0].votes.length = 0;
+    const next = session.apply({ action: 'deliver', args: { message: 4 } }).state as Cluster;
+    expect(next.nodes[0].votes).toEqual(['n1', 'n2']);
+    expect(next.nodes.slice(0, 2).map(node => node.log[0].value)).toEqual(['paid', 'paid']);
+  });
+
+  it('preserves the original commit term when the next leader commits a longer log', () => {
+    const { state } = replay(replicatedLog, replicatedLog.example);
+    expect((state as Cluster).committed).toEqual([
+      { term: 1, value: 'paid', committedIn: 1 },
+      { term: 2, value: 'shipped', committedIn: 2 },
+    ]);
   });
 
   it('does not elect a node whose log is behind', () => {

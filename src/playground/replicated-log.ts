@@ -20,6 +20,31 @@ interface Cluster {
   leaders: { term: number; node: string }[]; committed: (Entry & { committedIn: number })[];
 }
 
+/** Copy the known record shapes directly. A log entry may also appear in many in-flight messages. */
+function copyCluster(s: Cluster): Cluster {
+  const entries = new Map<Entry, Entry>();
+  const copyEntry = (entry: Entry) => {
+    const known = entries.get(entry);
+    if (known) return known;
+    const copy = { ...entry };
+    entries.set(entry, copy);
+    return copy;
+  };
+  return {
+    ...s,
+    nodes: s.nodes.map(node => ({
+      ...node,
+      log: node.log.map(copyEntry), asked: node.asked && { ...node.asked },
+      votes: node.votes.slice(), next: { ...node.next }, stored: { ...node.stored },
+    })),
+    messages: s.messages.map(message => message.type === 'append'
+      ? { ...message, entries: message.entries.map(copyEntry) }
+      : { ...message }),
+    leaders: s.leaders.map(leader => ({ ...leader })),
+    committed: s.committed.map(entry => ({ ...entry })),
+  };
+}
+
 const NAMES = ['n1', 'n2', 'n3'];
 const MAJORITY = 2;
 const same = (a: Entry | undefined, b: Entry | undefined) => a?.term === b?.term && a?.value === b?.value;
@@ -49,7 +74,8 @@ function commit(s: Cluster, leader: Node) {
   const copies = [leader.log.length, ...others(leader).map(name => leader.stored[name])].sort((a, b) => b - a);
   const agreed = copies[MAJORITY - 1];
   if (agreed <= leader.committed || leader.log[agreed - 1].term !== leader.term) return false;
-  for (let i = leader.committed; i < agreed; i++) s.committed[i] = { ...leader.log[i], committedIn: leader.term };
+  // The new leader may be learning about an old commitment. Keep its original term for leader completeness.
+  for (let i = leader.committed; i < agreed; i++) s.committed[i] ??= { ...leader.log[i], committedIn: leader.term };
   leader.committed = agreed;
   return true;
 }
@@ -118,6 +144,7 @@ const remove = (s: Cluster, message: Message) => { s.messages = s.messages.filte
 
 export const replicatedLog = defineLab<Cluster>({
   id: 'replicated-log', title: 'Replicated log', area: 'Consensus',
+  copyState: copyCluster,
   description: 'Be the network between three nodes. Deliver, delay or drop each message, and see which entries survive a crash or a partition.',
   initial: () => ({
     nodes: NAMES.map(name => ({ name, up: true, role: 'follower', term: 0, votedFor: null, log: [], committed: 0, asked: null, votes: [], next: {}, stored: {} })),
@@ -125,7 +152,8 @@ export const replicatedLog = defineLab<Cluster>({
   }),
   invariants: [
     rule('A term has at most one leader', s => new Set(s.leaders.map(leader => leader.term)).size === s.leaders.length),
-    rule('Committed entries never change', (s, before) => before.committed.every((entry, i) => same(entry, s.committed[i]))),
+    rule('Committed entries never change', (s, before) => before.committed.every((entry, i) =>
+      same(entry, s.committed[i]) && entry.committedIn === s.committed[i].committedIn)),
     rule('Every node agrees with the committed entries it knows', s =>
       s.nodes.every(node => node.log.slice(0, node.committed).every((entry, i) => same(entry, s.committed[i])))),
     // A delayed vote can still elect the leader of an older term. It can no longer commit anything.
