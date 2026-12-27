@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { test, expect, runLab, openHub, savedProgress, authorizeDeployment, watchPage } from './fixtures.js';
+import { test, expect, runLab, openHub, savedProgress } from './fixtures.js';
 import { topicIds } from '../support/curriculum.ts';
 
 test('search, combined filters, keyboard tabs, paths, and completion survive reload', async ({ page }) => {
@@ -97,7 +97,7 @@ test('knowledge checks reward one correct answer and retain keyboard navigation'
   await expect(page.locator('#qh-panel')).toHaveAttribute('aria-labelledby', 'qh-tab-practice');
 });
 
-test('downloaded backup restores notes and progress, merges twice, and rejects malformed data', async ({ page, browser }, testInfo) => {
+test('downloaded backup restores notes and progress, merges twice, and rejects malformed data', async ({ page, visitor: restored }, testInfo) => {
   await page.goto('/#event-loop');
   await page.locator('#mark-complete').click();
   await page.locator('#quest-lab-favorite').click();
@@ -111,34 +111,23 @@ test('downloaded backup restores notes and progress, merges twice, and rejects m
   const path = testInfo.outputPath('learning-backup.json');
   await download.saveAs(path);
   const content = await readFile(path);
-  const { baseURL, viewport, isMobile, hasTouch, deviceScaleFactor, userAgent } = testInfo.project.use;
-  const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, deviceScaleFactor, userAgent });
-  const errors = [];
-  try {
-    await authorizeDeployment(context, baseURL);
-    const restored = await context.newPage();
-    watchPage(restored, errors, baseURL);
-    await restored.goto('/#journey');
-    await openHub(restored, 'progress');
-    const upload = restored.locator('[data-qh-field="import"]');
-    await upload.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: content });
-    await expect(restored.locator('.qh-status')).toContainText('merged');
-    await expect(upload).toHaveValue('');
-    const once = await savedProgress(restored);
-    expect(once.completed).toContain('event-loop');
-    expect(once.quests.notes['event-loop']).toBe('Keep this reflection in the backup.');
-    await upload.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{invalid') });
-    await expect(restored.locator('.qh-status')).toContainText(/valid|JSON/);
-    await expect(upload).toHaveValue('');
-    expect(await savedProgress(restored)).toEqual(once);
-    await upload.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: content });
-    await expect(restored.locator('.qh-status')).toContainText('merged');
-    await expect(upload).toHaveValue('');
-    expect(await savedProgress(restored)).toEqual(once);
-  } finally {
-    await context.close();
-  }
-  expect(errors, 'Uncaught errors in the fresh restore browser context').toEqual([]);
+  await restored.goto('/#journey');
+  await openHub(restored, 'progress');
+  const upload = restored.locator('[data-qh-field="import"]');
+  await upload.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: content });
+  await expect(restored.locator('.qh-status')).toContainText('merged');
+  await expect(upload).toHaveValue('');
+  const once = await savedProgress(restored);
+  expect(once.completed).toContain('event-loop');
+  expect(once.quests.notes['event-loop']).toBe('Keep this reflection in the backup.');
+  await upload.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{invalid') });
+  await expect(restored.locator('.qh-status')).toContainText(/valid|JSON/);
+  await expect(upload).toHaveValue('');
+  expect(await savedProgress(restored)).toEqual(once);
+  await upload.setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: content });
+  await expect(restored.locator('.qh-status')).toContainText('merged');
+  await expect(upload).toHaveValue('');
+  expect(await savedProgress(restored)).toEqual(once);
 });
 
 test('all quest sections and rendered labs fit a narrow viewport', async ({ page }) => {
