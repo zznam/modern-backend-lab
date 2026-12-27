@@ -69,3 +69,42 @@ test('ordinary rate limiting does not create a job', async ({ page }) => {
   await expect(page.locator('#stage-viewport')).toContainText('Try again later');
   expect(jobs).toBe(0);
 });
+
+test('retrying jobs report attempts and measured progress without a fictitious queue position', async ({ page }) => {
+  const job = { id: '12345678-1234-1234-1234-abcdef012345', experimentId: 'snapshot-isolation',
+    params: { onCallDoctors: 4 }, status: 'queued', position: null, attempts: 1, nextAttemptAt: '2026-12-25T14:00:00Z' };
+  let deletes = 0;
+  let running = false;
+  await page.route('**/api/experiments/run', route => route.fulfill({
+    status: 429, json: { type: '/problems/concurrency-limit' },
+  }));
+  await page.route('**/api/experiments/jobs', route => route.fulfill({ status: 202, json: { job } }));
+  await page.route('**/api/experiments/jobs/*', route => {
+    if (route.request().method() === 'DELETE') { deletes++; return route.fulfill({ json: {} }); }
+    return route.fulfill({ json: { job: running ? {
+      ...job, status: 'running', attempts: 2, nextAttemptAt: null, progress: { done: 3, total: 8, label: 'Processing batches' },
+    } : job } });
+  });
+  await page.goto('/#snapshot-isolation');
+  await page.locator('#run-btn').click();
+  await expect(page.locator('#exec-status')).toHaveText('Waiting to retry');
+  await expect(page.locator('#stage-viewport')).toContainText('Attempt 2');
+  running = true;
+  const progress = page.getByRole('progressbar', { name: 'Processing batches' });
+  await expect(progress).toHaveAttribute('max', '8');
+  await expect(progress).toHaveAttribute('value', '3');
+  await expect(page.locator('#exec-status')).toContainText('3 of 8');
+  await page.locator('#cancel-run-btn').click();
+  await expect.poll(() => deletes).toBe(1);
+  await expect(progress).toHaveCount(0);
+  expect((await savedProgress(page)).journey.runs).toHaveLength(0);
+});
+
+test('the first desktop lab shows its results area without scrolling past empty panels', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/#event-loop');
+  await expect(page.locator('#controls-container')).toBeHidden();
+  await expect(page.locator('#stage-viewport')).toBeInViewport({ ratio: 0.5 });
+  await page.goto('/#snapshot-isolation');
+  await expect(page.locator('#param-onCallDoctors')).toBeVisible();
+});

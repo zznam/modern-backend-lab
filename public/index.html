@@ -26,16 +26,12 @@
           <span class="subtitle">System Design • Concurrency • Reliability • Observability</span>
         </div>
       </div>
-      <div class="system-status">
+      <nav class="system-status" aria-label="Lab tools">
         <a href="/artifacts.html" class="nav-btn">Artifact toolkit</a>
         <a href="/playground.html" class="nav-btn">Systems playground</a>
         <a href="/workbench.html" class="nav-btn">Engineering workbench</a>
         <a href="/studio.html" class="nav-btn">Study studio</a>
         <a href="#journey" id="journey-link" class="nav-btn">Learning journey <span id="journey-xp" role="status" aria-live="polite">0 XP</span></a>
-        <div class="status-pill healthy">
-          <span class="dot"></span>
-          <span>Local learning lab</span>
-        </div>
         <label class="theme-choice">Theme <select><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <div class="metrics-quick-bar">
           <a href="/operations.html" class="nav-btn">Live operations</a>
@@ -43,7 +39,7 @@
           <a href="/api/telemetry/trace" target="_blank" class="nav-btn">OTel Trace</a>
           <a href="/api/v1/health" target="_blank" class="nav-btn">Health</a>
         </div>
-      </div>
+      </nav>
     </header>
 
     <div class="workspace">
@@ -164,9 +160,7 @@
         <section id="scenario-container" class="scenario-card" aria-label="Experiment scenarios" hidden></section>
 
         <!-- Live Visualizer / Metrics Row -->
-        <div class="metrics-grid" id="metrics-cards">
-          <!-- Dynamic metrics cards -->
-        </div>
+        <div class="metrics-grid" id="metrics-cards"></div>
 
         <!-- Interactive Canvas / Graphic Stage -->
         <div class="visualizer-card" id="visualizer-box">

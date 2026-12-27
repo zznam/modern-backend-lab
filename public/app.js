@@ -715,8 +715,9 @@ function selectExperiment(key, updateHash = true) {
   document.getElementById('manual-link').hidden = true;
   document.getElementById('copy-settings').hidden = !cfg.getParams;
   document.getElementById('quest-lab-feedback').textContent = '';
+  controlsContainer.hidden = !cfg.controlsHtml;
   // oxlint-disable-next-line no-unsanitized/property -- Built in this file and curriculum.js.
-  controlsContainer.innerHTML = cfg.controlsHtml || '<span class="no-parameters">No custom parameters required for this experiment.</span>';
+  controlsContainer.innerHTML = cfg.controlsHtml || '';
   if (cfg.controlsHtml) {
     controlsContainer.insertAdjacentHTML('beforeend', '<button type="button" class="reset-params-btn" id="reset-params-btn" title="Reset parameters to initial defaults">Reset parameters</button>');
     document.getElementById('reset-params-btn')?.addEventListener('click', () => {
@@ -847,62 +848,53 @@ function abandonJob(run) {
   fetch('/api/experiments/jobs/' + run.id, { method: 'DELETE', keepalive: true }).catch(() => {});
 }
 
+function showJobStatus({ title, detail, progress }) {
+  if (execStatus.textContent !== title) execStatus.textContent = title;
+  const label = make('p', { textContent: detail });
+  const panel = make('div', { className: 'job-progress' }, label);
+  if (progress) {
+    const bar = make('progress', { max: progress.total, value: progress.done });
+    bar.setAttribute('aria-label', detail);
+    panel.append(bar);
+  }
+  stageViewport.replaceChildren(panel);
+}
+
 async function queuedResult(run, key, params) {
-  const signal = run.controller.signal;
-  let job;
-  if (!run.id) {
-    execStatus.textContent = 'Joining queue…';
-    // Keep the receipt even if Cancel is clicked while the POST is in flight.
-    const response = await fetch('/api/experiments/jobs', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ experimentId: key, params }),
+  if (!run.id) execStatus.textContent = 'Joining queue…';
+  const { followJob, JobDisconnected } = await import('./dashboard/queued-run.js');
+  if (run.controller.signal.aborted) return;
+  if (run.id) clearTimeout(run.timeout);
+  try {
+    return await followJob({
+      id: run.id, key, params, signal: run.controller.signal, onStatus: showJobStatus,
+      onReceipt(id) {
+        clearTimeout(run.timeout);
+        run.id = id;
+        savePending({ id, key });
+      },
+      onSettings(settings) {
+        applySettings(Object.entries(settings));
+        Object.assign(params, settings);
+      },
     });
-    const body = await response.json();
-    if (!response.ok) throw new Error(body.error || 'Could not join the queue');
-    job = body.job;
-    if (!jobId.test(job.id) || job.experimentId !== key) throw new Error('Invalid job receipt');
-    run.id = job.id;
-    if (signal.aborted) {
-      await fetch('/api/experiments/jobs/' + run.id, { method: 'DELETE' });
-      return;
-    }
-    savePending({ id: run.id, key });
+  } catch (error) {
+    run.keepReceipt = error instanceof JobDisconnected;
+    throw error;
   }
-  clearTimeout(run.timeout);
-  let failures = 0;
-  while (!signal.aborted) {
-    if (!job) {
-      const response = await fetch('/api/experiments/jobs/' + run.id, { signal, cache: 'no-store' })
-        .catch(error => { if (signal.aborted) throw error; return null; });
-      if (!response || response.status === 429 || response.status >= 500) {
-        if (++failures > 5) {
-          run.keepReceipt = true;
-          throw new Error('Could not reach the job. Reload this tab to resume');
-        }
-        execStatus.textContent = 'Reconnecting to job…';
-        await new Promise(resolve => setTimeout(resolve, 1000 * failures));
-        continue;
-      }
-      failures = 0;
-      if (!response.ok) throw new Error('Job unavailable or expired');
-      job = (await response.json()).job;
-    }
-    if (signal.aborted) return;
-    if (job.id !== run.id || job.experimentId !== key) throw new Error('Unexpected job result');
-    if (run.resume) {
-      applySettings(Object.entries(job.params));
-      Object.assign(params, job.params);
-      run.resume = false;
-    }
-    if (job.status === 'succeeded') return job.result;
-    if (!['queued', 'running'].includes(job.status)) throw new Error(job.error || 'Job ' + job.status);
-    execStatus.textContent = job.status === 'queued' ? 'Queue position ' + job.position : 'Running…';
-    stageViewport.textContent = job.status === 'queued'
-      ? 'The server is busy. Your experiment will start automatically.'
-      : 'Your queued experiment is running.';
-    await new Promise(resolve => setTimeout(resolve, 750));
-    job = undefined;
-  }
+}
+
+function offerReconnect(id) {
+  const resume = make('button', { type: 'button', className: 'secondary-btn', textContent: 'Resume waiting' });
+  const panel = make('div', { className: 'job-progress' },
+    make('p', { textContent: 'The connection was interrupted. Check this job again without starting another run.' }), resume);
+  resume.addEventListener('click', () => {
+    if (activeRun) return;
+    executeExperiment(id);
+    if (activeRun) cancelRunBtn.focus();
+  });
+  execStatus.textContent = 'Connection lost';
+  stageViewport.replaceChildren(panel);
 }
 
 runBtn.addEventListener('click', () => executeExperiment());
@@ -920,7 +912,7 @@ async function executeExperiment(id) {
     label: input.closest('.control-group')?.querySelector('label')?.textContent || input.id,
     value: input.tagName === 'SELECT' ? input.selectedOptions[0]?.textContent : input.value,
   }));
-  const run = { controller: new AbortController(), id, resume: Boolean(id) };
+  const run = { controller: new AbortController(), id };
   activeRun = run;
 
   metricsGrid.innerHTML = '';
@@ -989,6 +981,7 @@ async function executeExperiment(id) {
     execStatus.textContent = 'Error';
     execStatus.style.color = 'var(--text-bad)';
     jsonOutput.textContent = `Error executing experiment: ${err.message}`;
+    if (run.keepReceipt) offerReconnect(run.id);
   } finally {
     clearTimeout(run.timeout);
     if (activeRun === run) {
