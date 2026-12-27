@@ -22,7 +22,7 @@ export function ticks(low, high, target = 5) {
  * A line of result against input. The slider under it moves the marked point with the keyboard, and
  * its text gives screen readers the same reading. Points without a finite result break the line.
  */
-export function sweepChart(rows, { inputLabel, inputUnit, resultLabel, resultUnit, format }) {
+export function sweepChart(rows, { inputLabel, inputUnit, resultLabel, resultUnit, format, apply }) {
   const host = document.createElement('div');
   host.className = 'sweep-chart';
   const title = document.createElement('p');
@@ -36,7 +36,13 @@ export function sweepChart(rows, { inputLabel, inputUnit, resultLabel, resultUni
   label.textContent = 'Read a point';
   const reading = document.createElement('p');
   reading.className = 'sweep-reading';
-  host.append(title, plot, label, slider, reading);
+  reading.id = 'sweep-reading';
+  const use = document.createElement('button');
+  use.type = 'button';
+  use.textContent = 'Use selected point';
+  use.setAttribute('aria-describedby', reading.id);
+  use.addEventListener('click', () => apply(rows[Number(slider.value)].input));
+  host.append(title, plot, label, slider, reading, use);
   const finite = rows.filter(row => row.value !== null);
   if (finite.length < rows.length) {
     const note = document.createElement('p');
@@ -56,6 +62,7 @@ export function sweepChart(rows, { inputLabel, inputUnit, resultLabel, resultUni
 
   function mark() {
     const row = rows[Number(slider.value)];
+    use.disabled = row.value === null;
     slider.setAttribute('aria-valuetext', describe(row));
     reading.textContent = describe(row);
     if (!cursor) return;

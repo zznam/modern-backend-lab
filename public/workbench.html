@@ -46,10 +46,16 @@
         <section class="panel result-panel" aria-labelledby="output-label">
           <h2 id="output-label"></h2>
           <div id="result" aria-live="polite" aria-atomic="true"></div>
-          <div id="comparison" hidden><p id="baseline-info"></p><p id="delta"></p></div>
+          <div id="comparison" hidden>
+            <p id="baseline-info"></p>
+            <p id="delta" aria-live="polite"></p>
+            <ul id="baseline-changes"></ul>
+            <button id="restore-baseline" type="button">Restore baseline inputs</button>
+          </div>
           <div class="actions"><button id="pin" type="button" disabled>Set baseline</button><button id="unpin" type="button" hidden>Clear baseline</button></div>
           <details id="share" hidden>
             <summary>Share these inputs</summary>
+            <p class="muted" id="share-description"></p>
             <label for="scenario-url">Scenario link</label>
             <input id="scenario-url" type="url" readonly>
             <button type="button" id="copy-link">Copy link</button>
@@ -81,6 +87,7 @@
           <button type="submit">Plot range</button>
         </form>
         <p id="compare-status" role="status"></p>
+        <button type="button" id="share-comparison" hidden>Share comparison</button>
         <div id="compare-results"></div>
       </details>
     </section>
