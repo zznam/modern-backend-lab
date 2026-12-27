@@ -39,3 +39,23 @@ export async function verifyRemoteTarget(baseURL: string): Promise<void> {
     }
   }
 }
+
+/** Snapshot only public catalogs before the offline fixture starts serving local pages. */
+export async function loadOfflineCatalogs(baseURL: string): Promise<Map<string, unknown>> {
+  const headers = protectionHeaders(baseURL);
+  const paths = ['/api/artifact-tools', '/api/playground', '/api/workbench'];
+  const entries = await Promise.all(paths.map(async path => {
+    let status = '';
+    try {
+      const response = await fetch(new URL(path, baseURL), {
+        headers, redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      status = ` (HTTP ${response.status})`;
+      if (response.ok) return [path, await response.json()] as const;
+    } catch {
+      // Do not surface native errors or deployment response bodies in a test report.
+    }
+    throw new Error(`Cannot load offline catalog ${path}${status}`);
+  }));
+  return new Map(entries);
+}

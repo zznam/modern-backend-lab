@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { productionTarget } from '../scripts/production-target.ts';
-import { protectionHeaders, verifyRemoteTarget } from './e2e/remote-target.ts';
+import { loadOfflineCatalogs, protectionHeaders, verifyRemoteTarget } from './e2e/remote-target.ts';
 
 const url = 'https://modern-backend-83dqzbuor-zznams-projects.vercel.app';
 const currentUrl = 'https://modern-backend-6719wa889-zznam.vercel.app';
@@ -97,5 +97,30 @@ describe('remote deployment preflight', () => {
   it('retains public alias support when no bypass credential is configured', () => {
     vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', '');
     expect(protectionHeaders('https://modern-backend-lab.vercel.app')).toEqual({});
+  });
+});
+
+describe('offline browser catalog fixture', () => {
+  it('loads only the three public catalogs from the selected deployment before starting the local site', async () => {
+    vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-only-credential');
+    const request = vi.fn(async (target: URL) => Response.json({ from: target.pathname }));
+    vi.stubGlobal('fetch', request);
+    const catalogs = await loadOfflineCatalogs(currentUrl);
+    const paths = ['/api/artifact-tools', '/api/playground', '/api/workbench'];
+    expect([...catalogs.keys()].sort()).toEqual(paths);
+    expect(request).toHaveBeenCalledTimes(paths.length);
+    for (const path of paths) {
+      expect(catalogs.get(path)).toEqual({ from: path });
+      expect(request).toHaveBeenCalledWith(new URL(path, currentUrl), expect.objectContaining({
+        headers: { 'x-vercel-protection-bypass': 'test-only-credential' }, redirect: 'error',
+      }));
+    }
+  });
+
+  it('reports an unavailable catalog at setup without exposing response bodies or native errors', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(new Response('private', { status: 403 }))));
+    await expect(loadOfflineCatalogs(url)).rejects.toThrow(/^Cannot load offline catalog \/api\/[\w-]+ \(HTTP 403\)$/);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('private')));
+    await expect(loadOfflineCatalogs(url)).rejects.toThrow(/^Cannot load offline catalog \/api\/[\w-]+$/);
   });
 });

@@ -1,7 +1,7 @@
 import { test as base, expect } from '@playwright/test';
 import { protectionHeaders } from './remote-target.ts';
 
-export async function authorizeDeployment(context, baseURL) {
+async function authorizeDeployment(context, baseURL) {
   const headers = protectionHeaders(baseURL);
   if (Object.keys(headers).length) {
     // Node fetch is deliberately outside Playwright's API instrumentation:
@@ -42,6 +42,21 @@ export const test = base.extend({
   context: async ({ context, baseURL }, use) => {
     await authorizeDeployment(context, baseURL);
     await use(context);
+  },
+  // A second learner needs fresh storage, the same device and independent deployment access.
+  visitor: async ({ browser, baseURL }, use, testInfo) => {
+    const { viewport, isMobile, hasTouch, deviceScaleFactor, userAgent, serviceWorkers } = testInfo.project.use;
+    const context = await browser.newContext({ baseURL, viewport, isMobile, hasTouch, deviceScaleFactor, userAgent, serviceWorkers });
+    const errors = [];
+    try {
+      await authorizeDeployment(context, baseURL);
+      const visitor = await context.newPage();
+      watchPage(visitor, errors, baseURL);
+      await use(visitor);
+    } finally {
+      await context.close();
+    }
+    expect(errors, 'Uncaught errors in the second learner’s browser').toEqual([]);
   },
   page: async ({ page, baseURL }, use) => {
     const errors = [];

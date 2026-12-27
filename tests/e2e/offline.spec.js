@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { expect, test as base } from '@playwright/test';
+import { loadOfflineCatalogs } from './remote-target.ts';
 import { buildAssets } from '../../scripts/build-assets.mjs';
 
-/** A site on its own port that a test can take offline or move to a new version. API calls go to the real server. */
+/** A site on its own port that a test can take offline or move to a new version. Catalogs come from the selected deployment. */
 const test = base.extend({
   site: async ({ baseURL }, use) => {
+    const catalogs = await loadOfflineCatalogs(baseURL);
     const folder = mkdtempSync(path.join(tmpdir(), 'offline-'));
     cpSync('public', path.join(folder, 'source'), { recursive: true });
     let pages;
@@ -19,10 +21,7 @@ const test = base.extend({
     deploy('v1');
     const app = express();
     app.use((req, res, next) => pages(req, res, next));
-    app.use('/api', async (req, res) => {
-      const response = await fetch(baseURL + req.originalUrl);
-      res.status(response.status).json(await response.json());
-    });
+    for (const [route, body] of catalogs) app.get(route, (_req, res) => res.json(body));
     let server;
     const start = port => new Promise(resolve => { server = createServer(app).listen(port, '127.0.0.1', resolve); });
     const stop = () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });

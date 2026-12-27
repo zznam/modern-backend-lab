@@ -263,7 +263,7 @@ test('list the rules of a simulator and point to the step that broke one', async
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test('open a shared timeline over saved work, undo it, and survive a damaged link', async ({ page, browser, baseURL }) => {
+test('open a shared timeline over saved work, undo it, and survive a damaged link', async ({ page, visitor }) => {
   await page.goto('/playground.html#work-queue');
   await expect(page.getByRole('button', { name: 'Copy timeline link' })).toBeDisabled();
   await page.getByRole('button', { name: 'Run guided example' }).click();
@@ -276,8 +276,6 @@ test('open a shared timeline over saved work, undo it, and survive a damaged lin
   const link = await page.getByLabel('Timeline link to copy').inputValue();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-  const context = await browser.newContext({ baseURL });
-  const visitor = await context.newPage();
   await visitor.goto('/playground.html#work-queue');
   await visitor.getByRole('button', { name: 'Run operation' }).click();
   await expect(visitor.locator('#step option')).toHaveCount(2);
@@ -294,7 +292,6 @@ test('open a shared timeline over saved work, undo it, and survive a damaged lin
   await visitor.goto(link.slice(0, -12));
   await expect(visitor.locator('#status')).toContainText('incomplete or damaged');
   await expect(visitor.locator('#state')).toHaveText(own);
-  await context.close();
 });
 
 test('branch a run, compare both outcomes, switch, reload and undo without losing either', async ({ page }) => {
