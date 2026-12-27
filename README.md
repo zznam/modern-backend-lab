@@ -446,6 +446,9 @@ npm run troubleshoot
 ```
 
 ### 6. Full Container Stack (PostgreSQL, Redis, Prometheus, Grafana, Jaeger)
+
+**Upgrading from PostgreSQL 16?** [Export and restore your data](docs/runbooks/postgres-upgrade.md) before starting this stack. PostgreSQL 19 uses a new volume. The old volume remains intact.
+
 ```bash
 docker compose up -d
 ```

@@ -32,7 +32,7 @@ jobs:
       container: ${{ steps.changes.outputs.container }}
     services:
       postgres:
-        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
+        image: postgres:19-alpine@sha256:6b82e2d3451fb17269ec8993e3aaad8e02f8d729c8c207a0a3cb83a3e938b6b8
         env:
           POSTGRES_USER: lab_user
           POSTGRES_PASSWORD: lab_password
@@ -76,9 +76,14 @@ jobs:
             if [ -n "$files" ]; then echo "$name=true"; else echo "$name=false"; fi | tee -a "$GITHUB_OUTPUT"
           }
           ci=.github/workflows/ci-cd.yml
+          select_check storage "$ci" docker-compose.yml scripts/check-compose-postgres.sh
           select_check dependencies "$ci" package.json package-lock.json
           select_check go "$ci" src/companion-go scripts/compare-go.mjs src/01-runtime-systems/worker-threads src/04-devops-reliability/resilience/rate-limiter.ts
           select_check container "$ci" Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
+
+      - name: Check Compose database persistence
+        if: steps.changes.outputs.storage == 'true'
+        run: bash scripts/check-compose-postgres.sh
 
       - name: Setup Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
