@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { ExperimentDefinition } from './registry.js';
 import type { ExperimentBody, ExperimentRunner, RunOutcome } from './runner.js';
 import { controlValues } from './runner.js';
+import { type JobEntry, MemoryJobStore } from './job-store.js';
 
 export const jobStatuses = ['queued', 'running', 'succeeded', 'failed', 'timeout', 'cancelled'] as const;
 export type JobStatus = typeof jobStatuses[number];
@@ -66,20 +67,6 @@ export interface JobView extends Job {
   position: number | null;
 }
 
-interface Entry {
-  controller?: AbortController;
-  retry?: NodeJS.Timeout;
-  lastProgress?: number;
-  client: string;
-  sequence: number;
-  job: Job;
-  definition: ExperimentDefinition;
-  rawParams: Record<string, any>;
-  fingerprint: string;
-  idempotencyKey: string | null;
-  expiresAt: number | null;
-}
-
 export class IdempotencyConflictError extends Error {}
 
 export interface JobQueueOptions {
@@ -97,6 +84,7 @@ export interface JobListOptions { limit: number; cursor?: number; status?: strin
 
 /** Implemented in memory below, and in Redis for several replicas by `RedisJobQueue`. */
 export interface JobQueue {
+  stop(): Promise<void>;
   queuedCount(): number;
   /** Null when the queue is full. */
   submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string, client?: string): MaybePromise<{ job: JobView; created: boolean } | null>;
@@ -108,14 +96,29 @@ export interface JobQueue {
 export class ExperimentJobQueue implements JobQueue {
   private sequence = 0;
   private lastClient?: string;
-  private readonly entries = new Map<string, Entry>();
-  private readonly byKey = new Map<string, string>();
-  private readonly queue: Entry[] = [];
+  private readonly store: MemoryJobStore;
+  private readonly queue: JobEntry[] = [];
   private readonly clock: () => number;
+  private readonly unsubscribe: () => void;
+  private stopped = false;
 
   constructor(private readonly runner: ExperimentRunner, private readonly options: JobQueueOptions) {
     this.clock = options.clock ?? Date.now;
-    runner.onSlotReleased(() => this.pump());
+    this.store = new MemoryJobStore(options, this.clock);
+    this.unsubscribe = runner.onSlotReleased(() => this.pump());
+  }
+
+  /** Local jobs cannot transfer to another replica. Stop retries and cancel them before worker teardown. */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    this.unsubscribe();
+    this.queue.length = 0;
+    const pending: Promise<void>[] = [];
+    for (const entry of this.store.all()) {
+      if (entry.done) pending.push(entry.done);
+      if (entry.job.finishedAt === null) this.cancelEntry(entry);
+    }
+    await Promise.allSettled(pending);
   }
 
   queuedCount(): number {
@@ -127,16 +130,15 @@ export class ExperimentJobQueue implements JobQueue {
    * existing job is returned and `created` is false.
    */
   submit(definition: ExperimentDefinition, params: Record<string, any>, correlationId: string, idempotencyKey?: string, client = 'local'): { job: JobView; created: boolean } | null {
-    this.evictExpired();
     const fingerprint = `${definition.id}?${canonicalJson(params)}`;
     if (idempotencyKey) {
-      const existingId = this.byKey.get(idempotencyKey);
-      const existing = existingId ? this.entries.get(existingId) : undefined;
+      const existing = this.store.getByKey(idempotencyKey);
       if (existing) {
         if (existing.fingerprint !== fingerprint) throw new IdempotencyConflictError('Idempotency-Key was already used for a different experiment request');
         return { job: this.view(existing), created: false };
       }
     }
+    if (this.stopped) return null;
     if (!this.runner.hasCapacity()) {
       const limit = this.options.maxPerClient ?? 5;
       if (this.queue.filter(entry => entry.client === client).length >= limit) {
@@ -150,10 +152,8 @@ export class ExperimentJobQueue implements JobQueue {
       id: randomUUID(), experimentId: definition.id, status: 'queued', params: controlValues(definition, params),
       correlationId, createdAt: new Date(this.clock()).toISOString(), startedAt: null, finishedAt: null, cache: null, result: null, error: null,
     };
-    const entry: Entry = { sequence: ++this.sequence, client, job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null, expiresAt: null };
-    this.makeRoom();
-    this.entries.set(job.id, entry);
-    if (idempotencyKey) this.byKey.set(idempotencyKey, job.id);
+    const entry: JobEntry = { sequence: ++this.sequence, client, job, definition, rawParams: params, fingerprint, idempotencyKey: idempotencyKey ?? null };
+    if (!this.store.add(entry)) return null;
     this.enqueue(entry);
     this.options.onChange?.(job);
     this.pump();
@@ -161,32 +161,33 @@ export class ExperimentJobQueue implements JobQueue {
   }
 
   get(id: string): JobView | undefined {
-    this.evictExpired();
-    const entry = this.entries.get(id);
+    const entry = this.store.get(id);
     return entry ? this.view(entry) : undefined;
   }
 
   cancel(id: string): JobView | 'finished' | undefined {
-    this.evictExpired();
-    const entry = this.entries.get(id);
+    const entry = this.store.get(id);
     if (!entry) return;
-    if (entry.expiresAt !== null) return 'finished';
+    if (entry.job.finishedAt !== null) return 'finished';
     const index = this.queue.indexOf(entry);
     if (index !== -1) this.queue.splice(index, 1);
-    clearTimeout(entry.retry);
-    entry.job.nextAttemptAt = null;
-    entry.job.status = 'cancelled';
-    entry.job.finishedAt = new Date(this.clock()).toISOString();
-    entry.expiresAt = this.clock() + this.options.ttlMs;
-    entry.controller?.abort();
-    this.options.onChange?.(entry.job);
+    this.cancelEntry(entry);
     return this.view(entry);
   }
 
+  private cancelEntry(entry: JobEntry): void {
+    clearTimeout(entry.retry);
+    entry.retry = undefined;
+    entry.job.nextAttemptAt = null;
+    entry.job.status = 'cancelled';
+    this.store.finish(entry);
+    entry.controller?.abort();
+    this.options.onChange?.(entry.job);
+  }
+
   list(options: JobListOptions) {
-    this.evictExpired();
     // A creation sequence survives timestamp collisions and changes of status.
-    const entries = [...this.entries.values()].reverse().filter(({ job, sequence }) =>
+    const entries = [...this.store.all()].reverse().filter(({ job, sequence }) =>
       (options.cursor === undefined || sequence < options.cursor) &&
       (!options.status || job.status === options.status) &&
       (!options.experimentId || job.experimentId === options.experimentId));
@@ -201,8 +202,8 @@ export class ExperimentJobQueue implements JobQueue {
   }
 
   // Materialize the schedule so positions reflect the same order as dispatch.
-  private enqueue(entry: Entry) {
-    const groups = new Map<string, Entry[]>();
+  private enqueue(entry: JobEntry) {
+    const groups = new Map<string, JobEntry[]>();
     for (const pending of [...this.queue, entry]) {
       const group = groups.get(pending.client);
       if (group) group.push(pending);
@@ -231,11 +232,11 @@ export class ExperimentJobQueue implements JobQueue {
       if (index < 0) return;
       const [entry] = this.queue.splice(index, 1);
       this.lastClient = entry.client;
-      void this.start(entry);
+      entry.done = this.start(entry);
     }
   }
 
-  private async start(entry: Entry): Promise<void> {
+  private async start(entry: JobEntry): Promise<void> {
     const { job } = entry;
     const controller = new AbortController();
     entry.controller = controller;
@@ -260,8 +261,9 @@ export class ExperimentJobQueue implements JobQueue {
         }
       },
     });
+    entry.done = undefined;
     entry.controller = undefined;
-    if (entry.expiresAt !== null || outcome.kind === 'cancelled') return;
+    if (job.finishedAt !== null || outcome.kind === 'cancelled') return;
     if (outcome.kind === 'busy') {
       // A direct run took the slot first; wait at the front of the line.
       job.status = 'queued';
@@ -285,37 +287,14 @@ export class ExperimentJobQueue implements JobQueue {
       this.options.onChange?.(job);
       return;
     }
-    job.finishedAt = new Date(this.clock()).toISOString();
     Object.assign(job, finalState(outcome));
-    entry.expiresAt = this.clock() + this.options.ttlMs;
+    this.store.finish(entry);
     this.options.onChange?.(job);
   }
 
-  private view(entry: Entry): JobView {
+  private view(entry: JobEntry): JobView {
     const index = this.queue.indexOf(entry);
     return { ...entry.job, position: index === -1 ? null : index + 1 };
-  }
-
-  private evictExpired(): void {
-    const now = this.clock();
-    for (const [id, entry] of this.entries) {
-      if (entry.expiresAt !== null && entry.expiresAt <= now) this.remove(id, entry);
-    }
-  }
-
-  /** Keeps the store within maxStored by dropping the oldest finished jobs. */
-  private makeRoom(): void {
-    if (this.entries.size < this.options.maxStored) return;
-    for (const [id, entry] of this.entries) {
-      if (entry.expiresAt === null) continue;
-      this.remove(id, entry);
-      if (this.entries.size < this.options.maxStored) return;
-    }
-  }
-
-  private remove(id: string, entry: Entry): void {
-    this.entries.delete(id);
-    if (entry.idempotencyKey && this.byKey.get(entry.idempotencyKey) === id) this.byKey.delete(entry.idempotencyKey);
   }
 }
 
