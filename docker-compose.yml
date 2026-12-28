@@ -56,7 +56,7 @@ services:
     networks:
       - backend-network
 
-  # 3. In-Memory Data Store: Redis 7
+  # 3. In-Memory Data Store: Redis 8
   redis:
     image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
     container_name: lab-redis

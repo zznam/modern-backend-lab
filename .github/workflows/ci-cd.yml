@@ -43,7 +43,7 @@ jobs:
           --health-cmd "pg_isready -U lab_user -d mastery_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
-        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         ports:
           - 6379:6379
         options: >-
@@ -79,7 +79,7 @@ jobs:
           select_check storage "$ci" docker-compose.yml scripts/check-compose-postgres.sh
           select_check dependencies "$ci" package.json package-lock.json
           select_check go "$ci" src/companion-go scripts/compare-go.mjs src/01-runtime-systems/worker-threads src/04-devops-reliability/resilience/rate-limiter.ts
-          select_check container "$ci" Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
+          select_check container "$ci" docker-compose.yml Dockerfile .dockerignore package.json package-lock.json 'tsconfig*.json' src/scripts k8s infra
 
       - name: Check Compose database persistence
         if: steps.changes.outputs.storage == 'true'
@@ -265,13 +265,13 @@ jobs:
         run: |
           # promtool checks the credentials_file path. Compose supplies the live file at startup.
           printf '%s' 'validation-only' > "$RUNNER_TEMP/metrics-token"
-          docker run --rm -v "$RUNNER_TEMP/metrics-token:/run/metrics-token/token:ro" -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3 check config prometheus.yml
+          docker run --rm -v "$RUNNER_TEMP/metrics-token:/run/metrics-token/token:ro" -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c check config prometheus.yml
 
       - name: Check local alert routing
-        run: docker run --rm -v "$PWD/infra/alertmanager:/config:ro" --entrypoint amtool prom/alertmanager:v0.28.1@sha256:27c475db5fb156cab31d5c18a4251ac7ed567746a2483ff264516437a39b15ba check-config /config/alertmanager.yml
+        run: docker run --rm -v "$PWD/infra/alertmanager:/config:ro" --entrypoint amtool prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36 check-config /config/alertmanager.yml
 
       - name: Unit-test the alerting rules
-        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v2.55.1@sha256:2659f4c2ebb718e7695cb9b25ffa7d6be64db013daba13e05c875451cf51b0d3 test rules alerts.test.yml
+        run: docker run --rm -v "$PWD/infra/prometheus:/etc/prometheus:ro" -w /etc/prometheus --entrypoint promtool prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c test rules alerts.test.yml
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
