@@ -32,8 +32,9 @@ describe('production check watchdog', () => {
       run(2, 2000, 'completed', 'success'), run(1, 3000, 'completed', 'cancelled'),
     ]);
     expect(create).toHaveBeenCalledOnce();
-    const { body, assignees } = create.mock.calls[0][0];
-    expect(assignees).toEqual(['zznam']);
+    const issue = create.mock.calls[0][0]; const { body } = issue;
+    expect(issue).not.toHaveProperty('assignees');
+    expect(body).not.toContain('@zznam');
     for (const id of [5, 4, 3]) expect(body).toContain(`[run ${id}]`);
     expect(body).not.toContain('[run 1]');
     expect(body).toContain('Last passing check: https://github.com/zznam/modern-backend-lab/actions/runs/2');
