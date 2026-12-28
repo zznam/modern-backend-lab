@@ -17,12 +17,15 @@ function fixture() {
 }
 
 describe('production failure notifications', () => {
-  it('assigns the alert and links the matching attempt report', async () => {
+  it('links the matching attempt report without assigning or mentioning anyone', async () => {
     const input = fixture(); await notify(input);
     expect(input.github.rest.issues.create).toHaveBeenCalledWith(expect.objectContaining({
-      assignees: ['zznam'], body: expect.stringContaining('/runs/123/artifacts/11'),
+      body: expect.stringContaining('/runs/123/artifacts/11'),
     }));
-    expect(input.github.rest.issues.create.mock.calls[0][0].body).toContain('/attempts/2');
+    const issue = input.github.rest.issues.create.mock.calls[0][0];
+    expect(issue.body).toContain('/attempts/2');
+    expect(issue).not.toHaveProperty('assignees');
+    expect(issue.body).not.toContain('@zznam');
   });
   it.each(['success', 'cancelled', 'skipped'])('stays quiet for %s', async conclusion => {
     const input = fixture(); input.context.payload.workflow_run.conclusion = conclusion;

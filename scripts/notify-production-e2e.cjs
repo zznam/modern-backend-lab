@@ -33,9 +33,9 @@ module.exports = async function notify({ github, context, core }) {
     report = `The test report could not be retrieved. [View run and available artifacts](${runURL}).`;
   }
   const issue = await github.rest.issues.create({
-    owner, repo, assignees: ['zznam'],
+    owner, repo,
     title: `Production E2E failed: run ${run.id}, attempt ${attempt}`,
-    body: `${marker}\n@zznam Production deployment verification **${run.conclusion}**.\n\n`
+    body: `${marker}\nProduction deployment verification **${run.conclusion}**.\n\n`
       + `- [Failed workflow run](${runURL}/attempts/${attempt})\n`
       + `- Workflow commit: \`${run.head_sha}\` (the tested deployment identity is in the run summary).\n\n`
       + `${report}\n\nCheck the failure before treating this production deployment as verified.`,

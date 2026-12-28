@@ -63,8 +63,8 @@ async function watch({ github, context, core, now = Date.now() }) {
   }
   const list = (label, found) => found.map(run => `- ${label}: [run ${run.id}](${runURL(run)}), created ${run.created_at}`);
   const issue = await github.rest.issues.create({
-    owner, repo, assignees: ['zznam'], title: 'Production checks are not running',
-    body: [STALL_MARKER, '@zznam Recent production deployments have **not been verified**.', '',
+    owner, repo, title: 'Production checks are not running',
+    body: [STALL_MARKER, 'Recent production deployments have **not been verified**.', '',
       ...list('Waiting for a runner', state.waiting), ...list('Cancelled', state.cancelled),
       ...(state.missing ? ['- No check has started for the newest commit on `main`. Check the Vercel repository dispatch events.'] : []),
       '', state.passed ? `Last passing check: ${runURL(state.passed)}` : 'No recent check has passed.', '',
