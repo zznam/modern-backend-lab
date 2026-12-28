@@ -1,8 +1,15 @@
+import { get, element, format, copyLink } from './workbench-ui.js';
+import { scenarioUrl } from './workbench-scenario.js';
+
 export const MAX_CHAIN = 8;
+
+function typedInputs(inputs, from) {
+  return Object.fromEntries(Object.entries(inputs).filter(([key]) => !Object.hasOwn(from, key)));
+}
 
 /** The fragment holds each step as [calculator, inputs, links], without the inputs that links replace. */
 export function chainFragment(steps) {
-  const compact = steps.map(({ id, inputs, from }) => [id, Object.fromEntries(Object.entries(inputs).filter(([key]) => !Object.hasOwn(from, key))), from]);
+  const compact = steps.map(({ id, inputs, from }) => [id, typedInputs(inputs, from), from]);
   return '#chain?steps=' + encodeURIComponent(JSON.stringify(compact));
 }
 /** Checks the shape only. The server checks calculators, bounds, units and order. */
@@ -22,18 +29,7 @@ export function inputsFor(catalog, unit) {
   return catalog.flatMap(tool => tool.inputs.filter(input => input.unit === unit).map(input => [tool, input]));
 }
 
-/** @template {string} Id
- * @param {Id} id
- * @returns {WorkbenchElement<Id>} */
-const get = id => /** @type {WorkbenchElement<Id>} */ (document.getElementById(id));
-const element = (tag, text = '', className) => {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (className) node.className = className;
-  return node;
-};
-
-export function chainView(catalog, format) {
+export function chainView(catalog) {
   const tools = new Map(catalog.map(tool => [tool.id, tool]));
   let steps = [];
   let results = [];
@@ -59,7 +55,7 @@ export function chainView(catalog, format) {
       const linked = Object.hasOwn(step.from, input.key);
       label.htmlFor = linked ? id + '-source' : id;
       row.append(label);
-      const sources = results.length ? steps.slice(0, index).flatMap((_, source) => tools.get(steps[source].id).output.unit === input.unit ? [source] : []) : [];
+      const sources = steps.slice(0, index).flatMap((earlier, source) => tools.get(earlier.id).output.unit === input.unit ? [source] : []);
       if (!linked) {
         const control = document.createElement('input');
         Object.assign(control, { id, type: 'number', required: true, min: input.min, max: input.max, step: input.integer ? '1' : 'any' });
@@ -71,7 +67,10 @@ export function chainView(catalog, format) {
         choice.id = id + '-source';
         if (!linked) choice.setAttribute('aria-label', `Source of ${input.label}`);
         choice.add(new Option('Use a typed value', ''));
-        for (const source of linked && !sources.length ? [step.from[input.key]] : sources) choice.add(new Option(`Use the result of step ${source + 1}`, source));
+        for (const source of sources) choice.add(new Option(`Use the result of step ${source + 1}`, String(source)));
+        if (linked && !sources.includes(step.from[input.key])) {
+          choice.add(new Option(`Invalid source (step ${step.from[input.key] + 1})`, String(step.from[input.key])));
+        }
         choice.value = linked ? String(step.from[input.key]) : '';
         choice.addEventListener('change', () => {
           collect();
@@ -79,19 +78,47 @@ export function chainView(catalog, format) {
             step.inputs[input.key] = results[index]?.inputs[input.key] ?? input.default;
             delete step.from[input.key];
           } else step.from[input.key] = Number(choice.value);
-          run().then(() => (get(choice.id) ?? get(id)).focus());
+          redraw();
+          (get(choice.id) ?? get(id)).focus();
         });
         row.append(choice);
+        if (linked) {
+          const value = element('p', '', 'chain-linked-value');
+          value.id = id + '-value';
+          value.dataset.key = input.key;
+          choice.setAttribute('aria-describedby', value.id);
+          row.append(value);
+        }
       }
       item.append(row);
     }
-    const result = results[index];
-    item.append(element('p', result ? `${result.label}: ${format(result.value)} ${result.unit}` : `${tool.output.label}: not calculated`, 'chain-result'));
+    const worksheet = element('a', `Open step ${index + 1} as a worksheet`, 'chain-worksheet');
+    item.append(element('p', '', 'chain-result'), worksheet);
     return item;
   }
-  function render() {
+  // Only structural changes replace controls. A response must never move the cursor or undo edits.
+  function redraw() {
     get('chain-steps').replaceChildren(...steps.map(renderStep));
     get('chain-remove').disabled = steps.length < 2;
+    get('chain-form').hidden = steps.length === 0;
+    if (steps.length) run();
+    else invalidate();
+  }
+  function showResults() {
+    get('chain-steps').querySelectorAll('.chain-step').forEach((item, index) => {
+      const result = results[index];
+      item.querySelector('.chain-result').textContent = result ? `${result.label}: ${format(result.value)} ${result.unit}`
+        : `${tools.get(steps[index].id).output.label}: not calculated`;
+      const link = item.querySelector('a');
+      link.hidden = !result;
+      if (result) link.href = scenarioUrl(location, result.id, result.inputs);
+      else link.removeAttribute('href');
+      item.querySelectorAll('.chain-linked-value').forEach(node => {
+        const source = results[steps[index].from[node.getAttribute('data-key')]];
+        node.toggleAttribute('hidden', !source);
+        node.textContent = source ? `${format(source.value)} ${source.unit}` : '';
+      });
+    });
     get('chain-share').hidden = !results.length;
     const last = results.at(-1);
     const targets = last && steps.length < MAX_CHAIN ? inputsFor(catalog, last.unit) : [];
@@ -100,13 +127,19 @@ export function chainView(catalog, format) {
     get('chain-end').hidden = !last || targets.length > 0;
     get('chain-end').textContent = steps.length >= MAX_CHAIN ? `A chain can have up to ${MAX_CHAIN} steps.` : last ? `No calculator takes ${last.unit} as an input.` : '';
   }
-  async function run() {
+  function invalidate() {
     request?.abort();
+    results = [];
+    get('chain-url').value = '';
+    showResults();
+  }
+  async function run() {
+    invalidate();
     const controller = new AbortController();
     request = controller;
     get('chain-status').textContent = 'Calculating…';
     try {
-      const body = { steps: steps.map(({ id, inputs, from }) => ({ id, from, inputs: Object.fromEntries(Object.entries(inputs).filter(([key]) => !Object.hasOwn(from, key))) })) };
+      const body = { steps: steps.map(({ id, inputs, from }) => ({ id, from, inputs: typedInputs(inputs, from) })) };
       const response = await fetch('/api/workbench/chain', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]), body: JSON.stringify(body),
@@ -116,7 +149,9 @@ export function chainView(catalog, format) {
       if (!response.ok) throw new Error(result.error || 'Could not calculate this chain.');
       results = result.steps;
       get('chain-status').textContent = `Calculated ${results.length} ${results.length === 1 ? 'step' : 'steps'}.`;
-      const fragment = chainFragment(steps);
+      // Save all effective values, including untouched defaults, so a future example change
+      // cannot alter an older link. Linked inputs still come from their source step.
+      const fragment = chainFragment(results);
       history.replaceState(null, '', fragment);
       get('chain-url').value = location.origin + location.pathname + fragment;
     } catch (error) {
@@ -124,41 +159,36 @@ export function chainView(catalog, format) {
       results = [];
       get('chain-status').textContent = error.name === 'TimeoutError' ? 'The calculation timed out. Try again.' : error.message;
     }
-    render();
+    showResults();
   }
 
   get('chain-form').addEventListener('submit', event => { event.preventDefault(); collect(); run(); });
   get('chain-form').addEventListener('input', event => {
     if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'number') return;
     get('chain-status').textContent = 'Inputs changed. Calculate to update the results.';
-    get('chain-share').hidden = true;
+    invalidate();
   });
   get('chain-append').addEventListener('click', () => {
     collect();
     const [id, key] = get('chain-next').value.split(' ');
     steps.push({ id, inputs: {}, from: { [key]: steps.length - 1 } });
-    run();
+    redraw();
   });
-  get('chain-remove').addEventListener('click', () => { collect(); steps.pop(); run(); });
-  get('chain-copy').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText(get('chain-url').value); get('chain-status').textContent = 'Link copied.'; }
-    catch { get('chain-url').focus(); get('chain-url').select(); get('chain-status').textContent = 'Link selected. Use your device’s copy command.'; }
-  });
+  get('chain-remove').addEventListener('click', () => { collect(); steps.pop(); redraw(); });
+  get('chain-copy').addEventListener('click', () => copyLink(get('chain-url'), get('chain-status')));
   return {
     open(query) {
-      results = [];
       try {
         steps = readChain(query);
         const unknown = steps.find(step => !tools.has(step.id));
         if (unknown) throw new Error('The chain uses an unknown calculator.');
       } catch (error) {
-        request?.abort();
         steps = [];
-        render();
+        redraw();
         get('chain-status').textContent = error.message;
         return;
       }
-      run();
+      redraw();
     },
     close() { request?.abort(); },
   };

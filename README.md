@@ -98,7 +98,7 @@ Open **Engineering workbench** from the dashboard or visit `/workbench.html` to 
 | Search engineering | 18 | Compare ranking scores, evaluate retrieval quality, or size a vector index. |
 | Media delivery | 18 | Plan encoding and packaging, estimate playback stalls, or size a live rewind window. |
 
-For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. Anyone opening it gets the same numeric inputs and a freshly calculated result. A plain calculator link opens its example.
+For example, a 1,000 Mbit/s link with a 40 ms round trip needs 5,000,000 bytes in flight to fill the path. Select **Set baseline**, halve the round trip, and calculate again to see the 2,500,000-byte decrease. Open **Share these inputs** to copy a scenario link. The link includes your pinned baseline and the last successful comparison or plotted range. Opening it recalculates the results. Choose **Restore baseline inputs** to reapply the original settings. A plain calculator link opens its example. In a chain, **Open step as a worksheet** carries over the values supplied by earlier steps.
 
 Open **Compare input values** below a result to vary one field across 2–12 values. For example, compare round trips of `10, 20, 40, 80` ms and choose **Use** to apply a row. The changes are relative to the current worksheet. The API accepts `POST /api/workbench/:id/compare` with `{"inputs":{"rate":1000,"rtt":40},"field":"rtt","values":[10,20,40,80]}` for the bandwidth-delay product.
 

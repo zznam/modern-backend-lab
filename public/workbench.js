@@ -1,17 +1,7 @@
-import { sweepChart } from './sweep-chart.js';
 import { chainFragment, chainView, inputsFor } from './workbench-chain.js';
-import { scenarioOverrides, scenarioUrl } from './workbench-scenario.js';
-
-/** @template {string} Id
- * @param {Id} id
- * @returns {WorkbenchElement<Id>} */
-const get = id => /** @type {WorkbenchElement<Id>} */ (document.getElementById(id));
-const element = (tag, text, className) => {
-  const node = document.createElement(tag);
-  node.textContent = text;
-  if (className) node.className = className;
-  return node;
-};
+import { readScenario, scenarioUrl } from './workbench-scenario.js';
+import { comparisonView } from './workbench-comparison.js';
+import { get, element, format, copyLink } from './workbench-ui.js';
 
 /** @type {CatalogEntry[]} */
 let catalog = [];
@@ -21,6 +11,12 @@ let selected;
 let lastResult;
 let baseline;
 let request;
+const comparisons = comparisonView((key, input) => {
+  const control = get(`field-${key}`);
+  control.value = String(input);
+  control.focus();
+  calculate();
+}, updateShare);
 
 function renderDirectory() {
   const query = get('search').value.trim().toLowerCase();
@@ -56,13 +52,22 @@ function renderDirectory() {
   get('clear').hidden = matches.length > 0;
 }
 
-function format(value) {
-  const magnitude = Math.abs(value);
-  if (magnitude > 0 && (magnitude < 0.00001 || magnitude >= 1e15)) return value.toExponential(5);
-  return value.toLocaleString(undefined, { maximumSignificantDigits: 12 });
+function updateShare() {
+  get('copy-status').textContent = '';
+  get('share').hidden = !lastResult;
+  if (!lastResult) {
+    get('scenario-url').value = '';
+    return;
+  }
+  const comparison = comparisons.selection;
+  get('scenario-url').value = scenarioUrl(location, selected.id, lastResult.inputs, { baseline: baseline?.inputs, comparison });
+  const included = ['the worksheet inputs'];
+  if (baseline) included.push('the pinned baseline');
+  if (comparison) included.push(comparison.range ? 'the plotted range' : 'the comparison values');
+  get('share-description').textContent = `This link includes ${new Intl.ListFormat('en').format(included)}. Opening it recalculates the results.`;
 }
 
-function showComparison() {
+function showBaseline() {
   get('comparison').hidden = !baseline;
   get('unpin').hidden = !baseline;
   if (!baseline) return;
@@ -72,148 +77,57 @@ function showComparison() {
     ? (Math.abs(delta) === 1 ? 'percentage point' : 'percentage points') : baseline.unit;
   get('delta').textContent = lastResult
     ? `Change · ${delta > 0 ? '+' : ''}${format(delta)} ${differenceUnit}` : '';
-}
-
-let comparisonRequest;
-function clearComparison() {
-  comparisonRequest?.abort();
-  get('compare-results').replaceChildren();
-  get('compare-status').textContent = '';
-}
-function selectField() {
-  clearComparison();
-  const field = selected.inputs.find(input => input.key === get('vary').value);
-  get('samples').value = '';
-  get('samples').placeholder = String(lastResult.inputs[field.key]);
-  // Start with a range around the current value, inside the limits of the input.
-  const current = lastResult.inputs[field.key];
-  const span = Math.abs(current) || 1;
-  const whole = value => field.integer ? Math.round(value) : value;
-  let from = Math.max(field.min, whole(current - span / 2));
-  const to = Math.min(field.max, Math.max(whole(current + span), from + 1));
-  if (from >= to) from = field.min;
-  get('sweep-from').value = String(from);
-  get('sweep-to').value = String(to);
-  get('sample-range').textContent = `Current ${field.label}: ${lastResult.inputs[field.key]} ${field.unit}. Enter ${field.integer ? 'whole numbers' : 'numbers'} from ${field.min} to ${field.max}.`;
-}
-
-function comparisonTable(field, result) {
-  const table = document.createElement('table');
-  const head = table.createTHead().insertRow();
-  const deltaUnit = result.unit === '%' ? 'percentage points' : result.unit;
-  for (const label of [field.label, result.label, 'Change', 'Apply']) head.append(element('th', label));
-  const body = table.createTBody();
-  for (const { input, value, delta } of result.rows) {
-    const row = body.insertRow();
-    row.append(element('th', input + ' ' + field.unit), element('td', value === null ? 'No valid result' : format(value) + ' ' + result.unit),
-      element('td', value === null ? '' : (delta > 0 ? '+' : '') + format(delta) + ' ' + deltaUnit));
-    const use = element('button', 'Use');
-    use.setAttribute('aria-label', 'Use ' + input + ' ' + field.unit);
-    use.addEventListener('click', () => {
-      const control = get(`field-${field.key}`);
-      control.value = String(input);
-      control.focus();
-      calculate();
-    });
-    row.insertCell().append(use);
-  }
-  return table;
-}
-function renderComparison(field, result) {
-  get('compare-results').replaceChildren(comparisonTable(field, result));
-  get('compare-status').textContent = `${result.rows.length} results compared with ${format(result.reference)} ${result.unit}.`;
-}
-
-function renderSweep(field, result) {
-  const details = document.createElement('details');
-  details.append(element('summary', 'Show these points as a table'), comparisonTable(field, result));
-  get('compare-results').replaceChildren(sweepChart(result.rows, {
-    inputLabel: field.label, inputUnit: field.unit, resultLabel: result.label, resultUnit: result.unit, format,
-  }), details);
-  get('compare-status').textContent = `Plotted ${result.rows.length} points.`;
-}
-get('vary').addEventListener('change', selectField);
-get('samples').addEventListener('input', clearComparison);
-get('sweep').addEventListener('submit', event => {
-  event.preventDefault();
-  if (!lastResult) return;
-  clearComparison();
-  const [from, to, points] = ['from', 'to', 'points'].map(name => get(`sweep-${name}`).valueAsNumber);
-  compare({ range: { from, to, points } }, renderSweep);
-});
-get('variants').addEventListener('submit', event => {
-  event.preventDefault();
-  if (!lastResult) return;
-  clearComparison();
-  const samples = get('samples').value.split(',').map(value => value.trim());
-  if (samples.length < 2 || samples.length > 12 || samples.some(value =>
-    !/^-?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value)))) {
-    get('compare-status').textContent = 'Enter 2 to 12 numbers separated by commas.';
-    return;
-  }
-  compare({ values: samples.map(Number) }, renderComparison);
-});
-async function compare(choice, render) {
-  const field = selected.inputs.find(input => input.key === get('vary').value);
-  const controller = new AbortController();
-  comparisonRequest = controller;
-  get('compare-status').textContent = 'Comparing…';
-  try {
-    const response = await fetch('/api/workbench/' + selected.id + '/compare', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
-      body: JSON.stringify({ field: field.key, inputs: lastResult.inputs, ...choice }),
-    });
-    const result = await response.json();
-    if (controller.signal.aborted) return;
-    if (!response.ok) throw new Error(result.error || 'Could not compare these values.');
-    render(field, result);
-  } catch (error) {
-    if (!controller.signal.aborted) get('compare-status').textContent = error.name === 'TimeoutError'
-      ? 'Comparison timed out. Try again.' : error.message;
-  }
+  const changed = lastResult ? selected.inputs.filter(({ key }) => baseline.inputs[key] !== lastResult.inputs[key]) : [];
+  get('baseline-changes').replaceChildren(...changed.map(({ key, label, unit }) =>
+    element('li', `${label} changed from ${format(baseline.inputs[key])} to ${format(lastResult.inputs[key])} ${unit}`)));
+  get('restore-baseline').hidden = !!lastResult && !changed.length;
 }
 
 function clearResult(message) {
-  clearComparison();
-  get('compare').hidden = true;
   request?.abort();
   lastResult = undefined;
+  comparisons.close();
   get('result').textContent = message;
   get('pin').disabled = true;
-  get('share').hidden = true;
   get('feed').hidden = true;
-  get('scenario-url').value = '';
-  get('copy-status').textContent = '';
-  showComparison();
+  showBaseline();
 }
 
-async function calculate() {
+async function evaluateInputs(id, inputs, signal) {
+  const response = await fetch('/api/workbench/' + id, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    signal, body: JSON.stringify(inputs),
+  });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Calculation failed. Try again.');
+  return body;
+}
+
+/** @param {ReturnType<typeof readScenario>} [saved] */
+async function calculate(saved) {
   clearResult('Calculating…');
   const controller = new AbortController();
   request = controller;
   const values = Object.fromEntries(selected.inputs.map(({ key }) => [key, get(`field-${key}`).valueAsNumber]));
   try {
-    const response = await fetch('/api/workbench/' + selected.id, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      signal: controller.signal, body: JSON.stringify(values),
-    });
-    const body = await response.json();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+    const [body, restored] = await Promise.all([
+      evaluateInputs(selected.id, values, signal),
+      saved?.baseline && evaluateInputs(selected.id, saved.baseline, signal),
+    ]);
     if (controller.signal.aborted) return;
-    if (!response.ok) throw new Error(body.error || 'Calculation failed. Try again.');
+    if (restored) baseline = restored;
     lastResult = body;
-    get('compare').hidden = false;
-    selectField();
+    comparisons.open(selected, body, saved?.comparison);
     get('result').replaceChildren(element('strong', format(body.value), 'value'), element('span', body.unit, 'unit'));
     get('pin').disabled = false;
-    get('scenario-url').value = scenarioUrl(location, selected.id, body.inputs);
-    get('share').hidden = false;
     const targets = inputsFor(catalog, body.unit);
     get('feed').hidden = !targets.length;
     get('feed-target').replaceChildren(...targets.map(([tool, input]) => new Option(`${tool.name}: ${input.label}`, `${tool.id} ${input.key}`)));
-    showComparison();
+    showBaseline();
   } catch (error) {
-    if (!controller.signal.aborted) get('result').textContent = error.message || 'Calculation failed. Try again.';
+    if (!controller.signal.aborted) clearResult(error.name === 'TimeoutError'
+      ? 'The calculation timed out. Try again.' : error.message || 'Calculation failed. Try again.');
   }
 }
 
@@ -223,9 +137,9 @@ function renderWorksheet(tool, query) {
   get('topic').textContent = tool.domain + ' / ' + tool.group;
   get('assumption').textContent = tool.assumption;
   get('output-label').textContent = tool.output.label;
-  let overrides = new Map();
+  let saved;
   let scenarioError;
-  try { overrides = scenarioOverrides(tool.inputs, query); }
+  try { saved = readScenario(tool.inputs, query); }
   catch (error) { scenarioError = error.message; }
   const fields = tool.inputs.map(input => {
     const wrapper = element('div', '', 'field');
@@ -237,7 +151,7 @@ function renderWorksheet(tool, query) {
     control.max = input.max;
     control.step = input.integer ? '1' : 'any';
     control.defaultValue = input.default;
-    if (overrides.has(input.key)) control.value = overrides.get(input.key);
+    if (saved?.overrides.has(input.key)) control.value = saved.overrides.get(input.key);
     const label = element('label', input.unit ? `${input.label} (${input.unit})` : input.label);
     label.htmlFor = control.id;
     wrapper.append(label, control);
@@ -248,14 +162,14 @@ function renderWorksheet(tool, query) {
   get('compare').open = false;
   get('vary').replaceChildren(...tool.inputs.map(field => new Option(field.label, field.key)));
   if (scenarioError) clearResult(scenarioError + ' Reset inputs to run the example.');
-  else calculate();
+  else calculate(saved);
 }
 
 function navigate(focusHeading) {
-  clearComparison();
   request?.abort();
   baseline = undefined;
   lastResult = undefined;
+  comparisons.close();
   const fragment = location.hash.slice(1);
   const separator = fragment.indexOf('?');
   const id = separator < 0 ? fragment : fragment.slice(0, separator);
@@ -291,21 +205,19 @@ get('reset-inputs').addEventListener('click', () => {
   get('parameters').reset();
   calculate();
 });
-get('pin').addEventListener('click', () => { baseline = lastResult; showComparison(); });
-get('unpin').addEventListener('click', () => { baseline = undefined; showComparison(); });
-get('copy-link').addEventListener('click', async () => {
-  const field = get('scenario-url');
-  const link = field.value;
-  try {
-    await navigator.clipboard.writeText(link);
-    if (field.value === link) get('copy-status').textContent = 'Link copied.';
-  } catch {
-    if (field.value !== link) return;
-    field.focus();
-    field.select();
-    get('copy-status').textContent = 'Link selected. Use your device’s copy command.';
-  }
+get('pin').addEventListener('click', () => { baseline = lastResult; showBaseline(); updateShare(); });
+get('unpin').addEventListener('click', () => { baseline = undefined; showBaseline(); updateShare(); });
+get('restore-baseline').addEventListener('click', () => {
+  for (const { key } of selected.inputs) get(`field-${key}`).value = String(baseline.inputs[key]);
+  get('parameters').querySelector('input').focus();
+  calculate();
 });
+get('share-comparison').addEventListener('click', () => {
+  get('share').open = true;
+  get('scenario-url').focus();
+  get('scenario-url').select();
+});
+get('copy-link').addEventListener('click', () => copyLink(get('scenario-url'), get('copy-status')));
 get('feed').addEventListener('submit', event => {
   event.preventDefault();
   if (!lastResult) return;
@@ -330,7 +242,7 @@ async function load() {
     for (const domain of new Set(catalog.map(tool => tool.domain))) {
       get('domain').add(new Option(domain, domain));
     }
-    chain = chainView(catalog, format);
+    chain = chainView(catalog);
     get('loading').hidden = true;
     navigate(false);
     window.addEventListener('hashchange', () => navigate(true));

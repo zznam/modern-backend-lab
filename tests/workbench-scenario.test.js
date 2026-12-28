@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { scenarioOverrides, scenarioUrl } from '../public/workbench-scenario.js';
+import { readScenario, scenarioOverrides, scenarioUrl } from '../public/workbench-scenario.js';
 
 const fields = [
   { key: 'ratio', label: 'Ratio', min: 0, max: 1 },
@@ -25,3 +25,31 @@ it.each(['copies=2&copies=4', 'other=1', 'copies=3.1', 'copies=-1', 'copies=13',
     expect(() => scenarioOverrides(fields, query)).toThrow();
   },
 );
+
+it('replays a pinned baseline and a successful comparison without sending state to the server', () => {
+  const page = new URL('https://example.test/workbench.html?topic=old#previous');
+  const inputs = { ratio: 1e-8, copies: 0 };
+  const baseline = { ratio: 0, copies: 2 };
+  for (const comparison of [
+    { field: 'ratio', values: [1e-8, 0, 1, 0] },
+    { field: 'copies', range: { from: 0, to: 8, points: 40 } },
+  ]) {
+    const url = new URL(scenarioUrl(page, 'test', inputs, { baseline, comparison }));
+    expect(url.search).toBe('');
+    const restored = readScenario(fields, url.hash.split('?')[1]);
+    expect(Object.fromEntries(restored.overrides)).toEqual(inputs);
+    expect(restored.baseline).toEqual(baseline);
+    expect(restored.comparison).toEqual(comparison);
+  }
+});
+
+it.each([
+  '_base=', '_base=copies%3D-1', '_base=copies%3D1&_base=copies%3D2', '_vary=copies',
+  '_values=1,2', '_vary=unknown&_values=1,2', '_vary=copies&_values=1,2&_range=0,2,3',
+  '_vary=copies&_values=1', '_vary=copies&_values=1,2.5', '_vary=copies&_values=1,,2',
+  '_vary=copies&_values=1,2,3,4,5,6,7,8,9,10,11,12,0', '_vary=copies&_range=0,13,4',
+  '_vary=copies&_range=2,1,2', '_vary=copies&_range=1,2,2.5', '_vary=copies&_range=0,2,101',
+  '_vary=copies&_range=0,2,4,5', '_vary=copies&_range=1,2,3&_vary=ratio',
+])('rejects malformed saved comparison data %s', query => {
+  expect(() => readScenario(fields, query)).toThrow();
+});
