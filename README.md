@@ -337,6 +337,10 @@ npm run lab
 
 # List every registered lab, then run by ID with validated controls.
 npm run lab -- --list
+npm run lab -- --list --track 5 --search quorum
+npm run lab -- replication-quorums --help
+# Validate supplied parameters without running a lab or connecting to its services.
+npm run --silent lab -- replication-quorums --param readQuorum=2 --check --json
 npm run --silent lab -- replication-quorums --param readQuorum=2 --json
 
 # Original menu numbers remain available:
