@@ -2,7 +2,7 @@ import { createInterface } from 'node:readline';
 import { executeCommand, menu, parseCommand } from './cli-labs.js';
 import { globalPostgresAdapter, globalRedisAdapter } from './02-api-security-db/adapters/dual-mode-adapters.js';
 
-const listing = menu.map(({ number, id, title, fields }) =>
+const listing = (rows: typeof menu) => rows.map(({ number, id, title, fields }) =>
   `${number}. ${id} — ${title}${fields.length ? ' (' + fields.join(', ') + ')' : ''}`
 ).join('\n');
 
@@ -16,7 +16,8 @@ async function run(args: string[]): Promise<number> {
   }
   try {
     const result = await executeCommand(command);
-    console.log(command.json ? JSON.stringify(result) : command.list ? listing : JSON.stringify(result, null, 2));
+    console.log(command.json ? JSON.stringify(result) : command.list ? listing(command.rows) || 'No matching labs.' :
+      command.usage ?? JSON.stringify(result, null, 2));
     return 0;
   } catch (error) {
     console.error('Experiment failed:', error instanceof Error ? error.message : String(error));
@@ -30,7 +31,7 @@ async function main() {
     return;
   }
   const rl = createInterface({ input: process.stdin, output: process.stdout, prompt: 'Lab ID or number (q to exit)> ' });
-  console.log(listing);
+  console.log(listing(menu));
   rl.prompt();
   for await (const line of rl) {
     if (/^(q|exit)$/i.test(line.trim())) break;

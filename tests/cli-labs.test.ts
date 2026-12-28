@@ -46,3 +46,28 @@ it('rejects invalid choices, duplicate fields, cross-lab controls and invalid ra
     ['consensus-quorum', '--param', 'clusterSize=4'],
   ]) expect(() => parseCommand(args), args.join(' ')).toThrow();
 });
+
+describe('discover and validate labs without executing them', () => {
+  it('filters without changing public menu numbers', async () => {
+    const rows = await executeCommand(parseCommand(['--list', '--search', 'READquorum', '--track', '5']));
+    expect(rows).toContainEqual(menu[19]);
+    expect(await executeCommand(parseCommand(['--list', '--track', '1', '--search', 'readQuorum']))).toEqual([]);
+  });
+  it('describes constraints from the same registry as the API', async () => {
+    expect(await executeCommand(parseCommand(['20', '--help']))).toMatchObject({
+      id: 'replication-quorums', inputs: expect.arrayContaining([{ name: 'readQuorum', type: 'integer', min: 1, max: 3 }]),
+    });
+    expect(await executeCommand(parseCommand(['--help']))).toMatchObject({ usage: expect.stringContaining('--check') });
+  });
+  it('validates without starting a run', async () => {
+    expect(await executeCommand(parseCommand(['20', '--check', '--param', 'failedReplicas=0']))).toEqual({
+      experimentId: 'replication-quorums', valid: true, params: { failedReplicas: 0 },
+    });
+    expect(() => parseCommand(['20', '--check', '--param', 'readQuorum=0'])).toThrow();
+  });
+  it.each([['--search', 'abc'], ['--list', '--track', '0'], ['--list', '--search', ' '],
+    ['--list', '--search', '--json'], ['--check', '--list'], ['20', '--check', '--help'],
+    ['--list', '--track', '2', '--track', '3'], ['20', '--help', '--param', 'readQuorum=1']])('rejects conflicting or incomplete flags %s', (...args) => {
+    expect(() => parseCommand(args)).toThrow();
+  });
+});
