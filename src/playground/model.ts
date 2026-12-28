@@ -55,11 +55,13 @@ interface Step {
   /** Names of broken invariants. Absent when all of them hold. */
   violations?: string[];
 }
+// Only replay() owns every step until the session ends. Interactive callers can edit a returned step.
+const privateReplay = Symbol('private replay');
 export interface Lab extends LabInfo {
   actions: Operation[];
   invariants: string[];
   initial: () => unknown;
-  start: () => { apply: (command: unknown) => Step };
+  start: (mode?: typeof privateReplay) => { apply: (command: unknown) => Step };
 }
 
 function readArgs(fields: Field[], supplied: unknown): Args {
@@ -77,15 +79,22 @@ function readArgs(fields: Field[], supplied: unknown): Args {
   }));
 }
 
-export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Transition<S>[]; invariants: Rule<S>[] }): Lab {
+interface LabDefinition<S> extends LabInfo {
+  initial: () => S;
+  actions: Transition<S>[];
+  invariants: Rule<S>[];
+  /** Optional for large models. A snapshot must share no mutable data with its source. */
+  copyState?: (state: S) => S;
+}
+
+export function defineLab<S>({ copyState = structuredClone, ...config }: LabDefinition<S>): Lab {
   const lookup = new Map(config.actions.map(operation => [operation.id, operation]));
   return {
     ...config,
     actions: config.actions.map(({ apply, ...metadata }) => metadata),
     invariants: config.invariants.map(invariant => invariant.name),
-    start() {
-      const state = config.initial();
-      let before = config.initial();
+    start(mode) {
+      let state = config.initial();
       return {
         apply(raw) {
           const command = objectInput(raw, 'Command');
@@ -93,11 +102,13 @@ export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Tran
           const operation = lookup.get(command.action);
           if (!operation) reject('Unknown operation');
           const args = readArgs(operation.fields, command.args === undefined ? {} : command.args);
-          const observation = operation.apply(state, args);
-          const after = structuredClone(state);
-          const violations = config.invariants.filter(invariant => !invariant.holds(after, before)).map(invariant => invariant.name);
-          before = after;
-          return { action: operation.id, args, observation, state: after, ...(violations.length ? { violations } : {}) };
+          // A rejected command can throw after writing. Only publish a completed transition.
+          const draft = copyState(state);
+          const observation = operation.apply(draft, args);
+          const violations = config.invariants.filter(invariant => !invariant.holds(draft, state)).map(invariant => invariant.name);
+          // During replay the next command already copies its input, so one snapshot per step suffices.
+          state = mode === privateReplay ? draft : copyState(draft);
+          return { action: operation.id, args, observation, state: draft, ...(violations.length ? { violations } : {}) };
         },
       };
     },
@@ -106,7 +117,7 @@ export function defineLab<S>(config: LabInfo & { initial: () => S; actions: Tran
 
 export function replay(lab: Lab, commands: unknown) {
   if (!Array.isArray(commands) || commands.length > MAX_STEPS) reject(`Provide an array of up to ${MAX_STEPS} commands`);
-  const session = lab.start();
+  const session = lab.start(privateReplay);
   const steps: Step[] = [];
   let bytes = 0;
   for (const command of commands) {

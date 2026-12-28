@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { labs } from '../src/playground/labs.js';
-import { action, defineLab, intField, replay, rule } from '../src/playground/model.js';
+import { action, defineLab, intField, reject, replay, rule } from '../src/playground/model.js';
 
 const wallet = defineLab<{ balance: number; paid: number }>({
   id: 'wallet', title: 'Wallet', area: 'Test', description: 'A wallet with one broken operation.', example: [],
@@ -14,10 +14,31 @@ const wallet = defineLab<{ balance: number; paid: number }>({
       s.balance -= Number(a.amount); s.paid += Number(a.amount); return 'Paid.';
     }),
     action('refund', 'Refund', 'Forget to credit the wallet.', [], s => { s.paid = 0; return 'Refunded.'; }),
+    action('decline', 'Decline', 'Reject after debiting the account.', [], s => {
+      s.balance--;
+      reject('Payment declined');
+    }),
   ],
 });
 
 describe('simulator invariants', () => {
+  it('rolls back a rejected command even when its operation has already made changes', () => {
+    const session = wallet.start();
+    session.apply({ action: 'pay' });
+    expect(() => session.apply({ action: 'decline' })).toThrow('Payment declined');
+    const next = session.apply({ action: 'pay' });
+    expect(next.state).toEqual({ balance: 8, paid: 2 });
+    expect(next).not.toHaveProperty('violations');
+  });
+
+  it('does not let edits to the last returned step hide a broken invariant', () => {
+    const session = wallet.start();
+    const first = session.apply({ action: 'pay' });
+    (first.state as { paid: number }).paid = 0;
+    const next = session.apply({ action: 'refund' });
+    expect(next.violations).toEqual(['Money is conserved', 'Paid money never returns']);
+  });
+
   it('names each broken rule at the step that broke it', () => {
     const { steps } = replay(wallet, [{ action: 'pay' }, { action: 'refund' }, { action: 'pay' }]);
     expect(steps[0]).not.toHaveProperty('violations');
