@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { productionTarget } from '../scripts/production-target.ts';
-import { loadOfflineCatalogs, protectionHeaders, verifyRemoteTarget } from './e2e/remote-target.ts';
+import { deploymentCookie, loadOfflineCatalogs, protectionHeaders, verifyRemoteTarget } from './e2e/remote-target.ts';
 
 const url = 'https://modern-backend-83dqzbuor-zznams-projects.vercel.app';
 const currentUrl = 'https://modern-backend-6719wa889-zznam.vercel.app';
@@ -122,5 +122,39 @@ describe('offline browser catalog fixture', () => {
     await expect(loadOfflineCatalogs(url)).rejects.toThrow(/^Cannot load offline catalog \/api\/[\w-]+ \(HTTP 403\)$/);
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('private')));
     await expect(loadOfflineCatalogs(url)).rejects.toThrow(/^Cannot load offline catalog \/api\/[\w-]+$/);
+  });
+});
+
+describe('protected browser setup', () => {
+  it('retries a temporary connection error once on the same deployment', async () => {
+    vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-credential');
+    const request = vi.fn().mockRejectedValueOnce(new Error('connection lost'))
+      .mockResolvedValueOnce(new Response(null, { status: 307, headers: {
+        location: '/api/v1/ready', 'set-cookie': '_vercel_jwt=test.cookie; Secure; HttpOnly',
+      } }));
+    vi.stubGlobal('fetch', request);
+    await expect(deploymentCookie(currentUrl)).resolves.toBe('test.cookie');
+    expect(request).toHaveBeenCalledTimes(2);
+    for (const [target, options] of request.mock.calls) {
+      expect(target).toBe(currentUrl + '/api/v1/ready');
+      expect(options.redirect).toBe('manual');
+    }
+  });
+
+  it.each([401, 403, 307, 200, 503])('fails closed for HTTP %i without exposing headers', async status => {
+    vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-credential');
+    const request = vi.fn(async () => new Response(null, { status, headers: status === 307
+      ? { location: 'https://example.org/', 'set-cookie': '_vercel_jwt=test.cookie' } : {} }));
+    vi.stubGlobal('fetch', request);
+    await expect(deploymentCookie(currentUrl)).rejects.toThrow(/^Could not establish protected deployment browser access\.$/);
+    expect(request).toHaveBeenCalledTimes(status === 503 ? 2 : 1);
+  });
+
+  it('redacts native errors and stops after two failed requests', async () => {
+    vi.stubEnv('VERCEL_AUTOMATION_BYPASS_SECRET', 'test-credential');
+    const request = vi.fn().mockRejectedValue(new Error('test-credential'));
+    vi.stubGlobal('fetch', request);
+    await expect(deploymentCookie(currentUrl)).rejects.toThrow(/^Could not establish protected deployment browser access\.$/);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });
