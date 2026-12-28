@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { followJob, jobStatus } from '../public/dashboard/queued-run.js';
+import { followJob, JobDisconnected, jobStatus } from '../public/dashboard/queued-run.js';
 
 const id = '12345678-1234-1234-1234-abcdef012345';
 const key = 'snapshot-isolation';
@@ -74,4 +74,21 @@ it('rejects mismatched receipts and results before the dashboard can award progr
   expect(onReceipt).not.toHaveBeenCalled();
   request.mockResolvedValueOnce(Response.json({ job: { ...receipt, status: 'succeeded', result: { experimentId: 'other' } } }));
   await expect(start(true)).rejects.toThrow('Unexpected job result');
+});
+
+it('retains one receipt through an outage and resumes by reading the same job', async () => {
+  const { start, request, onReceipt, onSettings } = setup();
+  request.mockResolvedValueOnce(Response.json({ job: receipt }))
+    .mockRejectedValue(new Error('offline'));
+  const disconnected = expect(start()).rejects.toBeInstanceOf(JobDisconnected);
+  await vi.advanceTimersByTimeAsync(16000);
+  await disconnected;
+  expect(onReceipt).toHaveBeenCalledExactlyOnceWith(id);
+  expect(request).toHaveBeenCalledTimes(7);
+  const result = { experimentId: key, data: {}, executionDurationMs: 2 };
+  request.mockResolvedValueOnce(Response.json({ job: { ...receipt, status: 'succeeded', result } }));
+  await expect(start(true)).resolves.toEqual(result);
+  expect(onSettings).toHaveBeenCalledExactlyOnceWith(receipt.params);
+  expect(request.mock.calls.slice(1).every(([url, options]) =>
+    url === '/api/experiments/jobs/' + id && !options.method)).toBe(true);
 });

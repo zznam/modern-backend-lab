@@ -884,13 +884,13 @@ async function queuedResult(run, key, params) {
   }
 }
 
-function offerReconnect(id) {
+function offerReconnect(run) {
   const resume = make('button', { type: 'button', className: 'secondary-btn', textContent: 'Resume waiting' });
   const panel = make('div', { className: 'job-progress' },
     make('p', { textContent: 'The connection was interrupted. Check this job again without starting another run.' }), resume);
   resume.addEventListener('click', () => {
-    if (activeRun) return;
-    executeExperiment(id);
+    if (activeRun !== run) return;
+    executeExperiment(run.id);
     if (activeRun) cancelRunBtn.focus();
   });
   execStatus.textContent = 'Connection lost';
@@ -981,15 +981,18 @@ async function executeExperiment(id) {
     execStatus.textContent = 'Error';
     execStatus.style.color = 'var(--text-bad)';
     jsonOutput.textContent = `Error executing experiment: ${err.message}`;
-    if (run.keepReceipt) offerReconnect(run.id);
+    if (run.keepReceipt) offerReconnect(run);
   } finally {
     clearTimeout(run.timeout);
     if (activeRun === run) {
-      if (run.id && !run.keepReceipt) savePending(null);
-      activeRun = null;
-      runBtn.disabled = false;
-      if (document.activeElement === cancelRunBtn) runBtn.focus();
-      cancelRunBtn.hidden = true;
+      // Keep the receipt attached so Cancel and settings changes still release the job.
+      if (!run.keepReceipt) {
+        if (run.id) savePending(null);
+        activeRun = null;
+        runBtn.disabled = false;
+        if (document.activeElement === cancelRunBtn) runBtn.focus();
+        cancelRunBtn.hidden = true;
+      }
       stageViewport.setAttribute('aria-busy', 'false');
     }
   }
