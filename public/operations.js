@@ -1,138 +1,171 @@
-const byId = id => document.getElementById(id);
-const set = (id, value) => { byId(id).textContent = value; };
-const time = value => new Date(value).toLocaleTimeString();
-const fraction = value => value == null ? '—' : (100 * value).toFixed(2) + '%';
-const burn = window => window?.requests ? window.burnRate + '×' : '—';
-let connected = false;
-let fresh = false;
-let pending;
+import { mergeRuns, parseEvent, validSnapshot } from './operations-data.js';
+import { connection, list, showHistory, showLoad, showObjectives } from './operations-view.js';
+
+const snapshots = [
+  { name: 'load', label: 'load', path: '/api/v1/ready' },
+  { name: 'slo', label: 'objectives', path: '/api/v1/slo' },
+  { name: 'history', label: 'history', path: '/api/experiments/history' },
+].map(item => ({ ...item, state: 'loading', updated: 0 }));
+
+let stream = 'Connecting…';
 let source;
+let retry;
+let pending;
+let readiness;
 let runs = [];
 let feed = [];
+let paused = false;
+let emptyFeed = 'Waiting for a run or job…';
 
-function connection() {
-  const stale = !connected || !fresh;
-  const message = stale ? 'Stale · reconnecting…' : 'Live';
-  // Announce transitions only. The event lists are deliberately outside the live region.
-  if (byId('connection').textContent !== message) set('connection', message);
-  byId('connection').classList.toggle('stale', stale);
+function report() {
+  connection(stream, snapshots, Boolean(pending), readiness);
 }
 
-function list(id, rows, empty) {
-  const elements = rows.map(({ at, text }) => {
-    const item = document.createElement('li');
-    const stamp = document.createElement('time');
-    stamp.dateTime = at;
-    stamp.textContent = time(at);
-    item.append(stamp, text);
-    return item;
-  });
-  if (!elements.length) {
-    const item = document.createElement('li');
-    item.textContent = empty;
-    elements.push(item);
-  }
-  byId(id).replaceChildren(...elements);
-}
-
-function renderHistory() {
-  list('runs', runs.map(run => ({
-    at: run.finishedAt, text: run.experimentId + ' · ' + run.outcome + ' · ' + run.durationMs + ' ms',
-  })), 'No runs yet.');
-}
-
-function objectives(slo) {
-  set('since', 'Observed since ' + new Date(slo.observedSince).toLocaleString());
-  set('target', 'Under ' + slo.latency.targetMs + ' ms');
-  byId('windows').replaceChildren(...slo.windows.map(window => {
-    const latency = slo.latency.windows.find(item => item.window === window.window);
-    const row = document.createElement('tr');
-    const values = [window.window, fraction(window.availability), burn(window), fraction(latency?.fractionUnderTarget), burn(latency)];
-    values.forEach((value, index) => {
-      const cell = document.createElement(index ? 'td' : 'th');
-      if (!index) cell.scope = 'row';
-      cell.textContent = value;
-      row.append(cell);
-    });
-    return row;
-  }));
-}
-
-async function read(path, signal) {
-  const response = await fetch(path, { signal, cache: 'no-store' });
-  if (path === '/api/v1/slo' && [401, 403].includes(response.status)) return null;
-  if (!response.ok && !(response.status === 503 && path.endsWith('/ready'))) throw new Error('Snapshot unavailable');
-  return response.json();
-}
-
-async function refresh() {
-  if (pending) return;
-  const request = new AbortController();
-  pending = request;
-  const timeout = setTimeout(() => request.abort(), 7000);
-  const previous = runs;
+async function update(section, request) {
+  const { name, path } = section;
   try {
-    const [ready, slo, recent] = await Promise.all(['/api/v1/ready', '/api/v1/slo', '/api/experiments/history']
-      .map(path => read(path, request.signal)));
-    if (request.signal.aborted) return;
-    set('active', ready.load.activeExperiments);
-    set('queued', ready.load.queuedJobs);
-    set('lag', ready.load.eventLoopLagMs + ' ms');
-    set('ready', ready.status);
-    if (slo) objectives(slo);
-    else {
-      byId('windows').replaceChildren();
-      set('since', 'Service objectives require operator access.');
+    const response = await fetch(path, { signal: request.controller.signal, cache: 'no-store' });
+    const restricted = name !== 'load' && [401, 403].includes(response.status);
+    const unavailable = name === 'load' && response.status === 503;
+    if (!response.ok && !unavailable && !restricted) throw new Error('Snapshot unavailable');
+    const data = restricted ? null : await response.json();
+    if (request !== pending) return;
+    if (!restricted && !validSnapshot(name, data)) throw new Error('Invalid snapshot');
+
+    if (name === 'load') {
+      readiness = data.status === 'READY' ? '' : data.status.toLowerCase();
+      if (unavailable && data.status === 'DEGRADED') readiness = 'API unavailable';
+      showLoad(data, unavailable);
     }
-    if (previous === runs) runs = recent.runs.slice(0, 10);
-    renderHistory();
-    set('updated', 'Last snapshot at ' + time(Date.now()) + ' · refreshes every 10 seconds');
-    fresh = true;
+    if (name === 'slo') showObjectives(data);
+    if (name === 'history') {
+      runs = restricted ? [] : mergeRuns(request.arrivals, data.runs);
+      showHistory(runs, restricted ? 'History requires operator access.' : undefined);
+    }
+    section.state = restricted ? 'restricted' : 'current';
+    section.updated = restricted ? 0 : Date.now();
   } catch {
-    if (pending === request) fresh = false;
-  } finally {
-    clearTimeout(timeout);
-    if (pending === request) pending = undefined;
-    connection();
+    if (request !== pending) return;
+    section.state = 'stale';
+    if (!section.updated && name === 'history' && !runs.length) showHistory([], 'History unavailable.');
+  }
+  report();
+}
+
+// Resolve each section independently. Only the most recent refresh can publish a result.
+async function refresh() {
+  if (pending || stream === 'Offline') return;
+  const request = { controller: new AbortController(), arrivals: [] };
+  pending = request;
+  report();
+  const timeout = setTimeout(() => request.controller.abort(), 7000);
+  await Promise.all(snapshots.map(section => update(section, request)));
+  clearTimeout(timeout);
+  if (pending === request) {
+    pending = undefined;
+    report();
   }
 }
 
-function resync() {
-  pending?.abort();
+function invalidate() {
+  pending?.controller.abort();
   pending = undefined;
-  fresh = false;
-  void refresh();
+  for (const item of snapshots) if (item.state !== 'restricted') item.state = 'stale';
+  report();
+}
+
+function renderFeed() {
+  if (!paused) list('feed', feed, emptyFeed);
+}
+
+// Freeze only the visible list. Keep the stream cursor and its bounded buffer current.
+const toggle = document.getElementById('toggle-feed');
+toggle.addEventListener('click', () => {
+  paused = !paused;
+  toggle.textContent = paused ? 'Resume feed' : 'Pause feed';
+  document.getElementById('feed-note').hidden = !paused;
+  renderFeed();
+});
+
+function receive(topic, event) {
+  const id = event.lastEventId;
+  if (id && feed.some(entry => entry.id === id)) return;
+  const entry = parseEvent(topic, event.data);
+  if (!entry) return;
+  feed = [{ ...entry, id }, ...feed].slice(0, 12);
+  renderFeed();
+  if (entry.run) {
+    if (pending) pending.arrivals = mergeRuns([entry.run], pending.arrivals);
+    runs = mergeRuns([entry.run], runs);
+    showHistory(runs);
+  }
+}
+
+function disconnect() {
+  clearTimeout(retry);
+  source?.close();
+  source = undefined;
 }
 
 function connect() {
-  source?.close();
-  source = new EventSource('/api/experiments/events');
-  source.onopen = () => { connected = true; resync(); };
-  source.onerror = () => {
-    connected = false;
-    connection();
-    if (source.readyState === EventSource.CLOSED) setTimeout(connect, 3000);
+  disconnect();
+  const current = new EventSource('/api/experiments/events');
+  source = current;
+  // A proxy can hold the initial request without ever opening or rejecting it.
+  retry = setTimeout(() => {
+    current.close();
+    stream = 'Reconnecting…';
+    report();
+    retry = setTimeout(connect, 5000);
+  }, 7000);
+  current.onopen = () => {
+    if (current !== source) return;
+    clearTimeout(retry);
+    const recovering = stream === 'Reconnecting…';
+    stream = 'Connected';
+    if (recovering) {
+      invalidate();
+      void refresh();
+    } else report();
   };
-  source.addEventListener('reset', () => {
+  current.onerror = () => {
+    if (current !== source) return;
+    clearTimeout(retry);
+    stream = 'Reconnecting…';
+    report();
+    // Let native reconnection retain Last-Event-ID unless the browser gave up.
+    if (current.readyState === EventSource.CLOSED) retry = setTimeout(connect, 5000);
+  };
+  current.addEventListener('reset', () => {
+    if (current !== source) return;
     feed = [];
-    list('feed', feed, 'History changed. Waiting for new events…');
-    resync();
+    emptyFeed = 'History changed. Waiting for new events…';
+    renderFeed();
+    invalidate();
+    void refresh();
   });
   for (const topic of ['run', 'job']) {
-    source.addEventListener(topic, event => {
-      const data = JSON.parse(event.data);
-      feed = [{ at: new Date().toISOString(), text: topic + ' · ' + data.experimentId + ' · ' + (data.outcome ?? data.status) }, ...feed].slice(0, 12);
-      list('feed', feed);
-      if (topic === 'run') {
-        runs = [data, ...runs].slice(0, 10);
-        renderHistory();
-      }
+    current.addEventListener(topic, event => {
+      if (source === current) receive(topic, event);
     });
   }
 }
 
-window.addEventListener('offline', () => { connected = false; connection(); });
-window.addEventListener('online', connect);
-setInterval(refresh, 10000);
-connect();
-void refresh();
+function offline() {
+  disconnect();
+  stream = 'Offline';
+  invalidate();
+}
+
+function start() {
+  if (!navigator.onLine) return offline();
+  stream = 'Connecting…';
+  connect();
+  void refresh();
+}
+
+window.addEventListener('offline', offline);
+window.addEventListener('online', start);
+document.getElementById('refresh').addEventListener('click', refresh);
+setInterval(refresh, 10_000);
+start();
