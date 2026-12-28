@@ -108,3 +108,30 @@ test('the first desktop lab shows its results area without scrolling past empty 
   await page.goto('/#snapshot-isolation');
   await expect(page.locator('#param-onCallDoctors')).toBeVisible();
 });
+
+test('editing a disconnected run releases its receipt and cannot resume stale settings', async ({ page }) => {
+  const job = { id: '12345678-1234-1234-1234-abcdef012345', experimentId: 'snapshot-isolation',
+    params: { onCallDoctors: 4 }, status: 'queued' };
+  let deletes = 0;
+  let reads = 0;
+  await page.route('**/api/experiments/jobs/' + job.id, route => {
+    if (route.request().method() === 'DELETE') { deletes++; return route.fulfill({ json: {} }); }
+    reads++;
+    return route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto('/#snapshot-isolation');
+  await page.evaluate(value => sessionStorage.setItem('backend-lab-pending-v1', JSON.stringify(value)),
+    { id: job.id, key: job.experimentId });
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Resume waiting' })).toBeVisible({ timeout: 25000 });
+  expect(reads).toBe(6);
+  await expect(page.locator('#run-btn')).toBeDisabled();
+  await expect(page.locator('#cancel-run-btn')).toBeVisible();
+  await page.locator('#param-onCallDoctors').fill('5');
+  await expect.poll(() => deletes).toBe(1);
+  expect(await page.evaluate(() => sessionStorage.getItem('backend-lab-pending-v1'))).toBeNull();
+  await page.reload();
+  await expect(page.locator('#run-btn')).toBeEnabled();
+  expect(reads).toBe(6);
+  expect((await savedProgress(page)).journey.runs).toHaveLength(0);
+});
