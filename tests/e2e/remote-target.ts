@@ -59,3 +59,35 @@ export async function loadOfflineCatalogs(baseURL: string): Promise<Map<string, 
   }));
   return new Map(entries);
 }
+
+/** Keep secret headers outside Playwright instrumentation. Retry only transport and server failures. */
+export async function deploymentCookie(baseURL: string): Promise<string | undefined> {
+  const headers = protectionHeaders(baseURL);
+  if (!Object.keys(headers).length) return;
+  const failure = new Error('Could not establish protected deployment browser access.');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let response;
+    try {
+      response = await fetch(baseURL + '/api/v1/ready', {
+        headers: { ...headers, 'x-vercel-set-bypass-cookie': 'true' },
+        redirect: 'manual', signal: AbortSignal.timeout(12_000),
+      });
+    } catch {
+      // Native errors can include credentials. Never propagate them to the report.
+      continue;
+    }
+    if (response.status >= 500) continue;
+    if (![200, 302, 307].includes(response.status)) throw failure;
+    try {
+      const location = response.headers.get('location');
+      if (location && new URL(location, baseURL).origin !== baseURL) throw failure;
+      const cookie = response.headers.getSetCookie().find(value => value.startsWith('_vercel_jwt='));
+      const value = cookie?.split(';', 1)[0].slice('_vercel_jwt='.length);
+      if (value && /^[A-Za-z0-9._-]+$/.test(value)) return value;
+    } catch {
+      // Malformed redirects and cookies must fail without exposing their contents.
+    }
+    throw failure;
+  }
+  throw failure;
+}
